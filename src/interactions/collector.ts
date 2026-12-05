@@ -1,8 +1,12 @@
 import { Duration, Effect, Option, Predicate, Stream } from "effect";
 
 import { DiscordGateway } from "#gateway";
-import type { ContextualInteraction } from "#model/interaction";
-import type { GatewayMessage as GatewayMessageSchema } from "#model/message";
+import {
+  type ContextualInteraction,
+  isComponentInteraction,
+  type MessageComponentInteraction,
+} from "#model/interaction";
+import type { GatewayMessage as GatewayMessageSchema, MessageId } from "#model/message";
 
 /**
  * Decoded `MESSAGE_CREATE` gateway payload emitted by message collectors.
@@ -128,3 +132,30 @@ export const awaitMessage = (
     Option.some(1),
     Option.fromUndefinedOr(options.timeout),
   ).pipe(Stream.runHead);
+
+/**
+ * Wait for the next `MessageComponent` interaction targeting a specific message (or message ID),
+ * returning `Option.none()` if the timeout elapses first.
+ */
+export const awaitMessageComponent = (
+  messageOrId: MessageId | { readonly id: MessageId },
+  options: AwaitOptions<MessageComponentInteraction> = {},
+): Effect.Effect<Option.Option<MessageComponentInteraction>, never, DiscordGateway> => {
+  const targetId = Predicate.isObject(messageOrId) ? messageOrId.id : messageOrId;
+  const userFilter = Option.fromUndefinedOr(options.filter);
+
+  const componentStream = (
+    gateway: DiscordGateway["Service"],
+  ): Stream.Stream<MessageComponentInteraction> =>
+    interactionStream(gateway).pipe(
+      Stream.filter(isComponentInteraction),
+      Stream.filter((interaction) => interaction.message.id === targetId),
+    );
+
+  return collectFromGateway(
+    componentStream,
+    userFilter,
+    Option.some(1),
+    Option.fromUndefinedOr(options.timeout),
+  ).pipe(Stream.runHead);
+};

@@ -1,6 +1,12 @@
 import { Array as Arr, Effect, Option, Predicate, Struct } from "effect";
 
-import { EmbedBuilder, ModalBuilder, type ModalResponseBody } from "#builders";
+import {
+  EmbedBuilder,
+  isMessageBuilder,
+  type MessageBuilder,
+  ModalBuilder,
+  type ModalResponseBody,
+} from "#builders";
 import type { ApplicationId } from "#model/application";
 import type { ChannelId, ForumTagId } from "#model/channel";
 import {
@@ -249,7 +255,7 @@ export interface FollowupSendBody {
 /**
  * Shorthand string content or structured options for sending a followup message.
  */
-export type FollowupSendInput = string | FollowupSendBody;
+export type FollowupSendInput = string | FollowupSendBody | MessageBuilder;
 
 /**
  * Delivery options accepted by `InteractionFollowup.for(...).send`.
@@ -278,7 +284,7 @@ export interface FollowupEditBody {
 /**
  * Shorthand string content or structured patch options for editing interaction messages.
  */
-export type FollowupEditInput = string | FollowupEditBody;
+export type FollowupEditInput = string | FollowupEditBody | MessageBuilder;
 
 /**
  * Optional delivery settings accepted by `InteractionFollowup.for(...).editOriginal` and `.edit`.
@@ -450,15 +456,70 @@ const buildMessageCallbackData = (
   return data;
 };
 
-const reply = (input: InteractionResponseInput): ChannelMessageResponseBody => ({
-  type: InteractionCallbackType.enums.ChannelMessageWithSource,
-  data: buildMessageCallbackData(input),
-});
+const buildReplyBuilderResponse = (
+  builder: MessageBuilder,
+  forceEphemeral = false,
+): ChannelMessageResponseBody | MultipartInteractionResponse => {
+  const effective = forceEphemeral ? builder.ephemeral(true) : builder;
+  const built = effective.build();
 
-const ephemeral = (input: InteractionResponseInput): ChannelMessageResponseBody => ({
-  type: InteractionCallbackType.enums.ChannelMessageWithSource,
-  data: buildMessageCallbackData(input, true),
-});
+  const body: ChannelMessageResponseBody = {
+    type: InteractionCallbackType.enums.ChannelMessageWithSource,
+    data: effective.toInteractionData(),
+  };
+
+  return built.files.length > 0 ? withFiles(body, built.files) : body;
+};
+
+const buildUpdateBuilderResponse = (
+  builder: MessageBuilder,
+):
+  | {
+      readonly type: typeof InteractionCallbackType.enums.UpdateMessage;
+      readonly data: InteractionMessageCallbackData;
+    }
+  | MultipartInteractionResponse => {
+  const built = builder.build();
+
+  const body = {
+    type: InteractionCallbackType.enums.UpdateMessage,
+    data: builder.toInteractionData(),
+  };
+
+  return built.files.length > 0 ? withFiles(body, built.files) : body;
+};
+
+function reply(input: InteractionResponseInput): ChannelMessageResponseBody;
+function reply(input: MessageBuilder): ChannelMessageResponseBody | MultipartInteractionResponse;
+function reply(
+  input: InteractionResponseInput | MessageBuilder,
+): ChannelMessageResponseBody | MultipartInteractionResponse {
+  if (isMessageBuilder(input)) {
+    return buildReplyBuilderResponse(input);
+  }
+
+  return {
+    type: InteractionCallbackType.enums.ChannelMessageWithSource,
+    data: buildMessageCallbackData(input),
+  };
+}
+
+function ephemeral(input: InteractionResponseInput): ChannelMessageResponseBody;
+function ephemeral(
+  input: MessageBuilder,
+): ChannelMessageResponseBody | MultipartInteractionResponse;
+function ephemeral(
+  input: InteractionResponseInput | MessageBuilder,
+): ChannelMessageResponseBody | MultipartInteractionResponse {
+  if (isMessageBuilder(input)) {
+    return buildReplyBuilderResponse(input, true);
+  }
+
+  return {
+    type: InteractionCallbackType.enums.ChannelMessageWithSource,
+    data: buildMessageCallbackData(input, true),
+  };
+}
 
 const defer = (options?: InteractionDeferOptions): DeferredChannelMessageResponseBody => {
   const flags = Option.fromUndefinedOr(options).pipe(
@@ -484,14 +545,25 @@ function update(input: InteractionResponseInput): {
   readonly type: typeof InteractionCallbackType.enums.UpdateMessage;
   readonly data: InteractionMessageCallbackData;
 };
+function update(input: MessageBuilder):
+  | {
+      readonly type: typeof InteractionCallbackType.enums.UpdateMessage;
+      readonly data: InteractionMessageCallbackData;
+    }
+  | MultipartInteractionResponse;
 function update(): UpdateMessageResponseBody;
-function update(input?: InteractionResponseInput): UpdateMessageResponseBody {
+function update(
+  input?: InteractionResponseInput | MessageBuilder,
+): UpdateMessageResponseBody | MultipartInteractionResponse {
   return Option.match(Option.fromUndefinedOr(input), {
     onNone: () => ({ type: InteractionCallbackType.enums.UpdateMessage }),
-    onSome: (value) => ({
-      type: InteractionCallbackType.enums.UpdateMessage,
-      data: buildMessageCallbackData(value),
-    }),
+    onSome: (value) =>
+      isMessageBuilder(value)
+        ? buildUpdateBuilderResponse(value)
+        : {
+            type: InteractionCallbackType.enums.UpdateMessage,
+            data: buildMessageCallbackData(value),
+          },
   });
 }
 
@@ -671,6 +743,24 @@ const buildSendBody = (
     isTrue(opts.componentsV2),
   );
 
+  if (isMessageBuilder(input)) {
+    const built = input.build();
+
+    const flags = composeFlags(
+      Option.fromUndefinedOr(built.flags),
+      optEphemeral || built.ephemeral,
+      optComponentsV2 || built.componentsV2,
+    );
+
+    const body: Struct.Mutable<ExecuteWebhookBody> = { ...input.toInteractionData() };
+
+    if (Option.isSome(flags)) {
+      body.flags = flags.value;
+    }
+
+    return body;
+  }
+
   if (Predicate.isString(input)) {
     const flags = composeFlags(Option.none(), optEphemeral, optComponentsV2);
 
@@ -750,6 +840,24 @@ const buildEditBody = (
 ): EditWebhookMessageBody => {
   const optComponentsV2 = isTrue(options.componentsV2);
 
+  if (isMessageBuilder(input)) {
+    const built = input.build();
+
+    const flags = composeFlags(
+      Option.fromUndefinedOr(built.flags),
+      built.ephemeral,
+      optComponentsV2 || built.componentsV2,
+    );
+
+    const body: Struct.Mutable<EditWebhookMessageBody> = { ...input.toInteractionData() };
+
+    if (Option.isSome(flags)) {
+      body.flags = flags.value;
+    }
+
+    return body;
+  }
+
   if (Predicate.isString(input)) {
     const flags = composeFlags(Option.none(), false, optComponentsV2);
 
@@ -801,7 +909,14 @@ export const InteractionFollowup = {
         const options = normalizeEditOptions(filesOrOptions);
         const resolvedBody = buildEditBody(body, options);
         const query = toThreadQuery(options);
-        const files = Option.fromUndefinedOr(options.files);
+
+        const files = Option.fromUndefinedOr(options.files).pipe(
+          Option.orElse(() =>
+            isMessageBuilder(body)
+              ? Option.filter(Option.some(body.build().files), Arr.isReadonlyArrayNonEmpty)
+              : Option.none(),
+          ),
+        );
 
         return Effect.flatMap(DiscordRest, (rest) => {
           const params: Struct.Mutable<
@@ -835,6 +950,11 @@ export const InteractionFollowup = {
 
         const files = Option.fromUndefinedOr(options).pipe(
           Option.flatMap((opts) => Option.fromUndefinedOr(opts.files)),
+          Option.orElse(() =>
+            isMessageBuilder(input)
+              ? Option.filter(Option.some(input.build().files), Arr.isReadonlyArrayNonEmpty)
+              : Option.none(),
+          ),
         );
 
         return Effect.flatMap(DiscordRest, (rest) => {
@@ -869,7 +989,14 @@ export const InteractionFollowup = {
         const options = normalizeEditOptions(filesOrOptions);
         const resolvedBody = buildEditBody(body, options);
         const query = toThreadQuery(options);
-        const files = Option.fromUndefinedOr(options.files);
+
+        const files = Option.fromUndefinedOr(options.files).pipe(
+          Option.orElse(() =>
+            isMessageBuilder(body)
+              ? Option.filter(Option.some(body.build().files), Arr.isReadonlyArrayNonEmpty)
+              : Option.none(),
+          ),
+        );
 
         return Effect.flatMap(DiscordRest, (rest) => {
           const params: Struct.Mutable<Parameters<InteractionsEndpoints["editFollowup"]>[0]> = {

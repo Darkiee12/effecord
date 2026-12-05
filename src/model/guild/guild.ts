@@ -139,10 +139,20 @@ export const GuildPatch = Schema.Struct({
   id: GuildId,
 }).pipe(Schema.encodeKeys(guildKeys));
 
-export const GatewayGuild = Schema.Struct({
+const gatewayGuildCoreFields = {
   ...guildFields,
   incidentsData: Schema.optionalKey(Schema.NullOr(IncidentsData)),
   discoverySplash: Schema.optionalKey(Schema.NullOr(Schema.String)),
+};
+
+export const GatewayGuildCore = Schema.Struct(gatewayGuildCoreFields).pipe(
+  Schema.encodeKeys(guildKeys),
+);
+
+export type GatewayGuildCore = typeof GatewayGuildCore.Type;
+
+export const GatewayGuild = Schema.Struct({
+  ...gatewayGuildCoreFields,
   joinedAt: Schema.DateTimeUtcFromString,
   large: Schema.Boolean,
   unavailable: Schema.optionalKey(Schema.Literal(false)),

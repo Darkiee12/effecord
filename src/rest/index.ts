@@ -1,9 +1,18 @@
+export { editChannel, type ChannelEditedFor, type ChannelEditedMap } from "./channel-ops";
+
 export {
   ChannelOps,
-  editChannel,
-  type ChannelEditedFor,
-  type ChannelEditedMap,
-} from "./channel-ops";
+  MessageOps,
+  UserOps,
+  type AuditReasonOptions,
+  type BuildableMessagePayload,
+  type ChannelTarget,
+  type MessageEditInput,
+  type MessageReplyOptions,
+  type MessageSendInput,
+  type MessageTarget,
+  type UserTarget,
+} from "./ops";
 
 export {
   DISCORD_API_URL,
