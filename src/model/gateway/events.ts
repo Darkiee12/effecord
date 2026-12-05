@@ -74,7 +74,7 @@ const dispatch =
   (input: Schema.Json) =>
     Schema.decodeEffect(schema)(input).pipe(Effect.map((data) => ({ _tag: tag, data })));
 
-const events = {
+const coreEvents = {
   READY: dispatch("Ready", Ready),
   RESUMED: dispatch("Resumed", Schema.NullOr(Schema.Struct({}))),
   GUILD_CREATE: dispatch("GuildCreate", Schema.Union([GatewayGuild, UnavailableGuild])),
@@ -100,12 +100,22 @@ const events = {
   PRESENCE_UPDATE: dispatch("PresenceUpdate", Presence),
   USER_UPDATE: dispatch("UserUpdate", User),
   INTERACTION_CREATE: dispatch("InteractionCreate", ContextualInteraction),
+};
+
+const events = {
+  ...coreEvents,
   ...gatewayExtraEventDecoders,
 };
 
 type EventName = keyof typeof events;
 
-type KnownEvent = Effect.Success<ReturnType<(typeof events)[EventName]>>;
+type CoreEvent = Effect.Success<ReturnType<(typeof coreEvents)[keyof typeof coreEvents]>>;
+
+type ExtraEvent = Effect.Success<
+  ReturnType<(typeof gatewayExtraEventDecoders)[keyof typeof gatewayExtraEventDecoders]>
+>;
+
+type KnownEvent = CoreEvent | ExtraEvent;
 
 export type UnknownEvent = Data.TaggedEnum<{
   UnknownEvent: { readonly eventName: string; readonly data: Schema.Json };

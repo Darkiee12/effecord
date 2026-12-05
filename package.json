@@ -2,11 +2,12 @@
   "name": "effecord",
   "version": "0.1.0-alpha.0",
   "files": [
-    "src",
+    "dist",
     "README.md"
   ],
   "type": "module",
   "module": "src/index.ts",
+  "types": "src/index.ts",
   "imports": {
     "#builders": "./src/builders/index.ts",
     "#cache": "./src/cache/index.ts",
@@ -53,7 +54,60 @@
     "./interactions": "./src/interactions/index.ts",
     "./util": "./src/util/index.ts"
   },
+  "publishConfig": {
+    "main": "./dist/index.js",
+    "module": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./config": {
+        "types": "./dist/config.d.ts",
+        "default": "./dist/config.js"
+      },
+      "./rest": {
+        "types": "./dist/rest/index.d.ts",
+        "default": "./dist/rest/index.js"
+      },
+      "./gateway": {
+        "types": "./dist/gateway/index.d.ts",
+        "default": "./dist/gateway/index.js"
+      },
+      "./cache": {
+        "types": "./dist/cache/index.d.ts",
+        "default": "./dist/cache/index.js"
+      },
+      "./model": {
+        "types": "./dist/model/index.d.ts",
+        "default": "./dist/model/index.js"
+      },
+      "./model/snowflake": {
+        "types": "./dist/model/snowflake.d.ts",
+        "default": "./dist/model/snowflake.js"
+      },
+      "./model/*": {
+        "types": "./dist/model/*/index.d.ts",
+        "default": "./dist/model/*/index.js"
+      },
+      "./builders": {
+        "types": "./dist/builders/index.d.ts",
+        "default": "./dist/builders/index.js"
+      },
+      "./interactions": {
+        "types": "./dist/interactions/index.d.ts",
+        "default": "./dist/interactions/index.js"
+      },
+      "./util": {
+        "types": "./dist/util/index.d.ts",
+        "default": "./dist/util/index.js"
+      }
+    }
+  },
   "scripts": {
+    "build": "bun scripts/build.ts",
+    "prepack": "bun run build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "bun test",
     "lint": "bun run --bun effect-tsgo oxlint --type-aware -c .oxlintrc.json src test examples",

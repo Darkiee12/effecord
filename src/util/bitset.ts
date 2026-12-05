@@ -1,9 +1,45 @@
 import { HashMap, Record, Schema, SchemaGetter, SchemaTransformation } from "effect";
 
-export const make = <Name extends string>(
-  identifier: string,
+export interface BitSetInstance<Id extends string, Name extends string> {
+  readonly _bitSetId?: Id;
+  readonly bits: bigint;
+  has(flag: Name): boolean;
+  any(flags: ReadonlyArray<Name>): boolean;
+  all(flags: ReadonlyArray<Name>): boolean;
+  missing(flags: ReadonlyArray<Name>): Array<Name>;
+  toArray(): Array<Name>;
+  add(flag: Name): BitSetInstance<Id, Name>;
+  remove(flag: Name): BitSetInstance<Id, Name>;
+  union(other: BitSetInstance<Id, Name>): BitSetInstance<Id, Name>;
+  intersect(other: BitSetInstance<Id, Name>): BitSetInstance<Id, Name>;
+  toString(): string;
+}
+
+export type BitSetConstructor<Id extends string, Name extends string> = Schema.Codec<
+  BitSetInstance<Id, Name>,
+  { readonly bits: bigint }
+> & {
+  new (props: { readonly bits: bigint }): BitSetInstance<Id, Name>;
+  readonly empty: BitSetInstance<Id, Name>;
+  readonly all: BitSetInstance<Id, Name>;
+  readonly flags: Readonly<Record<Name, BitSetInstance<Id, Name>>>;
+  readonly of: (...flags: ReadonlyArray<Name>) => BitSetInstance<Id, Name>;
+};
+
+export interface BitSetModule<Id extends string, Name extends string> {
+  readonly BitSet: BitSetConstructor<Id, Name>;
+  readonly empty: BitSetInstance<Id, Name>;
+  readonly all: BitSetInstance<Id, Name>;
+  readonly of: (...flags: ReadonlyArray<Name>) => BitSetInstance<Id, Name>;
+  readonly flags: Readonly<Record<Name, BitSetInstance<Id, Name>>>;
+  readonly fromString: Schema.Codec<BitSetInstance<Id, Name>, string>;
+  readonly fromNumber: Schema.Codec<BitSetInstance<Id, Name>, number>;
+}
+
+export const make = <const Id extends string, Name extends string>(
+  identifier: Id,
   definitions: HashMap.HashMap<Name, number | bigint>,
-) => {
+): BitSetModule<Id, Name> => {
   const mask = (flag: Name): bigint => BigInt(HashMap.getUnsafe(definitions, flag));
 
   const allBits = HashMap.reduce(definitions, 0n, (acc, value) => acc | BigInt(value));
@@ -25,7 +61,7 @@ export const make = <Name extends string>(
     return Object.freeze(flags);
   };
 
-  class BitSet extends Schema.Class<BitSet, { readonly brand: unique symbol }>(identifier)({
+  class BitSet extends Schema.Class<BitSet, { readonly _bitSetId?: Id }>(identifier)({
     bits: Schema.BigInt.check(
       Schema.makeFilter((bits) => bits >= 0n || "Bitfield must be non-negative"),
     ),
@@ -80,13 +116,13 @@ export const make = <Name extends string>(
       });
     }
 
-    union(other: BitSet): BitSet {
+    union(other: BitSetInstance<Id, Name>): BitSet {
       return new BitSet({
         bits: this.bits | other.bits,
       });
     }
 
-    intersect(other: BitSet): BitSet {
+    intersect(other: BitSetInstance<Id, Name>): BitSet {
       return new BitSet({
         bits: this.bits & other.bits,
       });

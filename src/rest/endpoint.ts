@@ -58,7 +58,7 @@ interface RequestBuilderMap<Input, ReqE> {
   readonly required: (input: Input) => Effect.Effect<Request, ReqE>;
 }
 
-interface ModeAdapter<Mode extends EndpointMode, Input> {
+export interface ModeAdapter<Mode extends EndpointMode, Input> {
   readonly mapRequest: <ReqE, NextReqE>(
     build: RequestBuilderMap<Input, ReqE>[Mode],
     transform: (request: Request) => Effect.Effect<Request, NextReqE>,

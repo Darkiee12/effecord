@@ -31,10 +31,23 @@ const makeGateway = Effect.gen(function* () {
   };
 });
 
-export class DiscordGateway extends Context.Service<
-  DiscordGateway,
-  Effect.Success<typeof makeGateway>
->()("effecord/DiscordGateway") {
+type GatewaySharderService = Effect.Success<typeof GatewaySharder>;
+
+type GatewayEventBusService = Effect.Success<typeof GatewayEventBus>;
+
+type GuildChunkFn = Effect.Success<ReturnType<typeof GuildChunker.make>>;
+
+export interface DiscordGatewayService extends GatewaySharderService {
+  readonly chunkGuild: GuildChunkFn;
+  readonly dispatches: GatewayEventBusService["dispatches"];
+  readonly events: GatewayEventBusService["events"];
+  readonly fromEvent: GatewayEventBusService["fromEvent"];
+  readonly handleEvent: GatewayEventBusService["handleEvent"];
+}
+
+export class DiscordGateway extends Context.Service<DiscordGateway, DiscordGatewayService>()(
+  "effecord/DiscordGateway",
+) {
   static readonly layerWithDependencies = Layer.effect(DiscordGateway, makeGateway).pipe(
     Layer.provide(GatewaySharder.layer),
     Layer.provide(GatewayEventBus.layer),

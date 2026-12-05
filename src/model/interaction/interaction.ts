@@ -620,21 +620,36 @@ export const ModalSubmitInteraction = Schema.Struct({
 
 export type ModalSubmitInteraction = typeof ModalSubmitInteraction.Type;
 
-export const ContextualInteraction = Schema.Union([
+export type ContextualInteraction =
+  | ApplicationCommandInteraction
+  | MessageComponentInteraction
+  | ApplicationCommandAutocompleteInteraction
+  | ModalSubmitInteraction;
+
+export type ContextualInteractionEncoded =
+  | typeof ApplicationCommandInteraction.Encoded
+  | typeof MessageComponentInteraction.Encoded
+  | typeof ApplicationCommandAutocompleteInteraction.Encoded
+  | typeof ModalSubmitInteraction.Encoded;
+
+export const ContextualInteraction: Schema.Codec<
+  ContextualInteraction,
+  ContextualInteractionEncoded
+> = Schema.Union([
   ApplicationCommandInteraction,
   MessageComponentInteraction,
   ApplicationCommandAutocompleteInteraction,
   ModalSubmitInteraction,
 ]);
 
-export type ContextualInteraction = typeof ContextualInteraction.Type;
+export type Interaction = PingInteraction | ContextualInteraction;
 
-export const Interaction = Schema.Union([
+export type InteractionEncoded = typeof PingInteraction.Encoded | ContextualInteractionEncoded;
+
+export const Interaction: Schema.Codec<Interaction, InteractionEncoded> = Schema.Union([
   PingInteraction,
   ApplicationCommandInteraction,
   MessageComponentInteraction,
   ApplicationCommandAutocompleteInteraction,
   ModalSubmitInteraction,
 ]);
-
-export type Interaction = typeof Interaction.Type;

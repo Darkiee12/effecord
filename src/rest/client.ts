@@ -7,7 +7,7 @@ import type {
   RateLimitCoordinator,
   RateLimitCoordinatorOptions,
 } from "#rest/ratelimiter/coordinator";
-import { bindEndpoints } from "./endpoint";
+import { type BoundEndpoints, bindEndpoints } from "./endpoint";
 import { Endpoints } from "./endpoints";
 import {
   DISCORD_API_URL,
@@ -59,7 +59,11 @@ const coordinatorOptionsFromRest = (options: DiscordRestOptions): RateLimitCoord
  * The service type is inferred from makeClient,
  * avoiding a duplicated interface.
  */
-export class DiscordRest extends Context.Service<DiscordRest, ReturnType<typeof makeClient>>()(
+export interface DiscordRestService extends BoundEndpoints<typeof Endpoints> {
+  readonly executor: RestExecutor;
+}
+
+export class DiscordRest extends Context.Service<DiscordRest, DiscordRestService>()(
   "effecord/DiscordRest",
 ) {
   static layerWithCoordinator = (
