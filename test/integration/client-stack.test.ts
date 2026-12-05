@@ -277,7 +277,7 @@ test("public REST, Gateway, and cache layers discover, handle, and reply to a Di
   );
 });
 
-test("DiscordClient.layerWithCacheAndDependencies wires REST proxy, Gateway identify options, and tiered cache in one layer", async () => {
+test("DiscordClient.layer wires REST proxy, Gateway identify options, and tiered cache in one layer", async () => {
   await Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
@@ -319,7 +319,7 @@ test("DiscordClient.layerWithCacheAndDependencies wires REST proxy, Gateway iden
           afk: false,
         } as const;
 
-        const clientLayer = DiscordClient.layerWithCacheAndDependencies({
+        const clientLayer = DiscordClient.layer({
           token: Redacted.make("client-token"),
           intents: makeGatewayIntents("Guilds", "GuildMessages", "MessageContent"),
           compression: "none",
@@ -332,15 +332,8 @@ test("DiscordClient.layerWithCacheAndDependencies wires REST proxy, Gateway iden
           cache: {
             dmMessages: { maxEntries: 5 },
           },
-        }).pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              Layer.succeed(HttpClient.HttpClient, http),
-              mock.layer,
-              MemoryShardStateStore,
-            ),
-          ),
-        );
+          transport: mock.layer,
+        }).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, http)));
 
         const services = yield* Layer.build(clientLayer);
         const gateway = Context.get(services, DiscordGateway);
@@ -457,7 +450,7 @@ const signHttpInteraction = async (
   });
 };
 
-test("DiscordClient.layerWithCacheAndDependencies negotiates zstd-stream and supports chunkGuild end-to-end", async () => {
+test("DiscordClient.layer negotiates zstd-stream and supports chunkGuild end-to-end", async () => {
   await Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
@@ -481,19 +474,13 @@ test("DiscordClient.layerWithCacheAndDependencies negotiates zstd-stream and sup
           ),
         );
 
-        const clientLayer = DiscordClient.layerWithCacheAndDependencies({
+        const clientLayer = DiscordClient.layer({
           token: Redacted.make("zstd-token"),
           intents: makeGatewayIntents("Guilds", "GuildMembers"),
           compression: "zstd-stream",
-        }).pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              Layer.succeed(HttpClient.HttpClient, http),
-              mock.layer,
-              MemoryShardStateStore,
-            ),
-          ),
-        );
+          cache: true,
+          transport: mock.layer,
+        }).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, http)));
 
         const services = yield* Layer.build(clientLayer);
         const gateway = Context.get(services, DiscordGateway);
@@ -943,19 +930,12 @@ test("DiscordGateway shard observability, presence/voice commands, and edge REST
           }),
         );
 
-        const clientLayer = DiscordClient.layerWithDependencies({
+        const clientLayer = DiscordClient.layer({
           token: Redacted.make("obs-test-token"),
           intents: makeGatewayIntents("Guilds", "GuildVoiceStates"),
           compression: "none",
-        }).pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              Layer.succeed(HttpClient.HttpClient, http),
-              mock.layer,
-              MemoryShardStateStore,
-            ),
-          ),
-        );
+          transport: mock.layer,
+        }).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, http)));
 
         const services = yield* Layer.build(clientLayer);
         const gateway = Context.get(services, DiscordGateway);

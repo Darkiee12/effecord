@@ -3,6 +3,7 @@ import { FetchHttpClient } from "effect/http";
 import {
   Components,
   DiscordClient,
+  DiscordConfig,
   DiscordGateway,
   DiscordRest,
   EmbedBuilder,
@@ -19,10 +20,15 @@ import {
   UserCommand,
 } from "effecord";
 
-const live = DiscordClient.fromEnv({
-  intents: makeGatewayIntents("Guilds", "GuildMessages"),
-  compression: "zlib-stream",
-}).pipe(Layer.provide(FetchHttpClient.layer));
+const live = DiscordClient.layerConfig.pipe(
+  Layer.provideMerge(
+    DiscordConfig.fromEnv({
+      intents: makeGatewayIntents("Guilds", "GuildMessages"),
+      compression: "zlib-stream",
+    }),
+  ),
+  Layer.provide(FetchHttpClient.layer),
+);
 
 const statusSubcommand = SlashSubcommand.make<"guild">(
   "status",

@@ -1,21 +1,21 @@
-import { Effect, Layer, Option } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Effect, Layer, Option, Predicate } from "effect";
+import { FetchHttpClient, type HttpClient } from "effect/http";
 
 import { DiscordCache, type CacheOptions } from "#cache";
 import { DiscordConfig, type DiscordConfigOptions, type DiscordEnvConfigOptions } from "#config";
-import { DiscordGateway } from "#gateway";
+import { DiscordGateway, GatewayTransport, ShardStateStore } from "#gateway";
 import { DiscordRest } from "#rest";
 
-export type DiscordClientOptions = DiscordConfigOptions;
+export type DiscordClientCacheOption = true | CacheOptions;
 
-export type DiscordClientEnvOptions = DiscordEnvConfigOptions;
-
-export interface DiscordClientWithCacheOptions extends DiscordConfigOptions {
-  readonly cache?: CacheOptions;
+export interface DiscordClientLayerOptions extends DiscordConfigOptions {
+  readonly cache?: DiscordClientCacheOption;
+  readonly shardState?: Layer.Layer<ShardStateStore>;
+  readonly transport?: Layer.Layer<GatewayTransport>;
 }
 
-export interface DiscordClientEnvWithCacheOptions extends DiscordEnvConfigOptions {
-  readonly cache?: CacheOptions;
+export interface DiscordClientLayerWithCacheOptions extends DiscordClientLayerOptions {
+  readonly cache: DiscordClientCacheOption;
 }
 
 export interface DiscordClientShutdownOptions {
@@ -24,27 +24,49 @@ export interface DiscordClientShutdownOptions {
 }
 
 export interface DiscordClientRunOptions
-  extends DiscordConfigOptions, DiscordClientShutdownOptions {}
+  extends DiscordEnvConfigOptions, DiscordClientShutdownOptions {
+  readonly token?: DiscordConfigOptions["token"];
+  readonly shardState?: Layer.Layer<ShardStateStore>;
+  readonly transport?: Layer.Layer<GatewayTransport>;
+}
 
-export interface DiscordClientRunWithCacheOptions
-  extends DiscordClientWithCacheOptions, DiscordClientShutdownOptions {}
-
-export interface DiscordClientRunFromEnvOptions
-  extends DiscordEnvConfigOptions, DiscordClientShutdownOptions {}
-
-export interface DiscordClientRunFromEnvWithCacheOptions
-  extends DiscordClientEnvWithCacheOptions, DiscordClientShutdownOptions {}
+export interface DiscordClientRunWithCacheOptions extends DiscordClientRunOptions {
+  readonly cache?: CacheOptions;
+}
 
 const getProcess = () => (typeof process !== "undefined" ? Option.some(process) : Option.none());
 
-const wireWithGateway = <E, R, GE, GR>(
+const resolveCacheOptions = (cache: DiscordClientCacheOption): CacheOptions | undefined =>
+  cache === true ? undefined : cache;
+
+const buildGatewayLayer = (
+  transport?: Layer.Layer<GatewayTransport>,
+  shardState?: Layer.Layer<ShardStateStore>,
+) =>
+  DiscordGateway.layerWithDependencies.pipe(
+    Layer.provide(
+      Layer.merge(
+        transport ?? GatewayTransport.layerWebSocket,
+        shardState ?? ShardStateStore.memory,
+      ),
+    ),
+  );
+
+const wireWithGateway = <E, R>(
   configLayer: Layer.Layer<DiscordConfig, E, R>,
-  gatewayLayer: Layer.Layer<DiscordGateway, GE, GR>,
+  transport?: Layer.Layer<GatewayTransport>,
+  shardState?: Layer.Layer<ShardStateStore>,
 ) => {
   const restLayer = DiscordRest.layerConfig.pipe(Layer.provideMerge(configLayer));
 
-  return gatewayLayer.pipe(Layer.provideMerge(restLayer));
+  return buildGatewayLayer(transport, shardState).pipe(Layer.provideMerge(restLayer));
 };
+
+type BaseClientLayer = ReturnType<typeof wireWithGateway<never, never>>;
+
+type BaseClientError = Layer.Error<BaseClientLayer>;
+
+type CachedClientError = BaseClientError | Layer.Error<ReturnType<typeof DiscordCache.layer>>;
 
 const runWithShutdown = async <A, E>(
   effect: Effect.Effect<A, E>,
@@ -87,120 +109,117 @@ const runWithShutdown = async <A, E>(
   }
 };
 
+const resolveRunConfig = (options: DiscordClientRunOptions) =>
+  Predicate.isNotUndefined(options.token)
+    ? DiscordConfig.layer({ ...options, token: options.token })
+    : DiscordConfig.fromEnv(options);
+
 /**
- * Convenience Layer builders and minimal Gateway runner helpers that compose `DiscordConfig`,
- * `DiscordRest`, `DiscordGateway`, and optional `DiscordCache` without framework lock-in.
+ * Race one or more long-running bot fibers against `DiscordGateway.awaitFailure`
+ * (and `DiscordCache.awaitFailure` automatically when `DiscordCache` is present in context).
+ */
+const supervise = <A, E, R>(...tasks: ReadonlyArray<Effect.Effect<A, E, R>>) =>
+  Effect.gen(function* () {
+    const gateway = yield* DiscordGateway;
+    const maybeCache = yield* Effect.serviceOption(DiscordCache);
+
+    const fibers = Option.match(maybeCache, {
+      onNone: () => [gateway.awaitFailure, ...tasks],
+      onSome: (cache) => [gateway.awaitFailure, cache.awaitFailure, ...tasks],
+    });
+
+    yield* Effect.raceAllFirst(fibers);
+  });
+
+function layer(
+  options: DiscordClientLayerWithCacheOptions,
+): Layer.Layer<
+  DiscordConfig | DiscordRest | DiscordGateway | DiscordCache,
+  CachedClientError,
+  HttpClient.HttpClient
+>;
+function layer(
+  options: DiscordClientLayerOptions,
+): Layer.Layer<
+  DiscordConfig | DiscordRest | DiscordGateway,
+  BaseClientError,
+  HttpClient.HttpClient
+>;
+function layer(
+  options: DiscordClientLayerOptions,
+): Layer.Layer<
+  DiscordConfig | DiscordRest | DiscordGateway,
+  CachedClientError,
+  HttpClient.HttpClient
+> {
+  const base = wireWithGateway(DiscordConfig.layer(options), options.transport, options.shardState);
+
+  if (options.cache === undefined) {
+    return base;
+  }
+
+  return DiscordCache.layer(resolveCacheOptions(options.cache)).pipe(Layer.provideMerge(base));
+}
+
+/**
+ * Minimal, unopinionated Layer builders and Gateway runner helpers that compose
+ * `DiscordConfig`, `DiscordRest`, `DiscordGateway`, and optional `DiscordCache`.
  */
 export const DiscordClient = {
-  layer: (options: DiscordClientOptions) =>
-    wireWithGateway(DiscordConfig.layer(options), DiscordGateway.layer),
-
-  layerWithCache: (options: DiscordClientWithCacheOptions) =>
-    DiscordCache.layer(options.cache).pipe(
-      Layer.provideMerge(wireWithGateway(DiscordConfig.layer(options), DiscordGateway.layer)),
-    ),
-
-  fromEnv: (options: DiscordClientEnvOptions = {}) =>
-    wireWithGateway(DiscordConfig.fromEnv(options), DiscordGateway.layer),
-
-  fromEnvWithCache: (options: DiscordClientEnvWithCacheOptions = {}) =>
-    DiscordCache.layer(options.cache).pipe(
-      Layer.provideMerge(wireWithGateway(DiscordConfig.fromEnv(options), DiscordGateway.layer)),
-    ),
-
-  layerWithDependencies: (options: DiscordClientOptions) =>
-    wireWithGateway(DiscordConfig.layer(options), DiscordGateway.layerWithDependencies),
-
-  layerWithCacheAndDependencies: (options: DiscordClientWithCacheOptions) =>
-    DiscordCache.layer(options.cache).pipe(
-      Layer.provideMerge(
-        wireWithGateway(DiscordConfig.layer(options), DiscordGateway.layerWithDependencies),
-      ),
-    ),
-
   /**
-   * Race one or more long-running bot fibers against `DiscordGateway.awaitFailure`.
+   * Compose `DiscordRest` and `DiscordGateway` from an already-provided `DiscordConfig` service.
    */
-  supervise: <A, E, R>(...tasks: ReadonlyArray<Effect.Effect<A, E, R>>) =>
-    Effect.flatMap(DiscordGateway, (gateway) =>
-      Effect.raceAllFirst([gateway.awaitFailure, ...tasks]).pipe(Effect.asVoid),
-    ),
+  layerConfig: DiscordGateway.layer.pipe(Layer.provideMerge(DiscordRest.layerConfig)),
 
   /**
-   * Race one or more long-running bot fibers against both `DiscordGateway.awaitFailure`
-   * and `DiscordCache.awaitFailure`.
+   * Build a client Layer with explicit `DiscordConfigOptions` and optional `cache`, `shardState`,
+   * and `transport` overrides.
    */
-  superviseWithCache: <A, E, R>(...tasks: ReadonlyArray<Effect.Effect<A, E, R>>) =>
-    Effect.gen(function* () {
-      const gateway = yield* DiscordGateway;
-      const cache = yield* DiscordCache;
-
-      yield* Effect.raceAllFirst([gateway.awaitFailure, cache.awaitFailure, ...tasks]);
-    }),
+  layer,
 
   /**
-   * Boot a Gateway bot with `FetchHttpClient`, supervise `program` alongside Gateway failure
-   * signals, and handle `SIGINT`/`SIGTERM` cleanly.
+   * Race bot fibers against `DiscordGateway.awaitFailure` (and `DiscordCache.awaitFailure` if present).
+   */
+  supervise,
+
+  /**
+   * Boot a Gateway bot with `FetchHttpClient`, supervise `program`, and handle `SIGINT`/`SIGTERM`.
+   * Reads `DISCORD_TOKEN` from the environment automatically when `options.token` is omitted.
    */
   run: <A, E>(
     program: Effect.Effect<A, E, DiscordConfig | DiscordRest | DiscordGateway>,
-    options: DiscordClientRunOptions,
+    options: DiscordClientRunOptions = {},
   ): Promise<void> => {
-    const live = DiscordClient.layer(options).pipe(Layer.provide(FetchHttpClient.layer));
+    const live = wireWithGateway(
+      resolveRunConfig(options),
+      options.transport,
+      options.shardState,
+    ).pipe(Layer.provide(FetchHttpClient.layer));
 
     return runWithShutdown(
-      DiscordClient.supervise(program).pipe(Effect.provide(live)),
+      supervise(program).pipe(Effect.provide(live)),
       Option.fromUndefinedOr(options.signal),
       options.handleSignals ?? true,
     );
   },
 
   /**
-   * Boot a Gateway bot with `DiscordCache` and `FetchHttpClient`, supervise `program` alongside
-   * Gateway and Cache failure signals, and handle `SIGINT`/`SIGTERM` cleanly.
+   * Boot a Gateway bot with `DiscordCache` and `FetchHttpClient`, supervise `program`, and handle
+   * `SIGINT`/`SIGTERM`. Reads `DISCORD_TOKEN` from the environment when `options.token` is omitted.
    */
   runWithCache: <A, E>(
     program: Effect.Effect<A, E, DiscordConfig | DiscordRest | DiscordGateway | DiscordCache>,
-    options: DiscordClientRunWithCacheOptions,
+    options: DiscordClientRunWithCacheOptions = {},
   ): Promise<void> => {
-    const live = DiscordClient.layerWithCache(options).pipe(Layer.provide(FetchHttpClient.layer));
+    const base = wireWithGateway(resolveRunConfig(options), options.transport, options.shardState);
 
-    return runWithShutdown(
-      DiscordClient.superviseWithCache(program).pipe(Effect.provide(live)),
-      Option.fromUndefinedOr(options.signal),
-      options.handleSignals ?? true,
+    const live = DiscordCache.layer(options.cache).pipe(
+      Layer.provideMerge(base),
+      Layer.provide(FetchHttpClient.layer),
     );
-  },
-
-  /**
-   * Boot a Gateway bot reading `DISCORD_TOKEN` from the environment, supervise `program` alongside
-   * Gateway failure signals, and handle `SIGINT`/`SIGTERM` cleanly.
-   */
-  runFromEnv: <A, E>(
-    program: Effect.Effect<A, E, DiscordConfig | DiscordRest | DiscordGateway>,
-    options: DiscordClientRunFromEnvOptions = {},
-  ): Promise<void> => {
-    const live = DiscordClient.fromEnv(options).pipe(Layer.provide(FetchHttpClient.layer));
 
     return runWithShutdown(
-      DiscordClient.supervise(program).pipe(Effect.provide(live)),
-      Option.fromUndefinedOr(options.signal),
-      options.handleSignals ?? true,
-    );
-  },
-
-  /**
-   * Boot a Gateway bot with `DiscordCache` reading `DISCORD_TOKEN` from the environment,
-   * supervise `program` alongside Gateway and Cache failure signals, and handle `SIGINT`/`SIGTERM`.
-   */
-  runFromEnvWithCache: <A, E>(
-    program: Effect.Effect<A, E, DiscordConfig | DiscordRest | DiscordGateway | DiscordCache>,
-    options: DiscordClientRunFromEnvWithCacheOptions = {},
-  ): Promise<void> => {
-    const live = DiscordClient.fromEnvWithCache(options).pipe(Layer.provide(FetchHttpClient.layer));
-
-    return runWithShutdown(
-      DiscordClient.superviseWithCache(program).pipe(Effect.provide(live)),
+      supervise(program).pipe(Effect.provide(live)),
       Option.fromUndefinedOr(options.signal),
       options.handleSignals ?? true,
     );
