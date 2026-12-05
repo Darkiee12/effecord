@@ -30,11 +30,12 @@ import {
   GatewaySendError,
 } from "#gateway/error";
 import { IdentifyLimiter } from "#gateway/identify-limiter";
+import { GatewayEventBus } from "#gateway/sharder";
 import { MemoryShardStateStore } from "#gateway/state-store";
 import { ChannelId } from "#model/channel";
-import { type GatewayEvent, GatewayOpcode as Op } from "#model/gateway";
+import { decodeGatewayEvent, type GatewayEvent, GatewayOpcode as Op } from "#model/gateway";
 import { GuildId } from "#model/guild";
-import type { MessageId } from "#model/message";
+import { MessageId } from "#model/message";
 import { DISCORD_API_URL, DiscordRest } from "#rest/client";
 import { DiscordApiError } from "#rest/error";
 import { makeCompressor } from "./compression-fixtures";
@@ -778,4 +779,58 @@ test("setPresence targets one shard or broadcasts to all managed shards, and upd
       expect(unknownVoice).toMatchObject({ shardId: 0, reason: "UnknownShard" });
     }),
   );
+});
+
+test("GatewayEventBus.handleEvent runs handlers concurrently without head-of-line blocking", async () => {
+  const firstId = Schema.decodeSync(MessageId)("100000000000000001");
+
+  const result = await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const bus = yield* GatewayEventBus;
+        const firstStarted = yield* Deferred.make<void>();
+        const releaseFirst = yield* Deferred.make<void>();
+        const firstDone = yield* Deferred.make<void>();
+        const secondDone = yield* Deferred.make<void>();
+
+        yield* Effect.forkScoped(
+          bus.handleEvent("MessageDelete", (event) =>
+            Effect.gen(function* () {
+              if (event.data.id === firstId) {
+                yield* Deferred.succeed(firstStarted, undefined);
+                yield* Deferred.await(releaseFirst);
+                yield* Deferred.succeed(firstDone, undefined);
+              } else {
+                yield* Deferred.succeed(releaseFirst, undefined);
+                yield* Deferred.succeed(secondDone, undefined);
+              }
+            }),
+          ),
+        );
+
+        yield* Effect.sleep("20 millis");
+
+        const firstEvent = yield* decodeGatewayEvent("MESSAGE_DELETE", {
+          id: "100000000000000001",
+          channel_id: "200000000000000001",
+        });
+
+        const secondEvent = yield* decodeGatewayEvent("MESSAGE_DELETE", {
+          id: "100000000000000002",
+          channel_id: "200000000000000001",
+        });
+
+        yield* bus.publish(0, firstEvent);
+        yield* Deferred.await(firstStarted);
+
+        yield* bus.publish(0, secondEvent);
+        yield* Deferred.await(secondDone);
+        yield* Deferred.await(firstDone);
+
+        return "both-completed";
+      }),
+    ).pipe(Effect.provide(GatewayEventBus.layer)),
+  );
+
+  expect(result).toBe("both-completed");
 });

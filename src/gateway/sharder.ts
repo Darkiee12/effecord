@@ -60,7 +60,11 @@ const makeEventBus = Effect.gen(function* () {
   const handleEvent = <Tag extends EventTag, A, E, R>(
     tag: Tag,
     handler: (event: EventOf<Tag>) => Effect.Effect<A, E, R>,
-  ) => Stream.runForEach(fromEvent(tag), handler);
+  ) =>
+    fromEvent(tag).pipe(
+      Stream.mapEffect(handler, { concurrency: "unbounded", unordered: true }),
+      Stream.runDrain,
+    );
 
   const subscribe = PubSub.subscribe(live);
 

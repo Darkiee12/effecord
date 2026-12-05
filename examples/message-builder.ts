@@ -20,10 +20,11 @@ const bot = Effect.gen(function* () {
 
       const card = MessageBuilder.content("Here is a rich message built in one chain:")
         .embed(
-          EmbedBuilder.empty()
-            .title("Effecord MessageBuilder")
-            .description("Embeds, auto-packed buttons, and file uploads in a single pipeline.")
-            .color(0x5865f2)
+          EmbedBuilder.make({
+            title: "Effecord MessageBuilder",
+            description: "Embeds, auto-packed buttons, and file uploads in a single pipeline.",
+            color: 0x5865f2,
+          })
             .field("Author", msg.author.username, true)
             .field("Channel", `<#${msg.channelId}>`, true),
         )

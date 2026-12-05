@@ -16,7 +16,12 @@ import { Autocomplete, Command, Component, InteractionRouter, Modal } from "#int
 import { SlashCommand } from "#interactions/slash";
 import { ApplicationId } from "#model/application";
 import { ChannelId } from "#model/channel";
-import { Interaction, InteractionCallbackType, InteractionToken } from "#model/interaction";
+import {
+  Interaction,
+  InteractionCallbackType,
+  InteractionId,
+  InteractionToken,
+} from "#model/interaction";
 import {
   AttachmentId,
   MessageBitSet,
@@ -590,7 +595,7 @@ const makeFollowupSpyEnv = () => {
         formPayloadJson,
       });
 
-      if (request.method === "DELETE") {
+      if (request.method === "DELETE" || url.endsWith("/callback")) {
         return HttpClientResponse.fromWeb(request, new Response(null, { status: 204 }));
       }
 
@@ -827,5 +832,49 @@ describe("InteractionFollowup stateless REST helper", () => {
     expect(env.seenHttp[4]?.url).toBe(
       `${DISCORD_API_URL}/webhooks/${applicationId}/interaction-secret-token/messages/${messageId}?thread_id=${threadId}`,
     );
+  });
+
+  test("deferAnd accepts non-void followups and InteractionResponse.send dispatches JSON and multipart responses", async () => {
+    const deferred = InteractionResponse.deferAnd(Effect.succeed("returned-value"));
+    expect(isDeferredInteractionResponse(deferred)).toBe(true);
+    expect(await Effect.runPromise(deferred.followup)).toBeUndefined();
+
+    const env = makeFollowupSpyEnv();
+    const interactionId = Schema.decodeSync(InteractionId)("987654321098765432");
+    const token = Schema.decodeSync(InteractionToken)("interaction-send-token");
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* InteractionResponse.send(
+          { id: interactionId, token },
+          InteractionResponse.update({ content: "Picked Bun!", components: [] }),
+        );
+
+        yield* InteractionResponse.send(
+          { interaction: { id: interactionId, token } },
+          InteractionResponse.withFiles(InteractionResponse.reply("With file"), [
+            { filename: "note.txt", data: new Blob(["hello"], { type: "text/plain" }) },
+          ]),
+        );
+      }).pipe(Effect.provide(env.layer)),
+    );
+
+    expect(env.seenHttp).toHaveLength(2);
+    expect(env.seenHttp[0]?.method).toBe("POST");
+    expect(env.seenHttp[0]?.url).toBe(
+      `${DISCORD_API_URL}/interactions/${interactionId}/interaction-send-token/callback`,
+    );
+    expect(env.seenHttp[0]?.jsonBody).toEqual(
+      Option.some({
+        type: InteractionCallbackType.enums.UpdateMessage,
+        data: { content: "Picked Bun!", components: [] },
+      }),
+    );
+
+    expect(env.seenHttp[1]?.method).toBe("POST");
+    expect(env.seenHttp[1]?.url).toBe(
+      `${DISCORD_API_URL}/interactions/${interactionId}/interaction-send-token/callback`,
+    );
+    expect(env.seenHttp[1]?.formKeys).toEqual(Option.some(["payload_json", "files[0]"]));
   });
 });

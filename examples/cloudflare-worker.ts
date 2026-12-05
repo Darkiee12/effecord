@@ -14,7 +14,7 @@
  *   wrangler secret put DISCORD_TOKEN
  */
 import { Effect, Redacted } from "effect";
-import { EmbedBuilder, MessageBuilder } from "effecord/builders";
+import { EmbedBuilder } from "effecord/builders";
 import {
   InteractionFollowup,
   InteractionResponse,
@@ -32,9 +32,7 @@ export interface WorkerEnv {
 }
 
 const pingCommand = SlashCommand.global("ping", "Instant edge pong").handle(() =>
-  Effect.succeed(
-    InteractionResponse.reply(MessageBuilder.content("Pong from Cloudflare Workers!")),
-  ),
+  Effect.succeed(InteractionResponse.reply("Pong from Cloudflare Workers!")),
 );
 
 const echoCommand = SlashCommand.global("echo", "Echo a message via deferred followup")
@@ -42,16 +40,15 @@ const echoCommand = SlashCommand.global("echo", "Echo a message via deferred fol
   .handle((ctx, options) =>
     Effect.succeed(
       InteractionResponse.deferAnd(
-        InteractionFollowup.for(ctx)
-          .editOriginal({
-            embeds: [
-              EmbedBuilder.empty()
-                .title("Deferred Edge Echo")
-                .description(options.text)
-                .color(0x57f287),
-            ],
-          })
-          .pipe(Effect.asVoid),
+        InteractionFollowup.for(ctx).editOriginal({
+          embeds: [
+            EmbedBuilder.make({
+              title: "Deferred Edge Echo",
+              description: options.text,
+              color: 0x57f287,
+            }),
+          ],
+        }),
       ),
     ),
   );

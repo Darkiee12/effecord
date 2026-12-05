@@ -12,6 +12,7 @@ import type { ChannelId, ForumTagId } from "#model/channel";
 import {
   type ApplicationCommandOptionChoice,
   InteractionCallbackType,
+  type InteractionId,
   type InteractionToken,
 } from "#model/interaction";
 import {
@@ -592,33 +593,79 @@ const withFiles = (
 
 const respondAnd = <E = never, R = never>(
   ack: CreateInteractionResponseBody | MultipartInteractionResponse,
-  followup: Effect.Effect<void, E, R>,
+  followup: Effect.Effect<unknown, E, R>,
 ): DeferredInteractionResponse<E, R> =>
   isMultipartInteractionResponse(ack)
     ? {
         [DeferredInteractionResponseSymbol]: true,
         ack: ack.body,
         files: ack.files,
-        followup,
+        followup: Effect.asVoid(followup),
       }
     : {
         [DeferredInteractionResponseSymbol]: true,
         ack,
-        followup,
+        followup: Effect.asVoid(followup),
       };
 
 const deferAnd = <E = never, R = never>(
-  followup: Effect.Effect<void, E, R>,
+  followup: Effect.Effect<unknown, E, R>,
   options?: InteractionDeferOptions,
 ): DeferredInteractionResponse<E, R> => respondAnd(defer(options), followup);
 
 const deferUpdateAnd = <E = never, R = never>(
-  followup: Effect.Effect<void, E, R>,
+  followup: Effect.Effect<unknown, E, R>,
 ): DeferredInteractionResponse<E, R> => respondAnd(deferUpdate(), followup);
 
 /**
- * Pure constructors for initial Discord interaction callback responses (`CreateInteractionResponseBody`)
- * and deferred post-ACK `DeferredInteractionResponse` pairs.
+ * Minimal interaction target needed to send an initial interaction callback response.
+ */
+export interface InteractionResponseTargetHandle {
+  readonly id: InteractionId;
+  readonly token: InteractionToken;
+}
+
+/**
+ * Interaction object or interaction context accepted by `InteractionResponse.send`.
+ */
+export type InteractionResponseTarget =
+  | InteractionResponseTargetHandle
+  | { readonly interaction: InteractionResponseTargetHandle };
+
+const resolveResponseTarget = (
+  target: InteractionResponseTarget,
+): InteractionResponseTargetHandle => ("interaction" in target ? target.interaction : target);
+
+/**
+ * Send an initial interaction callback response (JSON or multipart with files) via `DiscordRest`.
+ */
+const send = (
+  target: InteractionResponseTarget,
+  response: CreateInteractionResponseBody | MultipartInteractionResponse,
+) =>
+  Effect.gen(function* () {
+    const rest = yield* DiscordRest;
+    const resolved = resolveResponseTarget(target);
+
+    if (isMultipartInteractionResponse(response)) {
+      return yield* rest.interactions.createResponse({
+        interactionId: resolved.id,
+        token: resolved.token,
+        body: response.body,
+        files: response.files,
+      });
+    }
+
+    return yield* rest.interactions.createResponse({
+      interactionId: resolved.id,
+      token: resolved.token,
+      body: response,
+    });
+  });
+
+/**
+ * Constructors and sender for initial Discord interaction callback responses
+ * (`CreateInteractionResponseBody`) and deferred post-ACK `DeferredInteractionResponse` pairs.
  */
 export const InteractionResponse = {
   reply,
@@ -632,6 +679,7 @@ export const InteractionResponse = {
   modal,
   withFiles,
   respondAnd,
+  send,
 };
 
 const resolveFollowupTarget = (target: FollowupTarget): InteractionFollowupTarget =>

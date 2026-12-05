@@ -4,7 +4,6 @@ import {
   Components,
   DiscordClient,
   DiscordGateway,
-  DiscordRest,
   GatewayIntentBitSet,
   InteractionResponse,
   MessageBuilder,
@@ -13,7 +12,6 @@ import {
 
 const bot = Effect.gen(function* () {
   const gateway = yield* DiscordGateway;
-  const rest = yield* DiscordRest;
 
   yield* gateway.handleEvent("MessageCreate", ({ data: msg }) =>
     Effect.gen(function* () {
@@ -35,18 +33,17 @@ const bot = Effect.gen(function* () {
       });
 
       if (Option.isNone(click)) {
-        yield* MessageOps.edit(prompt, MessageBuilder.content("Timed out after 30 seconds."));
+        yield* MessageOps.edit(prompt, "Timed out after 30 seconds.");
 
         return;
       }
 
       const choice = click.value.data.customId.replace("pick:", "");
 
-      yield* rest.interactions.createResponse({
-        interactionId: click.value.id,
-        token: click.value.token,
-        body: InteractionResponse.update({ content: `You picked **${choice}**!`, components: [] }),
-      });
+      yield* InteractionResponse.send(
+        click.value,
+        InteractionResponse.update({ content: `You picked **${choice}**!`, components: [] }),
+      );
     }).pipe(Effect.catch((error) => Effect.logError("Failed to handle !poll", error))),
   );
 });
