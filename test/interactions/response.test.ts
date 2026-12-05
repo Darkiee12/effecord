@@ -10,6 +10,7 @@ import {
   type InteractionFollowupTarget,
   InteractionResponse,
   isDeferredInteractionResponse,
+  isMultipartInteractionResponse,
 } from "#interactions/response";
 import { Autocomplete, Command, Component, InteractionRouter, Modal } from "#interactions/router";
 import { SlashCommand } from "#interactions/slash";
@@ -411,6 +412,27 @@ describe("InteractionResponse pure callback builders", () => {
     expect(events).toEqual([]);
     await Effect.runPromise(deferred.followup);
     expect(events).toEqual(["followup-ran"]);
+
+    const upload = {
+      data: new Blob(["hello"], { type: "text/plain" }),
+      filename: "hello.txt",
+      description: "Greeting file",
+    };
+
+    const multipartReply = InteractionResponse.withFiles(InteractionResponse.reply("Attached"), [
+      upload,
+    ]);
+
+    expect(isMultipartInteractionResponse(multipartReply)).toBe(true);
+    expect(isMultipartInteractionResponse(customAck)).toBe(false);
+    expect(isMultipartInteractionResponse(null)).toBe(false);
+    expect(multipartReply.body).toEqual(InteractionResponse.reply("Attached"));
+    expect(multipartReply.files).toEqual([upload]);
+
+    const multipartAndFollowup = InteractionResponse.respondAnd(multipartReply, followupEffect);
+    expect(isDeferredInteractionResponse(multipartAndFollowup)).toBe(true);
+    expect(multipartAndFollowup.ack).toEqual(multipartReply.body);
+    expect(multipartAndFollowup.files).toEqual([upload]);
   });
 
   test("integrates seamlessly with InteractionRouter and createInteractionHttpHandler", async () => {

@@ -1,4 +1,4 @@
-import { Effect, Match, Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 import { Application, ApplicationRoleConnectionMetadata } from "#model/application";
 import { AuditLog } from "#model/audit-log";
@@ -24,7 +24,6 @@ import {
   ApplicationCommand,
   GuildApplicationCommandPermissions,
   InteractionCallbackResponse,
-  InteractionCallbackType,
 } from "#model/interaction";
 import { Invite } from "#model/invite";
 import { Message } from "#model/message";
@@ -60,7 +59,6 @@ import {
   CreateGuildRoleBody,
   CreateGuildTemplateBody,
   CreateInteractionResponseBody,
-  CreateInteractionResponseMultipartBody,
   CreateInteractionResponseQuery,
   CreateInviteBody,
   CreateMessageBody,
@@ -186,10 +184,6 @@ const editWebhookMessageMultipart = Multipart.builder(EditWebhookMessageMultipar
 const UploadFiles = Schema.Array(UploadFile).check(Schema.isBetweenLength(1, 10));
 const StartForumThreadPayloadJson = Schema.fromJsonString(StartForumThreadMultipartBody);
 
-const CreateInteractionResponsePayloadJson = Schema.fromJsonString(
-  CreateInteractionResponseMultipartBody,
-);
-
 const buildUploadedAttachments = (uploads: ReadonlyArray<UploadFile>) =>
   uploads.map(({ filename, description }, id) =>
     Option.match(Option.fromUndefinedOr(description), {
@@ -224,55 +218,6 @@ const startForumThreadMultipart = (
         attachments,
       },
     });
-
-    return buildMultipartForm(payload, uploads);
-  });
-
-const createInteractionResponseMultipart = (
-  body: CreateInteractionResponseBody,
-  files: ReadonlyArray<UploadFile>,
-): Effect.Effect<FormData, Schema.SchemaError> =>
-  Effect.gen(function* () {
-    const uploads = yield* Schema.decodeEffect(UploadFiles)(files);
-    const uploadedAttachments = buildUploadedAttachments(uploads);
-
-    const payload = yield* Match.value(body).pipe(
-      Match.when({ type: InteractionCallbackType.enums.ChannelMessageWithSource }, (response) => {
-        const existing = Option.getOrElse(
-          Option.fromUndefinedOr(response.data.attachments),
-          () => [],
-        );
-
-        return Schema.encodeEffect(CreateInteractionResponsePayloadJson)({
-          type: response.type,
-          data: {
-            ...response.data,
-            attachments: [...existing, ...uploadedAttachments],
-          },
-        });
-      }),
-      Match.when({ type: InteractionCallbackType.enums.UpdateMessage }, (response) => {
-        const data = Option.fromUndefinedOr(response.data);
-
-        const existing = data.pipe(
-          Option.flatMap((value) => Option.fromUndefinedOr(value.attachments)),
-          Option.getOrElse(() => []),
-        );
-
-        const base = Option.getOrElse(data, () => ({}));
-
-        return Schema.encodeEffect(CreateInteractionResponsePayloadJson)({
-          type: response.type,
-          data: {
-            ...base,
-            attachments: [...existing, ...uploadedAttachments],
-          },
-        });
-      }),
-      Match.orElse((response) =>
-        Schema.encodeUnknownEffect(CreateInteractionResponsePayloadJson)(response),
-      ),
-    );
 
     return buildMultipartForm(payload, uploads);
   });
@@ -721,7 +666,7 @@ export const Endpoints = {
     createResponse: Endpoint.post(Routes.InteractionCallback).pipe(
       Endpoint.unauthenticated,
       Endpoint.withQuery(CreateInteractionResponseQuery),
-      Endpoint.withMultipart(CreateInteractionResponseBody, createInteractionResponseMultipart),
+      Endpoint.withMultipart(CreateInteractionResponseBody, Multipart.interactionResponseFormData),
       Endpoint.withOptionalResponse(InteractionCallbackResponse),
     ),
 

@@ -38,14 +38,28 @@ const decodeText = (bytes: Uint8Array) => decodeUtf8(bytes).pipe(Effect.asSome);
 const passthrough = (frame: GatewayTransportFrame) =>
   Predicate.isString(frame) ? Effect.succeedSome(frame) : decodeText(frame);
 
+interface ZlibTransformStream {
+  on(event: "data", listener: (chunk: Uint8Array) => void): void;
+  on(event: "error", listener: (error: Error) => void): void;
+  off(event: "data", listener: (chunk: Uint8Array) => void): void;
+  off(event: "error", listener: (error: Error) => void): void;
+  write(chunk: Uint8Array): void;
+  flush(kind?: number, callback?: () => void): void;
+  destroy(): void;
+}
+
 interface DecompressStream {
-  readonly stream: zlib.Inflate | zlib.ZstdDecompress;
+  readonly stream: ZlibTransformStream;
   readonly flush: number;
   readonly failure: () => Option.Option<Error>;
 }
 
+interface OptionalZstdZlib {
+  readonly createZstdDecompress?: () => ZlibTransformStream;
+}
+
 const openTransform = (
-  create: () => zlib.Inflate | zlib.ZstdDecompress,
+  create: () => ZlibTransformStream,
   flush: number,
 ): Effect.Effect<DecompressStream, never, Scope.Scope> =>
   Effect.acquireRelease(
@@ -147,7 +161,22 @@ const makeZlibStream = Effect.gen(function* () {
 });
 
 const makeZstdStream = Effect.gen(function* () {
-  const zstd = yield* openTransform(() => zlib.createZstdDecompress(), zlib.constants.Z_SYNC_FLUSH);
+  const zlibWithZstd: OptionalZstdZlib = zlib;
+  const createZstd = Option.fromUndefinedOr(zlibWithZstd.createZstdDecompress);
+
+  if (Option.isNone(createZstd)) {
+    const decode: GatewayDecompressor["decode"] = () =>
+      Effect.fail(
+        new GatewayDecompressionError({
+          cause: new Error("node:zlib createZstdDecompress is unavailable in this runtime"),
+        }),
+      );
+
+    return { decode } satisfies GatewayDecompressor;
+  }
+
+  const factory = createZstd.value;
+  const zstd = yield* openTransform(() => factory(), zlib.constants.Z_SYNC_FLUSH);
 
   const decode = (frame: GatewayTransportFrame) =>
     Predicate.isString(frame)

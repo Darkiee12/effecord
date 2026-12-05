@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Deferred, Effect, Fiber, Layer, Option, Redacted, Schema } from "effect";
+import { Deferred, Effect, Fiber, Layer, Option, Predicate, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 
@@ -537,4 +537,41 @@ test("DiscordRest rejects invalid baseUrl and invalid globalRateLimit at layer b
   expect(await runInvalid(DiscordRest.layer(token, { globalRateLimit: 1.5 }))).toBeInstanceOf(
     InvalidGlobalRateLimitError,
   );
+});
+
+test("DiscordRest.layerFetch wires FetchHttpClient with an optional custom fetch implementation", async () => {
+  const seenUrls: Array<string> = [];
+
+  const customFetch: typeof fetch = Object.assign(
+    (input: Parameters<typeof fetch>[0]) => {
+      const url = Predicate.isString(input)
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : input.url;
+
+      seenUrls.push(url);
+
+      return Promise.resolve(
+        new Response(JSON.stringify(user), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    },
+    { preconnect: () => {} },
+  );
+
+  const layer = DiscordRest.layerFetch(
+    Redacted.make("test-token"),
+    { baseUrl: "https://proxy.example/api/v10" },
+    customFetch,
+  );
+
+  const fetched = await Effect.runPromise(
+    Effect.flatMap(DiscordRest, (rest) => rest.users.getCurrent).pipe(Effect.provide(layer)),
+  );
+
+  expect(fetched.username).toBe("rate-limit-test");
+  expect(seenUrls).toEqual(["https://proxy.example/api/v10/users/@me"]);
 });

@@ -1,6 +1,10 @@
 {
   "name": "effecord",
   "version": "0.1.0-alpha.0",
+  "files": [
+    "src",
+    "README.md"
+  ],
   "type": "module",
   "module": "src/index.ts",
   "imports": {
@@ -50,10 +54,10 @@
     "./util": "./src/util/index.ts"
   },
   "scripts": {
-    "typecheck": "bun check",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "bun test",
-    "lint": "oxlint .",
-    "lint:fix": "oxlint --fix .",
+    "lint": "bun run --bun effect-tsgo oxlint --type-aware -c .oxlintrc.json src test examples",
+    "lint:fix": "bun run --bun effect-tsgo oxlint --type-aware --fix -c .oxlintrc.json src test examples",
     "fmt": "oxfmt --write .",
     "fmt:check": "oxfmt --check .",
     "check": "bun run typecheck && bun run lint && bun run fmt:check",

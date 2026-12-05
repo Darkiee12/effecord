@@ -1245,7 +1245,7 @@ export interface UnfurledMediaOptions {
   readonly contentType?: string | null;
   readonly flags?: UnfurledMediaFlags;
   readonly contentScanMetadata?: ContentScanMetadata | null;
-  readonly attachmentId?: AttachmentId;
+  readonly attachmentId?: AttachmentId | null;
 }
 
 /**

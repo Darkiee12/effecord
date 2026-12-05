@@ -221,12 +221,14 @@ describe("layout and content components", () => {
         placeholder_version: null,
         content_type: null,
         content_scan_metadata: null,
+        attachment_id: null,
       },
     } as const;
 
     const decoded = Schema.decodeSync(FileComponent)(wire);
     expect(decoded.file.placeholder).toBeNull();
     expect(decoded.file.contentType).toBeNull();
+    expect(decoded.file.attachmentId).toBeNull();
     expect(Schema.encodeSync(FileComponent)(decoded)).toEqual(wire);
   });
 });

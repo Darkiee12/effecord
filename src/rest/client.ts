@@ -1,5 +1,5 @@
 import { Context, Effect, Layer, Option, Redacted } from "effect";
-import { HttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient } from "effect/http";
 
 import { DiscordConfig, type DiscordRestOptions } from "#config";
 import { DiscordRateLimitCoordinator } from "#rest/ratelimiter";
@@ -93,6 +93,20 @@ export class DiscordRest extends Context.Service<DiscordRest, ReturnType<typeof 
     return DiscordRest.layerWithCoordinator(token, executorOptions).pipe(
       Layer.provide(coordinatorLayer),
     );
+  };
+
+  static layerFetch = (
+    token: Redacted.Redacted<string>,
+    options: DiscordRestOptions = {},
+    customFetch?: typeof fetch,
+  ) => {
+    const httpLayer = Option.match(Option.fromUndefinedOr(customFetch), {
+      onNone: () => FetchHttpClient.layer,
+      onSome: (fetcher) =>
+        FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetcher))),
+    });
+
+    return DiscordRest.layer(token, options).pipe(Layer.provide(httpLayer));
   };
 
   static readonly layerConfig = Layer.unwrap(

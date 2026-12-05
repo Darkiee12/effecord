@@ -83,6 +83,22 @@ export interface InteractionDeferOptions {
 }
 
 /**
+ * Unique brand symbol identifying multipart initial interaction responses with file uploads.
+ */
+export const MultipartInteractionResponseSymbol: unique symbol = Symbol.for(
+  "effecord/MultipartInteractionResponse",
+);
+
+/**
+ * Interaction response pairing an immediate callback body with 1–10 uploaded files.
+ */
+export interface MultipartInteractionResponse {
+  readonly [MultipartInteractionResponseSymbol]: true;
+  readonly body: CreateInteractionResponseBody;
+  readonly files: ReadonlyArray<UploadFile>;
+}
+
+/**
  * Unique brand symbol identifying deferred post-ACK interaction responses.
  */
 export const DeferredInteractionResponseSymbol: unique symbol = Symbol.for(
@@ -95,6 +111,7 @@ export const DeferredInteractionResponseSymbol: unique symbol = Symbol.for(
 export interface DeferredInteractionResponse<out E = never, out R = never> {
   readonly [DeferredInteractionResponseSymbol]: true;
   readonly ack: CreateInteractionResponseBody;
+  readonly files?: ReadonlyArray<UploadFile>;
   readonly followup: Effect.Effect<void, E, R>;
 }
 
@@ -103,7 +120,26 @@ export interface DeferredInteractionResponse<out E = never, out R = never> {
  */
 export type InteractionHandlerOutput<E = never, R = never> =
   | CreateInteractionResponseBody
+  | MultipartInteractionResponse
   | DeferredInteractionResponse<E, R>;
+
+/**
+ * Narrow an interaction handler output (or arbitrary value) to `MultipartInteractionResponse`.
+ */
+export function isMultipartInteractionResponse<E = never, R = never>(
+  value: InteractionHandlerOutput<E, R>,
+): value is MultipartInteractionResponse;
+export function isMultipartInteractionResponse(
+  value: unknown,
+): value is MultipartInteractionResponse;
+export function isMultipartInteractionResponse(
+  value: unknown,
+): value is MultipartInteractionResponse {
+  return (
+    Predicate.hasProperty(value, MultipartInteractionResponseSymbol) &&
+    value[MultipartInteractionResponseSymbol] === true
+  );
+}
 
 /**
  * Narrow an interaction handler output (or arbitrary value) to `DeferredInteractionResponse`.
@@ -473,14 +509,31 @@ const modal = (modalOrData: ModalInput): ModalResponseBody => ({
   data: resolveModalData(modalOrData),
 });
 
-const respondAnd = <E = never, R = never>(
-  ack: CreateInteractionResponseBody,
-  followup: Effect.Effect<void, E, R>,
-): DeferredInteractionResponse<E, R> => ({
-  [DeferredInteractionResponseSymbol]: true,
-  ack,
-  followup,
+const withFiles = (
+  body: CreateInteractionResponseBody,
+  files: ReadonlyArray<UploadFile>,
+): MultipartInteractionResponse => ({
+  [MultipartInteractionResponseSymbol]: true,
+  body,
+  files,
 });
+
+const respondAnd = <E = never, R = never>(
+  ack: CreateInteractionResponseBody | MultipartInteractionResponse,
+  followup: Effect.Effect<void, E, R>,
+): DeferredInteractionResponse<E, R> =>
+  isMultipartInteractionResponse(ack)
+    ? {
+        [DeferredInteractionResponseSymbol]: true,
+        ack: ack.body,
+        files: ack.files,
+        followup,
+      }
+    : {
+        [DeferredInteractionResponseSymbol]: true,
+        ack,
+        followup,
+      };
 
 const deferAnd = <E = never, R = never>(
   followup: Effect.Effect<void, E, R>,
@@ -505,6 +558,7 @@ export const InteractionResponse = {
   update,
   autocomplete,
   modal,
+  withFiles,
   respondAnd,
 };
 

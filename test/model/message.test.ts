@@ -183,6 +183,29 @@ describe("attachments", () => {
     expect(() => Schema.decodeUnknownSync(Attachment)({ ...wire, id: undefined })).toThrow();
     expect(() => Schema.decodeSync(Attachment)({ ...wire, flags: -1 })).toThrow();
   });
+
+  test("roundtrips nullable attachment metadata fields", () => {
+    const wire = {
+      id: "222",
+      filename: "gist.txt",
+      title: null,
+      description: null,
+      content_type: null,
+      size: 64,
+      url: "https://cdn.discordapp.com/attachments/1/222/gist.txt",
+      proxy_url: "https://media.discordapp.net/attachments/1/222/gist.txt",
+      placeholder: null,
+      placeholder_version: null,
+    } as const;
+
+    const decoded = Schema.decodeSync(Attachment)(wire);
+    expect(decoded.title).toBeNull();
+    expect(decoded.description).toBeNull();
+    expect(decoded.contentType).toBeNull();
+    expect(decoded.placeholder).toBeNull();
+    expect(decoded.placeholderVersion).toBeNull();
+    expect(Schema.encodeSync(Attachment)(decoded)).toEqual(wire);
+  });
 });
 
 describe("embeds", () => {

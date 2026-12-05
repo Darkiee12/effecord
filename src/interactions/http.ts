@@ -13,7 +13,7 @@ import {
 } from "effect";
 
 import { type Interaction, InteractionCallbackType, InteractionType } from "#model/interaction";
-import { CreateInteractionResponseBody } from "#rest";
+import { CreateInteractionResponseBody, Multipart, type UploadFile } from "#rest";
 import {
   InteractionContextError,
   type InteractionDispatchResult,
@@ -284,6 +284,21 @@ const scheduleFollowup = <R>(
       ),
   });
 
+const encodeDispatchResponse = (
+  body: CreateInteractionResponseBody,
+  files: Option.Option<ReadonlyArray<UploadFile>>,
+): Effect.Effect<Response, Schema.SchemaError> =>
+  Option.match(files.pipe(Option.filter((list) => list.length > 0)), {
+    onNone: () =>
+      encodeResponseBodyJson(body).pipe(
+        Effect.map((encodedBody) => jsonResponse(encodedBody, 200)),
+      ),
+    onSome: (uploadFiles) =>
+      Multipart.interactionResponseFormData(body, uploadFiles).pipe(
+        Effect.map((formData) => new Response(formData, { status: 200 })),
+      ),
+  });
+
 const dispatchToResponse = <E, R>(
   interaction: Interaction,
   router: Option.Option<InteractionDispatcher<E, R>>,
@@ -293,9 +308,9 @@ const dispatchToResponse = <E, R>(
   >,
 ): Effect.Effect<Response, never, R> =>
   dispatchInteraction(interaction, router).pipe(
-    Effect.flatMap(({ body, followup }) =>
-      encodeResponseBodyJson(body).pipe(
-        Effect.flatMap((encodedBody) =>
+    Effect.flatMap(({ body, files, followup }) =>
+      encodeDispatchResponse(body, Option.fromUndefinedOr(files)).pipe(
+        Effect.flatMap((response) =>
           Option.match(followup, {
             onNone: () => Effect.void,
             onSome: (effect) =>
@@ -303,7 +318,7 @@ const dispatchToResponse = <E, R>(
                 wrapBackgroundFollowup(effect, interaction, onBackgroundError),
                 waitUntil,
               ),
-          }).pipe(Effect.as(jsonResponse(encodedBody, 200))),
+          }).pipe(Effect.as(response)),
         ),
       ),
     ),
@@ -347,14 +362,16 @@ export const createInteractionHttpHandler = <E = never, R = never>(
     return verifyAndDecodeRequest(options.publicKey, request).pipe(
       Effect.matchEffect({
         onFailure: (error) =>
-          Effect.succeed(
-            Match.value(error).pipe(
-              Match.tagsExhaustive({
-                InteractionVerificationError: () => jsonErrorResponse("Unauthorized", 401),
-                InteractionBodyReadError: () => jsonErrorResponse("Bad Request", 400),
-                SchemaError: () => jsonErrorResponse("Invalid interaction payload", 400),
-              }),
-            ),
+          Match.value(error).pipe(
+            Match.tagsExhaustive({
+              InteractionVerificationError: () =>
+                Effect.succeed(jsonErrorResponse("Unauthorized", 401)),
+              InteractionBodyReadError: () => Effect.succeed(jsonErrorResponse("Bad Request", 400)),
+              SchemaError: (schemaError) =>
+                Effect.logError("Interaction payload schema decode failed", schemaError).pipe(
+                  Effect.as(jsonErrorResponse("Invalid interaction payload", 400)),
+                ),
+            }),
           ),
         onSuccess: (interaction) =>
           dispatchToResponse(interaction, router, waitUntil, onBackgroundError),
@@ -464,15 +481,18 @@ const fromPerRequest =
     const scheduled: Array<Promise<unknown>> = [];
     const maybeExecutionCtx = Option.fromUndefinedOr(executionCtx);
 
-    const trackedCtx = Option.map(maybeExecutionCtx, (ctx): WebFetchExecutionContext => ({
+    const trackedCtx: WebFetchExecutionContext = {
       waitUntil: (promise) => {
         scheduled.push(promise);
-        ctx.waitUntil(promise);
+
+        if (Option.isSome(maybeExecutionCtx)) {
+          maybeExecutionCtx.value.waitUntil(promise);
+        }
       },
-    }));
+    };
 
     return runtime
-      .runPromiseExit(Effect.suspend(() => handler(request, Option.getOrUndefined(trackedCtx))))
+      .runPromiseExit(Effect.suspend(() => handler(request, trackedCtx)))
       .then((exit) => {
         const cleanup =
           scheduled.length === 0
@@ -632,9 +652,19 @@ function worker<Env, R = never, E = never, LE = never>(
   const makeLayer = options.layer;
   const resolveHandler = WorkerHandlerResolver.make(options);
 
+  const fallbackCtx = Option.map(
+    Option.fromUndefinedOr(options.waitUntil),
+    (waitUntil): WebFetchExecutionContext => ({ waitUntil }),
+  );
+
   return {
     fetch: (request, env, executionCtx) =>
-      fromPerRequest(resolveHandler(env), makeLayer(env))(request, executionCtx),
+      fromPerRequest(resolveHandler(env), makeLayer(env))(
+        request,
+        Option.getOrUndefined(
+          Option.fromUndefinedOr(executionCtx).pipe(Option.orElse(() => fallbackCtx)),
+        ),
+      ),
   };
 }
 

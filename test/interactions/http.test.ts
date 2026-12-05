@@ -5,6 +5,7 @@ import {
   Deferred,
   Effect,
   Layer,
+  Logger,
   ManagedRuntime,
   Option,
   Predicate,
@@ -1469,5 +1470,154 @@ describe("HTTP interactions endpoint adapter", () => {
       type: InteractionCallbackType.enums.ChannelMessageWithSource,
       data: { content: "Rotated:resolved" },
     });
+  });
+
+  test("WebFetchHandler.fromPerRequest waits for deferred followups before disposing even without executionCtx", async () => {
+    const keypair = await generateTestKeypair();
+    const events: Array<string> = [];
+    let releaseFollowup: (() => void) | undefined;
+
+    const followupGate = new Promise<void>((resolve) => {
+      releaseFollowup = resolve;
+    });
+
+    const router = InteractionRouter.make({
+      commands: [
+        Command.guild({
+          definition: { name: "slow-defer", description: "Slow deferred command" },
+          handler: () =>
+            Effect.succeed(
+              InteractionResponse.deferAnd(
+                Effect.gen(function* () {
+                  const service = yield* GreetingService;
+                  yield* Effect.promise(() => followupGate);
+                  events.push(`done:${service.prefix}`);
+                }),
+              ),
+            ),
+        }),
+      ],
+    });
+
+    const scopedLayer = Layer.effect(
+      GreetingService,
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          events.push("acquire");
+
+          return { prefix: "Scoped" };
+        }),
+        () =>
+          Effect.sync(() => {
+            events.push("dispose");
+          }),
+      ),
+    );
+
+    const fetchHandler = WebFetchHandler.fromPerRequest(
+      createInteractionHttpHandler({ publicKey: keypair.publicKey, router }),
+      scopedLayer,
+    );
+
+    const response = await fetchHandler(
+      await makeSignedRequest(keypair.privateKey, JSON.stringify(guildCommandWire("slow-defer"))),
+    );
+
+    expect(response.status).toBe(200);
+    expect(events).toEqual(["acquire"]);
+
+    releaseFollowup?.();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    expect(events).toEqual(["acquire", "done:Scoped", "dispose"]);
+  });
+
+  test("createInteractionHttpHandler logs SchemaError before returning 400 Invalid interaction payload", async () => {
+    const keypair = await generateTestKeypair();
+    const logged: Array<string> = [];
+
+    const captureLogger = Logger.make(({ message }) => {
+      logged.push(String(message));
+    });
+
+    const handler = createInteractionHttpHandler({ publicKey: keypair.publicKey });
+
+    const response = await Effect.runPromise(
+      handler(await makeSignedRequest(keypair.privateKey, JSON.stringify({ type: 999 }))).pipe(
+        Effect.provide(Logger.layer([captureLogger], { mergeWithExisting: false })),
+      ),
+    );
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "Invalid interaction payload" });
+    expect(logged.some((entry) => entry.includes("Interaction payload schema decode failed"))).toBe(
+      true,
+    );
+  });
+
+  test("createInteractionHttpHandler encodes InteractionResponse.withFiles as 200 multipart/form-data", async () => {
+    const keypair = await generateTestKeypair();
+
+    const router = InteractionRouter.make({
+      commands: [
+        Command.guild({
+          definition: { name: "file-reply", description: "Replies with file" },
+          handler: () =>
+            Effect.succeed(
+              InteractionResponse.withFiles(
+                InteractionResponse.reply({
+                  content: "Here is your file",
+                }),
+                [
+                  {
+                    data: new Blob(["hello multipart"], { type: "text/plain" }),
+                    filename: "greeting.txt",
+                    description: "A greeting",
+                  },
+                ],
+              ),
+            ),
+        }),
+      ],
+    });
+
+    const handler = createInteractionHttpHandler({ publicKey: keypair.publicKey, router });
+
+    const response = await Effect.runPromise(
+      handler(
+        await makeSignedRequest(keypair.privateKey, JSON.stringify(guildCommandWire("file-reply"))),
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("multipart/form-data");
+
+    const form = await response.formData();
+    const payloadJson = form.get("payload_json");
+    expect(Predicate.isString(payloadJson)).toBe(true);
+
+    if (Predicate.isString(payloadJson)) {
+      expect(JSON.parse(payloadJson)).toEqual({
+        type: InteractionCallbackType.enums.ChannelMessageWithSource,
+        data: {
+          content: "Here is your file",
+          attachments: [
+            {
+              id: 0,
+              filename: "greeting.txt",
+              description: "A greeting",
+            },
+          ],
+        },
+      });
+    }
+
+    const uploaded = form.get("files[0]");
+    expect(uploaded).toBeInstanceOf(File);
+
+    if (uploaded instanceof File) {
+      expect(uploaded.name).toBe("greeting.txt");
+      expect(await uploaded.text()).toBe("hello multipart");
+    }
   });
 });

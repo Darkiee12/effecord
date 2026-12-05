@@ -1,7 +1,13 @@
-import { Effect, Option, Schema } from "effect";
+import { Effect, Match, Option, Schema } from "effect";
 
+import { InteractionCallbackType } from "#model/interaction";
 import type { BodySchema } from "./endpoint";
-import { CreateMessageMultipartBody, UploadAttachment } from "./payloads";
+import {
+  type CreateInteractionResponseBody,
+  CreateInteractionResponseMultipartBody,
+  CreateMessageMultipartBody,
+  UploadAttachment,
+} from "./payloads";
 
 export { UploadAttachment };
 
@@ -19,6 +25,10 @@ export type MessageUpload = UploadFile;
 
 const UploadFiles = Schema.Array(UploadFile).check(Schema.isBetweenLength(1, 10));
 
+const CreateInteractionResponsePayloadJson = Schema.fromJsonString(
+  CreateInteractionResponseMultipartBody,
+);
+
 type AcceptsUploadAttachments<M extends BodySchema> = M["Type"] extends {
   readonly attachments: ReadonlyArray<infer Attachment>;
 }
@@ -33,6 +43,25 @@ type MultipartBodyInput<M extends BodySchema> = Omit<M["Type"], "attachments"> &
   }
     ? ReadonlyArray<Attachment> | undefined
     : never;
+};
+
+const buildUploadedAttachments = (uploads: ReadonlyArray<UploadFile>) =>
+  uploads.map(({ filename, description }, id) =>
+    Option.match(Option.fromUndefinedOr(description), {
+      onNone: () => ({ id, filename }),
+      onSome: (value) => ({ id, filename, description: value }),
+    }),
+  );
+
+const buildMultipartForm = (payload: string, uploads: ReadonlyArray<UploadFile>): FormData => {
+  const form = new FormData();
+  form.set("payload_json", payload);
+
+  for (const [id, file] of uploads.entries()) {
+    form.set(`files[${id}]`, file.data, file.filename);
+  }
+
+  return form;
 };
 
 /**
@@ -51,13 +80,7 @@ const builder = <const M extends BodySchema>(
   ): Effect.Effect<FormData, Schema.SchemaError> =>
     Effect.gen(function* () {
       const uploads = yield* Schema.decodeEffect(UploadFiles)(files);
-
-      const uploadedAttachments = uploads.map(({ filename, description }, id) =>
-        Option.match(Option.fromUndefinedOr(description), {
-          onNone: () => ({ id, filename }),
-          onSome: (value) => ({ id, filename, description: value }),
-        }),
-      );
+      const uploadedAttachments = buildUploadedAttachments(uploads);
 
       const existingAttachments = Option.getOrElse(
         Option.fromUndefinedOr(body.attachments),
@@ -71,20 +94,69 @@ const builder = <const M extends BodySchema>(
         attachments,
       });
 
-      const form = new FormData();
-      form.set("payload_json", payload);
-
-      for (const [id, file] of uploads.entries()) {
-        form.set(`files[${id}]`, file.data, file.filename);
-      }
-
-      return form;
+      return buildMultipartForm(payload, uploads);
     });
 };
 
 const formData = builder(CreateMessageMultipartBody);
 
+/**
+ * Encode an initial Discord interaction callback response (`CreateInteractionResponseBody`)
+ * together with 1–10 file uploads into a `multipart/form-data` `FormData` payload.
+ * Preserves any existing `data.attachments` before newly uploaded files for
+ * `ChannelMessageWithSource` and `UpdateMessage` callbacks.
+ */
+const interactionResponseFormData = (
+  body: CreateInteractionResponseBody,
+  files: ReadonlyArray<UploadFile>,
+): Effect.Effect<FormData, Schema.SchemaError> =>
+  Effect.gen(function* () {
+    const uploads = yield* Schema.decodeEffect(UploadFiles)(files);
+    const uploadedAttachments = buildUploadedAttachments(uploads);
+
+    const payload = yield* Match.value(body).pipe(
+      Match.when({ type: InteractionCallbackType.enums.ChannelMessageWithSource }, (response) => {
+        const existing = Option.getOrElse(
+          Option.fromUndefinedOr(response.data.attachments),
+          () => [],
+        );
+
+        return Schema.encodeEffect(CreateInteractionResponsePayloadJson)({
+          type: response.type,
+          data: {
+            ...response.data,
+            attachments: [...existing, ...uploadedAttachments],
+          },
+        });
+      }),
+      Match.when({ type: InteractionCallbackType.enums.UpdateMessage }, (response) => {
+        const data = Option.fromUndefinedOr(response.data);
+
+        const existing = data.pipe(
+          Option.flatMap((value) => Option.fromUndefinedOr(value.attachments)),
+          Option.getOrElse(() => []),
+        );
+
+        const base = Option.getOrElse(data, () => ({}));
+
+        return Schema.encodeEffect(CreateInteractionResponsePayloadJson)({
+          type: response.type,
+          data: {
+            ...base,
+            attachments: [...existing, ...uploadedAttachments],
+          },
+        });
+      }),
+      Match.orElse((response) =>
+        Schema.encodeUnknownEffect(CreateInteractionResponsePayloadJson)(response),
+      ),
+    );
+
+    return buildMultipartForm(payload, uploads);
+  });
+
 export const Multipart = {
   builder,
   formData,
+  interactionResponseFormData,
 };

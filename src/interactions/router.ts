@@ -46,10 +46,15 @@ import {
   type CreateApplicationCommandBody,
   type CreateInteractionResponseBody,
   DiscordRest,
+  type UploadFile,
 } from "#rest";
 import { appCan, appCanAll } from "#util/permissions";
 import { ModalFields } from "./modal-fields";
-import { type InteractionHandlerOutput, isDeferredInteractionResponse } from "./response";
+import {
+  type InteractionHandlerOutput,
+  isDeferredInteractionResponse,
+  isMultipartInteractionResponse,
+} from "./response";
 import {
   type CommandSyncError as CommandSyncIfChangedError,
   type CommandSyncOptions,
@@ -226,6 +231,7 @@ export type InteractionDispatchError = InteractionNotFoundError | InteractionCon
  */
 export interface InteractionDispatchResult<out E = never, out R = never> {
   readonly body: CreateInteractionResponseBody;
+  readonly files?: ReadonlyArray<UploadFile>;
   readonly followup: Option.Option<Effect.Effect<void, E, R>>;
 }
 
@@ -1004,10 +1010,20 @@ function makeRouter<
 
   const toDispatchResult = <E, R>(
     output: InteractionHandlerOutput<E, R>,
-  ): InteractionDispatchResult<E, R> =>
-    isDeferredInteractionResponse(output)
-      ? { body: output.ack, followup: Option.some(output.followup) }
-      : { body: output, followup: Option.none() };
+  ): InteractionDispatchResult<E, R> => {
+    if (isDeferredInteractionResponse(output)) {
+      return Option.match(Option.fromUndefinedOr(output.files), {
+        onNone: () => ({ body: output.ack, followup: Option.some(output.followup) }),
+        onSome: (files) => ({ body: output.ack, files, followup: Option.some(output.followup) }),
+      });
+    }
+
+    if (isMultipartInteractionResponse(output)) {
+      return { body: output.body, files: output.files, followup: Option.none() };
+    }
+
+    return { body: output, followup: Option.none() };
+  };
 
   const dispatchWithFollowup = (
     interaction: Interaction,
@@ -1160,21 +1176,32 @@ function makeRouter<
       Stream.mapEffect(
         (event) =>
           dispatchWithFollowup(event.data).pipe(
-            Effect.flatMap(({ body, followup }) =>
-              rest.interactions
-                .createResponse({
-                  interactionId: event.data.id,
-                  token: event.data.token,
-                  body,
-                })
-                .pipe(
-                  Effect.andThen(
-                    Option.match(followup, {
-                      onNone: () => Effect.void,
-                      onSome: (effect) => effect,
+            Effect.flatMap(({ body, files, followup }) =>
+              Option.match(
+                Option.fromUndefinedOr(files).pipe(Option.filter((list) => list.length > 0)),
+                {
+                  onNone: () =>
+                    rest.interactions.createResponse({
+                      interactionId: event.data.id,
+                      token: event.data.token,
+                      body,
                     }),
-                  ),
+                  onSome: (uploadFiles) =>
+                    rest.interactions.createResponse({
+                      interactionId: event.data.id,
+                      token: event.data.token,
+                      body,
+                      files: uploadFiles,
+                    }),
+                },
+              ).pipe(
+                Effect.andThen(
+                  Option.match(followup, {
+                    onNone: () => Effect.void,
+                    onSome: (effect) => effect,
+                  }),
                 ),
+              ),
             ),
             Effect.catch((error) => handleFailure(error, event.data)),
           ),

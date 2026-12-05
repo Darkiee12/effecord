@@ -405,7 +405,7 @@ export const UnfurledMediaItem = Schema.Struct({
   contentType: Schema.optionalKey(Schema.NullOr(Schema.String)),
   flags: Schema.optionalKey(UnfurledMediaFlags),
   contentScanMetadata: Schema.optionalKey(Schema.NullOr(ContentScanMetadata)),
-  attachmentId: Schema.optionalKey(AttachmentId),
+  attachmentId: Schema.optionalKey(Schema.NullOr(AttachmentId)),
 }).pipe(
   Schema.encodeKeys({
     proxyUrl: "proxy_url",
