@@ -14,6 +14,19 @@
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "noEmit": true,
+    "paths": {
+      "effecord": ["./src/index.ts"],
+      "effecord/config": ["./src/config.ts"],
+      "effecord/rest": ["./src/rest/index.ts"],
+      "effecord/gateway": ["./src/gateway/index.ts"],
+      "effecord/cache": ["./src/cache/index.ts"],
+      "effecord/model": ["./src/model/index.ts"],
+      "effecord/model/snowflake": ["./src/model/snowflake.ts"],
+      "effecord/model/*": ["./src/model/*/index.ts"],
+      "effecord/builders": ["./src/builders/index.ts"],
+      "effecord/interactions": ["./src/interactions/index.ts"],
+      "effecord/util": ["./src/util/index.ts"]
+    },
     // Best practices
     "strict": true,
     "exactOptionalPropertyTypes": true,
