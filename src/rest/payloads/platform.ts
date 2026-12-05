@@ -11,7 +11,9 @@ import {
 import { ChannelId } from "#model/channel";
 import { EmojiId } from "#model/emoji";
 import { EntitlementId } from "#model/entitlement";
-import { GuildId, SoundboardSound, SoundboardSoundId } from "#model/guild";
+import { Guild, GuildId, SoundboardSound, SoundboardSoundId } from "#model/guild";
+import { redactedFromValue } from "#model/redacted";
+import { Webhook } from "#model/webhook";
 import { ScheduledEventId } from "#model/scheduled-event";
 import { StagePrivacyLevel } from "#model/stage";
 import { SkuId, User, UserId } from "#model/user";
@@ -286,3 +288,80 @@ export const UpdateApplicationRoleConnectionMetadataBody = Schema.Array(
 
 export type UpdateApplicationRoleConnectionMetadataBody =
   typeof UpdateApplicationRoleConnectionMetadataBody.Type;
+
+/**
+ * Supported OAuth2 grant types for `POST /oauth2/token`.
+ */
+export const OAuth2GrantType = Schema.Literals([
+  "authorization_code",
+  "refresh_token",
+  "client_credentials",
+]);
+
+export type OAuth2GrantType = typeof OAuth2GrantType.Type;
+
+/**
+ * Form-urlencoded body for `POST /oauth2/token`.
+ */
+export const OAuth2TokenExchangeBody = Schema.Struct({
+  clientId: ApplicationId,
+  clientSecret: Schema.String,
+  grantType: OAuth2GrantType,
+  code: Schema.optionalKey(Schema.String),
+  redirectUri: Schema.optionalKey(Schema.String),
+  refreshToken: Schema.optionalKey(Schema.String),
+  scope: Schema.optionalKey(Schema.String),
+}).pipe(
+  Schema.encodeKeys({
+    clientId: "client_id",
+    clientSecret: "client_secret",
+    grantType: "grant_type",
+    redirectUri: "redirect_uri",
+    refreshToken: "refresh_token",
+  }),
+);
+
+export type OAuth2TokenExchangeBody = typeof OAuth2TokenExchangeBody.Type;
+
+/**
+ * Form-urlencoded body for `POST /oauth2/token/revoke`.
+ */
+export const OAuth2TokenRevokeBody = Schema.Struct({
+  clientId: ApplicationId,
+  clientSecret: Schema.String,
+  token: Schema.String,
+  tokenTypeHint: Schema.optionalKey(Schema.Literals(["access_token", "refresh_token"])),
+}).pipe(
+  Schema.encodeKeys({
+    clientId: "client_id",
+    clientSecret: "client_secret",
+    tokenTypeHint: "token_type_hint",
+  }),
+);
+
+export type OAuth2TokenRevokeBody = typeof OAuth2TokenRevokeBody.Type;
+
+const RedactedOAuth2AccessToken = redactedFromValue(Schema.String, "OAuth2AccessToken");
+const RedactedOAuth2RefreshToken = redactedFromValue(Schema.String, "OAuth2RefreshToken");
+
+/**
+ * Response payload for `POST /oauth2/token`.
+ */
+export const OAuth2TokenResponse = Schema.Struct({
+  accessToken: RedactedOAuth2AccessToken,
+  tokenType: Schema.String,
+  expiresIn: Schema.Int,
+  refreshToken: Schema.optionalKey(RedactedOAuth2RefreshToken),
+  scope: Schema.String,
+  guild: Schema.optionalKey(Guild),
+  webhook: Schema.optionalKey(Webhook),
+}).pipe(
+  Schema.encodeKeys({
+    accessToken: "access_token",
+    tokenType: "token_type",
+    expiresIn: "expires_in",
+    refreshToken: "refresh_token",
+  }),
+);
+
+export type OAuth2TokenResponse = typeof OAuth2TokenResponse.Type;

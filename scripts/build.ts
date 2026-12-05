@@ -49,7 +49,7 @@ const buildResult = await Bun.build({
   target: "node",
   splitting: true,
   sourcemap: "linked",
-  external: ["effect", "effect/*", "node:buffer", "node:zlib"],
+  external: ["effect", "effect/*", "node:zlib"],
 });
 
 if (!buildResult.success) {

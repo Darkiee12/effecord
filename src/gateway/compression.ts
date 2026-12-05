@@ -1,6 +1,3 @@
-import { Buffer } from "node:buffer";
-import * as zlib from "node:zlib";
-
 import { Effect, Match, Option, Predicate, Schema, type Scope } from "effect";
 
 export const GatewayCompression = Schema.Literals(["none", "zlib-stream", "zstd-stream"]);
@@ -27,6 +24,34 @@ export interface GatewayDecompressor {
 const SYNC_FLUSH_SUFFIX = Uint8Array.of(0x00, 0x00, 0xff, 0xff);
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 
+const concatBytes = (chunks: ReadonlyArray<Uint8Array>): Uint8Array => {
+  if (chunks.length === 0) {
+    return new Uint8Array(0);
+  }
+
+  if (chunks.length === 1) {
+    const [single] = chunks;
+
+    return single ?? new Uint8Array(0);
+  }
+
+  let totalLength = 0;
+
+  for (const chunk of chunks) {
+    totalLength += chunk.byteLength;
+  }
+
+  const combined = new Uint8Array(totalLength);
+  let offset = 0;
+
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  return combined;
+};
+
 const decodeUtf8 = (bytes: Uint8Array) =>
   Effect.try({
     try: () => utf8.decode(bytes),
@@ -48,15 +73,34 @@ interface ZlibTransformStream {
   destroy(): void;
 }
 
+interface NodeZlibModule {
+  readonly constants: {
+    readonly Z_SYNC_FLUSH: number;
+  };
+  readonly createInflate: () => ZlibTransformStream;
+  readonly createZstdDecompress?: () => ZlibTransformStream;
+}
+
 interface DecompressStream {
   readonly stream: ZlibTransformStream;
   readonly flush: number;
   readonly failure: () => Option.Option<Error>;
 }
 
-interface OptionalZstdZlib {
-  readonly createZstdDecompress?: () => ZlibTransformStream;
-}
+const loadNodeZlib = (): Effect.Effect<Option.Option<NodeZlibModule>> =>
+  Effect.tryPromise({
+    try: (): Promise<NodeZlibModule> => import("node:zlib"),
+    catch: () => undefined,
+  }).pipe(Effect.option);
+
+const unavailableDecompressor = (message: string): GatewayDecompressor => ({
+  decode: () =>
+    Effect.fail(
+      new GatewayDecompressionError({
+        cause: new Error(message),
+      }),
+    ),
+});
 
 const openTransform = (
   create: () => ZlibTransformStream,
@@ -113,7 +157,7 @@ const transform = (compressed: DecompressStream, bytes: Uint8Array) =>
 
             settled = true;
             cleanup();
-            resume(Effect.succeed(Buffer.concat(chunks)));
+            resume(Effect.succeed(concatBytes(chunks)));
           });
 
           return Effect.sync(() => {
@@ -131,9 +175,16 @@ const endsWithSyncFlush = (tail: Uint8Array) =>
 const nextTail = (previous: Uint8Array, frame: Uint8Array) =>
   frame.length >= SYNC_FLUSH_SUFFIX.length
     ? frame.subarray(-SYNC_FLUSH_SUFFIX.length)
-    : Buffer.concat([previous, frame]).subarray(-SYNC_FLUSH_SUFFIX.length);
+    : concatBytes([previous, frame]).subarray(-SYNC_FLUSH_SUFFIX.length);
 
 const makeZlibStream = Effect.gen(function* () {
+  const maybeZlib = yield* loadNodeZlib();
+
+  if (Option.isNone(maybeZlib)) {
+    return unavailableDecompressor("node:zlib is unavailable in this runtime");
+  }
+
+  const zlib = maybeZlib.value;
   const inflate = yield* openTransform(() => zlib.createInflate(), zlib.constants.Z_SYNC_FLUSH);
   let pending: Array<Uint8Array> = [];
   let tail: Uint8Array = new Uint8Array();
@@ -149,7 +200,7 @@ const makeZlibStream = Effect.gen(function* () {
 
       if (!endsWithSyncFlush(tail)) return Effect.succeedNone;
 
-      const payload = Buffer.concat(pending);
+      const payload = concatBytes(pending);
       pending = [];
       tail = new Uint8Array();
 
@@ -161,18 +212,17 @@ const makeZlibStream = Effect.gen(function* () {
 });
 
 const makeZstdStream = Effect.gen(function* () {
-  const zlibWithZstd: OptionalZstdZlib = zlib;
-  const createZstd = Option.fromUndefinedOr(zlibWithZstd.createZstdDecompress);
+  const maybeZlib = yield* loadNodeZlib();
+
+  if (Option.isNone(maybeZlib)) {
+    return unavailableDecompressor("node:zlib is unavailable in this runtime");
+  }
+
+  const zlib = maybeZlib.value;
+  const createZstd = Option.fromUndefinedOr(zlib.createZstdDecompress);
 
   if (Option.isNone(createZstd)) {
-    const decode: GatewayDecompressor["decode"] = () =>
-      Effect.fail(
-        new GatewayDecompressionError({
-          cause: new Error("node:zlib createZstdDecompress is unavailable in this runtime"),
-        }),
-      );
-
-    return { decode } satisfies GatewayDecompressor;
+    return unavailableDecompressor("node:zlib createZstdDecompress is unavailable in this runtime");
   }
 
   const factory = createZstd.value;

@@ -334,6 +334,15 @@ const withOptionalBody =
       (request, body) => Request.json(request, schema, body),
     );
 
+const withUrlParamsBody =
+  <const B extends Schema.Encoder<UrlParams.Input>>(schema: B) =>
+  <Mode extends EndpointMode, R extends NamedRoute, Input, ReqE, A, ResE>(
+    endpoint: Endpoint<Mode, R, Input, ReqE, A, ResE>,
+  ) =>
+    addRequired(endpoint, (request, input: { readonly body: B["Type"] }) =>
+      Request.schemaFormUrlEncoded(request, schema, input.body),
+    );
+
 const withFormData =
   <Body, E>(buildFormData: FormDataBuilder<Body, E>) =>
   <Mode extends EndpointMode, R extends NamedRoute, Input, ReqE, A, ResE>(
@@ -430,6 +439,7 @@ export const Endpoint = {
   withQuery,
   withBody,
   withOptionalBody,
+  withUrlParamsBody,
   withFormData,
   withMultipart,
   withAuditLogReason,

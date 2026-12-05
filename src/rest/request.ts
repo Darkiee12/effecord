@@ -101,6 +101,24 @@ const json = <Name extends string, S extends Schema.Constraint>(
   );
 
 /**
+ * Attach an `application/x-www-form-urlencoded` request body.
+ */
+const formUrlEncoded = <Name extends string>(
+  request: Request<Name>,
+  input: UrlParams.Input,
+): Request<Name> => mapHttp(request, HttpClientRequest.bodyUrlParams(input));
+
+/**
+ * Encode and validate an `application/x-www-form-urlencoded` body using an Effect Schema.
+ */
+const schemaFormUrlEncoded = <Name extends string, S extends Schema.Encoder<UrlParams.Input>>(
+  request: Request<Name>,
+  schema: S,
+  body: NoInfer<S["Type"]>,
+) =>
+  Schema.encodeEffect(schema)(body).pipe(Effect.map((encoded) => formUrlEncoded(request, encoded)));
+
+/**
  * Attach a multipart/form-data body.
  */
 const multipart = <Name extends string>(request: Request<Name>, body: FormData): Request<Name> =>
@@ -114,5 +132,7 @@ export const Request = {
   query,
   schemaQuery,
   json,
+  formUrlEncoded,
+  schemaFormUrlEncoded,
   multipart,
 };

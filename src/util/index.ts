@@ -6,6 +6,8 @@ export * from "./cdn";
 
 export * from "./format";
 
+export * from "./oauth2";
+
 export * from "./pagination";
 
 export * from "./permissions";

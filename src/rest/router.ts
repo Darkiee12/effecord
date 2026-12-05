@@ -722,6 +722,18 @@ export const Routes = {
     rateLimit: RateLimit.path(),
   }),
 
+  OAuth2Token: Route.named("OAuth2Token", {
+    params: Schema.Struct({}),
+    path: "/oauth2/token",
+    rateLimit: RateLimit.path(),
+  }),
+
+  OAuth2TokenRevoke: Route.named("OAuth2TokenRevoke", {
+    params: Schema.Struct({}),
+    path: "/oauth2/token/revoke",
+    rateLimit: RateLimit.path(),
+  }),
+
   VoiceRegions: Route.named("VoiceRegions", {
     params: Schema.Struct({}),
     path: "/voice/regions",

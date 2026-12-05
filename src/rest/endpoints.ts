@@ -68,6 +68,9 @@ import {
   CreateTestEntitlementBody,
   CreateWebhookBody,
   CurrentAuthorizationInfo,
+  OAuth2TokenExchangeBody,
+  OAuth2TokenResponse,
+  OAuth2TokenRevokeBody,
   CurrentUserGuild,
   EditApplicationCommandBody,
   EditApplicationEmojiBody,
@@ -1058,6 +1061,27 @@ export const applicationEndpoints = {
   ),
 };
 
+export const oauth2Endpoints = {
+  getCurrentApplication: Endpoint.getStatic(Routes.OAuth2CurrentApplication).pipe(
+    Endpoint.withResponse(Application),
+  ),
+
+  getCurrentAuthorization: Endpoint.getStatic(Routes.OAuth2CurrentAuthorization).pipe(
+    Endpoint.withResponse(CurrentAuthorizationInfo),
+  ),
+
+  exchangeToken: Endpoint.postStatic(Routes.OAuth2Token).pipe(
+    Endpoint.unauthenticated,
+    Endpoint.withUrlParamsBody(OAuth2TokenExchangeBody),
+    Endpoint.withResponse(OAuth2TokenResponse),
+  ),
+
+  revokeToken: Endpoint.postStatic(Routes.OAuth2TokenRevoke).pipe(
+    Endpoint.unauthenticated,
+    Endpoint.withUrlParamsBody(OAuth2TokenRevokeBody),
+  ),
+};
+
 export const voiceEndpoints = {
   listRegions: Endpoint.getStatic(Routes.VoiceRegions).pipe(Endpoint.withResponse(VoiceRegionList)),
 };
@@ -1083,6 +1107,7 @@ export interface EndpointsRegistry {
   readonly soundboard: typeof soundboardEndpoints;
   readonly entitlements: typeof entitlementsEndpoints;
   readonly application: typeof applicationEndpoints;
+  readonly oauth2: typeof oauth2Endpoints;
   readonly voice: typeof voiceEndpoints;
 }
 
@@ -1107,5 +1132,6 @@ export const Endpoints: EndpointsRegistry = {
   soundboard: soundboardEndpoints,
   entitlements: entitlementsEndpoints,
   application: applicationEndpoints,
+  oauth2: oauth2Endpoints,
   voice: voiceEndpoints,
 };
