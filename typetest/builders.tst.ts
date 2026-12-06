@@ -19,8 +19,8 @@ describe("Builders & BitSet type-level contracts", () => {
     const valid = EmbedBuilder.empty().color(0x5865f2).color("#5865F2");
     expect(valid).type.toBeAssignableTo<EmbedBuilder>();
 
-    expect(EmbedBuilder.empty().color).type.not.toBeCallableWith(0x1000000);
-    expect(EmbedBuilder.empty().color).type.not.toBeCallableWith("not-a-color");
+    expect(EmbedBuilder.color).type.not.toBeCallableWith(0x1000000);
+    expect(EmbedBuilder.color).type.not.toBeCallableWith("not-a-color");
   });
 
   test("MessageBuilder produces a valid CreateMessageBody payload", () => {
