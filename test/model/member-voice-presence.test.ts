@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
 import { Formatter, Redacted, Schema, type DateTime } from "effect";
 import type { ChannelId } from "#model/channel/channel";
-import { User, type UserId } from "#model/user/user";
+import { KnownNameplateColor, NameplateColor, User, type UserId } from "#model/user/user";
 import {
   GatewayGuildMember,
   GuildMember,
@@ -463,5 +463,54 @@ describe("presence model", () => {
     ]) {
       expect(() => Schema.decodeUnknownSync(Presence)(wire)).toThrow();
     }
+  });
+
+  test("decodes known and unknown nameplate palettes and nullable collectible nameplates", () => {
+    const knownWire = {
+      ...exampleUser,
+      collectibles: {
+        nameplate: {
+          sku_id: "123456789012345678",
+          asset: "nameplates/crimson",
+          label: "Crimson",
+          palette: "crimson",
+        },
+      },
+    };
+
+    const unknownWire = {
+      ...exampleUser,
+      collectibles: {
+        nameplate: {
+          sku_id: "123456789012345678",
+          asset: "nameplates/onyx",
+          label: "Onyx",
+          palette: "onyx",
+        },
+      },
+    };
+
+    const nullNameplateWire = {
+      ...exampleUser,
+      collectibles: { nameplate: null },
+    };
+
+    const knownUser = Schema.decodeSync(User)(knownWire);
+    expect(knownUser.collectibles?.nameplate?.palette).toBe("crimson");
+    expect(Schema.is(KnownNameplateColor)(knownUser.collectibles?.nameplate?.palette)).toBe(true);
+    expect(Schema.is(NameplateColor)(knownUser.collectibles?.nameplate?.palette)).toBe(true);
+    expect(Schema.encodeSync(User)(knownUser)).toEqual(knownWire);
+
+    const unknownUser = Schema.decodeSync(User)(unknownWire);
+    expect(unknownUser.collectibles?.nameplate?.palette).toBe("onyx");
+    expect(Schema.is(KnownNameplateColor)(unknownUser.collectibles?.nameplate?.palette)).toBe(
+      false,
+    );
+    expect(Schema.is(NameplateColor)(unknownUser.collectibles?.nameplate?.palette)).toBe(true);
+    expect(Schema.encodeSync(User)(unknownUser)).toEqual(unknownWire);
+
+    const nullNameplateUser = Schema.decodeSync(User)(nullNameplateWire);
+    expect(nullNameplateUser.collectibles?.nameplate).toBeNull();
+    expect(Schema.encodeSync(User)(nullNameplateUser)).toEqual(nullNameplateWire);
   });
 });

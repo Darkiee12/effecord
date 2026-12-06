@@ -345,6 +345,25 @@ describe("references and snapshots", () => {
     expect(Schema.encodeSync(MessageSnapshot)(snapshot)).toEqual(wire);
     expectTypeOf(snapshot.message.content).toEqualTypeOf<string>();
   });
+
+  test("roundtrips minimal snapshots omitting optional fields like mention_roles", () => {
+    const wire = {
+      message: {
+        type: 0,
+        content: "forwarded without roles",
+        timestamp: "2024-01-02T03:04:05.000Z",
+      },
+    } as const;
+
+    const snapshot = Schema.decodeSync(MessageSnapshot)(wire);
+    expect(snapshot.message.content).toBe("forwarded without roles");
+    expect(Object.hasOwn(snapshot.message, "mentionRoles")).toBe(false);
+    expect(Object.hasOwn(snapshot.message, "mentions")).toBe(false);
+    expect(Object.hasOwn(snapshot.message, "editedTimestamp")).toBe(false);
+    expect(Object.hasOwn(snapshot.message, "embeds")).toBe(false);
+    expect(Object.hasOwn(snapshot.message, "attachments")).toBe(false);
+    expect(Schema.encodeSync(MessageSnapshot)(snapshot)).toEqual(wire);
+  });
 });
 
 describe("message object", () => {

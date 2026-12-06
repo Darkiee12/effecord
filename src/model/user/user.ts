@@ -27,7 +27,7 @@ export const AvatarDecorationData = Schema.Struct({
 
 export type AvatarDecorationData = typeof AvatarDecorationData.Type;
 
-export const NameplateColor = Schema.Literals([
+export const KnownNameplateColor = Schema.Literals([
   "crimson",
   "berry",
   "sky",
@@ -40,6 +40,10 @@ export const NameplateColor = Schema.Literals([
   "lemon",
   "white",
 ]);
+
+export type KnownNameplateColor = typeof KnownNameplateColor.Type;
+
+export const NameplateColor = Schema.String;
 
 export type NameplateColor = typeof NameplateColor.Type;
 
@@ -57,7 +61,7 @@ export const Nameplate = Schema.Struct({
 export type Nameplate = typeof Nameplate.Type;
 
 export const Collectibles = Schema.Struct({
-  nameplate: Schema.optionalKey(Nameplate),
+  nameplate: Schema.optionalKey(Schema.NullOr(Nameplate)),
 });
 
 export type Collectibles = typeof Collectibles.Type;
