@@ -82,10 +82,4 @@ All builders are immutable and enforce Discord structural limits at compile time
 
 ## Examples
 
-Install dependencies with `bun install`, then set `DISCORD_TOKEN` (and `DISCORD_PUBLIC_KEY` for HTTP webhooks) in your environment:
-
-- `bun run examples/get-current-user.ts` — verify REST auth and optionally send a message to a channel ID. [get-current-user.ts](./examples/get-current-user.ts)
-- `bun run examples/ping-bot.ts` — Gateway + cache `!ping` responder (requires Message Content intent). [ping-bot.ts](./examples/ping-bot.ts)
-- `bun run examples/slash-bot.ts` — Gateway bot with `SlashCommand` subcommands/groups, `UserCommand`, `EmbedBuilder`, V2 `Components`, `ModalBuilder`, `InteractionFollowup`, `syncGlobalIfChanged` / `syncGuildIfChanged`, and shard RTT telemetry. [slash-bot.ts](./examples/slash-bot.ts)
-- `bun run examples/http-webhook.ts` — `Bun.serve` + `toWebFetchHandler` Ed25519 HTTP Interactions server. [http-webhook.ts](./examples/http-webhook.ts)
-- `bun run examples/live-smoke.ts` — `DISCORD_TOKEN`-gated opt-in smoke check exercising REST `users.getCurrent` + compressed Gateway `Ready` + shard latency (no-ops cleanly when `DISCORD_TOKEN` is unset). [live-smoke.ts](./examples/live-smoke.ts)
+See [examples/README.md](./examples/README.md) for the full list of feature folders—every folder is a self-contained, bootable bot or worker (`prefix-commands`, `message-builder`, `collectors`, `slash-commands`, `modals-and-context-menus`, `cache-and-state`, `sharding-and-presence`, `pagination`, `http-interactions`, and `cloudflare-worker`).

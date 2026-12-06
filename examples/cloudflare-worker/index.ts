@@ -1,18 +1,3 @@
-/**
- * Deployable Cloudflare Worker handling both Discord HTTP Interactions (`/interactions`)
- * and Discord HTTP Webhook Events (`/webhooks/discord`) with zero Node-specific dependencies.
- *
- * Minimal `wrangler.toml`:
- * ```toml
- * name = "effecord-worker"
- * main = "examples/cloudflare-worker.ts"
- * compatibility_date = "2026-01-01"
- * ```
- *
- * Secrets to set before `npx wrangler deploy`:
- *   wrangler secret put DISCORD_PUBLIC_KEY
- *   wrangler secret put DISCORD_TOKEN
- */
 import { Effect, Redacted } from "effect";
 import { EmbedBuilder } from "effecord/builders";
 import {
