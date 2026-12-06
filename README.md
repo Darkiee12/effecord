@@ -1,7 +1,85 @@
 # effecord
 
-Effecord is an attempt to build and implement a Discord API library natively in Effect, with
-Effect's approach to typed errors, concurrency, and resource management at its core.
+Effecord is an Effect v4 client for the Discord API v10. It provides a schema-validated, rate-limit-aware REST client, compressed multi-shard Gateway connections, compile-time bounded message/component/modal builders, typed slash & context-menu interactions (Gateway and HTTP Web Fetch), a tiered event-driven cache, and Effect Stream pagination helpers.
 
-**Work in progress.** The library is still taking shape, and its API is subject to
-change.
+**Work in progress.** The public API is subject to change.
+
+## Compose with `DiscordClient`
+
+Use `DiscordClient` to wire `DiscordConfig`, `DiscordRest`, `DiscordGateway`, and optional `DiscordCache` in a single reusable Effect `Layer`:
+
+```ts
+import { DiscordClient, DiscordGateway, DiscordRest, makeGatewayIntents } from "effecord";
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+
+const live = DiscordClient.fromEnvWithCache({
+  intents: makeGatewayIntents("Guilds", "GuildMessages", "MessageContent"),
+  compression: "zlib-stream",
+  cache: {
+    defaultGuild: {
+      messages: { maxEntries: 50, ttl: "10 minutes" },
+      presences: false,
+    },
+  },
+}).pipe(Layer.provide(FetchHttpClient.layer));
+```
+
+Available `DiscordClient` constructors:
+
+- `DiscordClient.layer(options)` / `DiscordClient.fromEnv(options)` — `DiscordConfig` + `DiscordRest` + `DiscordGateway`
+- `DiscordClient.layerWithCache(options)` / `DiscordClient.fromEnvWithCache(options)` — adds `DiscordCache`
+- `DiscordClient.layerWithDependencies(options)` / `DiscordClient.layerWithCacheAndDependencies(options)` — accepts custom `GatewayTransport`, `ShardStateStore`, and `HttpClient` layers for testing or custom runtimes
+
+Use `DiscordRest.layerConfig` (or `DiscordRest.layer(token)`) standalone for REST-only workloads.
+
+## REST API (`effecord/rest`)
+
+`DiscordRest` exposes **21 typed endpoint groups** backed by Effect `Schema` request/response validation, automatic `multipart/form-data` attachment uploads (`files`), per-bucket rate-limit coordination, and `X-Audit-Log-Reason` support:
+
+- `gateway`, `users`, `channels`, `guilds`, `members`, `bans`, `roles`, `messages`, `interactions`, `commands`, `webhooks`, `emojis`, `stickers`, `invites`, `automod`, `scheduledEvents`, `stageInstances`, `soundboard`, `entitlements`, `application`, `voice`
+- Includes edge endpoints for guild templates (`guilds.getTemplate`, `createFromTemplate`, `listTemplates`, `createTemplate`, `syncTemplate`, `editTemplate`, `deleteTemplate`), voice states (`guilds.getCurrentVoiceState`, `editCurrentVoiceState`, `getUserVoiceState`, `editUserVoiceState`), SKU subscriptions (`entitlements.listSubscriptions`, `getSubscription`), and application role connection metadata (`application.getRoleConnectionMetadata`, `updateRoleConnectionMetadata`).
+
+## Builders (`effecord/builders`)
+
+All builders are immutable and enforce Discord structural limits at compile time on static tuples and color literals, while providing `Result`-returning dynamic constructors (`*Of`, `buildResult`, `buildEffect`):
+
+- `EmbedBuilder` — compile-time 25-field cap and `0..0xffffff` / `#RRGGBB` color literal checks
+- `Components` — V1 (`actionRow`, `primaryButton` / `secondaryButton` / `successButton` / `dangerButton` / `linkButton` / `premiumButton`, `stringSelect`, `userSelect`, `roleSelect`, `mentionableSelect`, `channelSelect`) and V2 (`section`, `textDisplay`, `thumbnail`, `mediaGallery`, `file`, `smallSeparator` / `largeSeparator`, `container`, `label`, `radioGroup`, `checkboxGroup`, `fileUpload`), with tuple bounds (`1..5` row buttons, `1..3` section texts, `1..10` gallery items, `1..25` select options, `2..10` radio options, `1..10` checkbox options, `0..10` file types, no mixing selects and buttons) plus `*Of` dynamic `Result` variants (`actionRowOf`, `sectionOf`, `mediaGalleryOf`, `stringSelectOf`, `radioGroupOf`, `checkboxGroupOf`, `fileUploadOf`, `containerOf`, `addRowComponentsOf`, `addSectionTextsOf`, `addMediaItemsOf`, `addSelectOptionsOf`)
+- `ModalBuilder` — compile-time `1..5` component bounds (`textDisplay`, `label`, `textInput`, `actionRow`, `addComponents`) and non-empty `.build()` / `.toResponse()` / `.toResponseResult()` / `.toResponseEffect()`
+
+## Interactions (`effecord/interactions`)
+
+- **Command builders**:
+  - `SlashCommand.guild` / `.dm` / `.global` with typed leaf options (`.string`, `.integer`, `.number`, `.boolean`, `.user`, `.channel`, `.role`, `.mentionable`, `.attachment`) or typed subcommands via `SlashSubcommand` and `SlashSubcommandGroup` (leaf options and subcommands are mutually exclusive at compile time)
+  - `UserCommand` and `MessageCommand` context menu builders (guild / DM / global) with resolved target payloads
+- **Responses & Followups**:
+  - `InteractionResponse` (`reply`, `ephemeral`, `defer`, `deferUpdate`, `update`, `autocomplete`, `modal`) accepting string shorthands, `EmbedBuilder`, V1/V2 `Components`, and `ModalBuilder`
+  - `InteractionFollowup.for(ctxOrInteraction)` (`getOriginal`, `editOriginal`, `deleteOriginal`, `send`, `get`, `edit`, `delete`) backed by `DiscordRest` with `Redacted` interaction tokens
+- **Routing, Sync & Adapters**:
+  - `InteractionRouter.make({ commands, components, modals, autocompletes, onError })` with `router.handleGateway`, `router.dispatch`, `router.syncGlobal`, `router.syncGuild`
+  - `diffApplicationCommands`, `syncGlobalIfChanged`, and `syncGuildIfChanged` to skip `bulkOverwrite*` calls when command definitions match Discord's normalized state
+  - `createInteractionHttpHandler` + `toWebFetchHandler` for zero-Node Ed25519 HTTP Interactions (works directly with `Bun.serve` or Workers)
+  - `collectInteractions`, `collectMessages`, `awaitInteraction`, `awaitMessage` for Gateway-backed collectors
+
+## Gateway & Cache (`effecord/gateway`, `effecord/cache`)
+
+- **Transport & Sharding**: supports `compression`: `"zlib-stream"` (default), `"zstd-stream"`, or `"none"`, automatic `shardCount` discovery or `shardRange: { start, end }` subsets, `presence`, `largeThreshold`, `onDecodeError`, and coordinated Identify pacing.
+- **Streams & Commands**:
+  - `events`, `fromEvent("MessageCreate")`, `handleEvent("MessageCreate", handler)`, indexed `dispatches`, and `awaitFailure`
+  - `chunkGuild(...)` for `RequestGuildMembers` + `GuildMembersChunk` assembly
+  - Shard observability and operations: `shardStatus(shardId)`, `shardStatuses`, `shardChanges(shardId)` (`ShardStatus`, `ShardSnapshot` with heartbeat RTT latency), `restartShard(shardId, { resume })`, `setPresence(presence, shardId?)`, and `updateVoiceState(...)`
+- **Tiered Cache (`DiscordCache`)**:
+  - Per-guild retention and limits (`defaultGuild`, `guildOverrides`, `resolveGuildPolicy`, `dmMessages`, `users`), runtime policy updates (`setGuildPolicy`, `resetGuildPolicy`, `getGuildPolicy`), gap-detection clearing, `readThrough` coalesced REST lookups, and custom `DiscordCacheDrivers` via `DiscordCache.layerWithDrivers()`.
+
+## Utilities (`effecord/util`)
+
+- `paginateChannelMessages`, `paginateGuildMembers`, `paginateGuildBans`, `paginateAuditLog`, `paginateReactions`, `paginateArchivedThreads` (`Stream`-based cursor pagination backed by `DiscordRest`)
+- `computeBasePermissions`, `computeOverwrites`, `computeChannelPermissions`, `ALL_PERMISSIONS`, `NONE_PERMISSIONS`
+- `format` (`userMention`, `channelMention`, `roleMention`, `commandMention`, `customEmoji`, `timestamp`, `escapeMarkdown`, `codeBlock`, `inlineCode`, `spoiler`, `quote`, `hyperlink`)
+- `cdn` (`userAvatarUrl`, `defaultUserAvatarUrl`, `memberAvatarUrl`, `guildIconUrl`, `guildBannerUrl`, `guildSplashUrl`, `roleIconUrl`, `customEmojiUrl`, `stickerUrl`, `soundboardSoundUrl`)
+- `BitSet`, `Num`
+
+## Examples
+
+See [examples/README.md](./examples/README.md) for the full list of feature folders—every folder is a self-contained, bootable bot or worker (`prefix-commands`, `message-builder`, `collectors`, `giveaway-bot`, `sports-scoreboard`, `ticket-bot`, `subcommands`, `slash-commands`, `modals-and-context-menus`, `cache-and-state`, `sharding-and-presence`, `pagination`, `http-interactions`, and `cloudflare-worker`).

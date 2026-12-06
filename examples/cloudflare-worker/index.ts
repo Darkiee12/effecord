@@ -1,0 +1,79 @@
+import { Effect, Redacted } from "effect";
+import { EmbedBuilder } from "effecord/builders";
+import {
+  InteractionFollowup,
+  InteractionResponse,
+  InteractionRouter,
+  SlashCommand,
+  toWebhookEventWebFetchHandler,
+  WebFetchHandler,
+  type WebFetchExecutionContext,
+} from "effecord/interactions";
+import { DiscordRest } from "effecord/rest";
+
+export interface WorkerEnv {
+  readonly DISCORD_PUBLIC_KEY: string;
+  readonly DISCORD_TOKEN: string;
+}
+
+const pingCommand = SlashCommand.global("ping", "Instant edge pong").handle(() =>
+  Effect.succeed(InteractionResponse.reply("Pong from Cloudflare Workers!")),
+);
+
+const echoCommand = SlashCommand.global("echo", "Echo a message via deferred followup")
+  .string("text", "Text to echo back", { required: true })
+  .handle((ctx, options) =>
+    Effect.succeed(
+      InteractionResponse.deferAnd(
+        InteractionFollowup.for(ctx).editOriginal({
+          embeds: [
+            EmbedBuilder.make({
+              title: "Deferred Edge Echo",
+              description: options.text,
+              color: 0x57f287,
+            }),
+          ],
+        }),
+      ),
+    ),
+  );
+
+const router = InteractionRouter.make({
+  commands: [pingCommand, echoCommand],
+});
+
+const interactionsWorker = WebFetchHandler.worker({
+  publicKey: (env: WorkerEnv) => env.DISCORD_PUBLIC_KEY,
+  router,
+  layer: (env: WorkerEnv) => DiscordRest.layerFetch(Redacted.make(env.DISCORD_TOKEN)),
+});
+
+export default {
+  async fetch(request: Request, env: WorkerEnv, ctx: WebFetchExecutionContext): Promise<Response> {
+    const url = new URL(request.url);
+
+    if (url.pathname === "/healthz") {
+      return Response.json({ ok: true });
+    }
+
+    if (url.pathname === "/interactions") {
+      return interactionsWorker.fetch(request, env, ctx);
+    }
+
+    if (url.pathname === "/webhooks/discord") {
+      const webhookEvents = toWebhookEventWebFetchHandler({
+        publicKey: env.DISCORD_PUBLIC_KEY,
+        acknowledgeImmediately: true,
+        onEvent: (envelope) =>
+          Effect.logInfo("Received Discord webhook event", {
+            type: envelope.event.type,
+            applicationId: envelope.applicationId,
+          }),
+      });
+
+      return webhookEvents(request, ctx);
+    }
+
+    return new Response("Not Found", { status: 404 });
+  },
+};
