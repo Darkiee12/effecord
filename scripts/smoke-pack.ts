@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
+const DIST = resolve(ROOT, "dist");
 const TSC_BIN = resolve(ROOT, "node_modules/.bin/tsc");
 const FIXTURE = resolve(ROOT, "test/smoke/consumer.ts");
 
@@ -31,7 +32,7 @@ try {
 
   const packOutput = runOrFail(
     ["bun", "pm", "pack", "--ignore-scripts", "--destination", tempDir],
-    ROOT,
+    DIST,
     "bun pm pack",
   );
 

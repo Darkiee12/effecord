@@ -1,6 +1,6 @@
 import { Glob } from "bun";
 import { Schema } from "effect";
-import { existsSync, rmSync } from "node:fs";
+import { cpSync, existsSync, rmSync } from "node:fs";
 import { dirname, posix, relative, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -9,7 +9,15 @@ const DIST = resolve(ROOT, "dist");
 
 const PackageManifest = Schema.fromJsonString(
   Schema.Struct({
+    name: Schema.String,
+    version: Schema.String,
+    type: Schema.optionalKey(Schema.String),
+    sideEffects: Schema.optionalKey(Schema.Boolean),
+    description: Schema.optionalKey(Schema.String),
+    license: Schema.optionalKey(Schema.String),
+    peerDependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
     imports: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+    exports: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   }),
 );
 
@@ -187,6 +195,58 @@ for await (const relPath of new Glob("**/*.d.ts").scan({ cwd: DIST })) {
   }
 
   dtsCount += 1;
+}
+
+const distExports: Record<string, { readonly types: string; readonly default: string }> = {};
+
+for (const [subpath, srcTarget] of Object.entries(pkg.exports ?? {})) {
+  const base = srcTarget.replace(/^\.\/src\//, "./").replace(/\.ts$/, "");
+  distExports[subpath] = { types: `${base}.d.ts`, default: `${base}.js` };
+}
+
+interface DistPackageManifest {
+  readonly name: string;
+  readonly version: string;
+  readonly type: string;
+  readonly sideEffects: boolean;
+  description?: string;
+  license?: string;
+  readonly main: string;
+  readonly module: string;
+  readonly types: string;
+  readonly exports: Readonly<Record<string, { readonly types: string; readonly default: string }>>;
+  peerDependencies?: Readonly<Record<string, string>>;
+}
+
+const distPackageJson: DistPackageManifest = {
+  name: pkg.name,
+  version: pkg.version,
+  type: pkg.type ?? "module",
+  sideEffects: pkg.sideEffects ?? false,
+  main: "./index.js",
+  module: "./index.js",
+  types: "./index.d.ts",
+  exports: distExports,
+};
+
+if (pkg.description !== undefined) {
+  distPackageJson.description = pkg.description;
+}
+
+if (pkg.license !== undefined) {
+  distPackageJson.license = pkg.license;
+}
+
+if (pkg.peerDependencies !== undefined) {
+  distPackageJson.peerDependencies = pkg.peerDependencies;
+}
+
+await Bun.write(resolve(DIST, "package.json"), `${JSON.stringify(distPackageJson, null, 2)}\n`);
+
+const readmePath = resolve(ROOT, "README.md");
+
+if (existsSync(readmePath)) {
+  cpSync(readmePath, resolve(DIST, "README.md"));
 }
 
 process.stdout.write(
