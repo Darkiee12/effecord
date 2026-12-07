@@ -25,12 +25,15 @@ import { MemoryShardStateStore, ShardStateStore } from "#gateway/state-store";
 import {
   type GatewayDecodeError,
   type GatewayEvent,
+  type GatewayEventBitSet,
   GatewayOpcode as Op,
   GatewayUrl,
+  ignoreGatewayEvents,
+  makeGatewayEvents,
   makeGatewayIntents,
 } from "#model/gateway";
 import { makeCompressor, splitFrame } from "./compression-fixtures";
-import { gatewayReady, makeMockGateway, makeMockGatewayWithWriter } from "./fixtures";
+import { gatewayReady, gatewayUser, makeMockGateway, makeMockGatewayWithWriter } from "./fixtures";
 
 const initialUrl = "wss://gateway.discord.test/";
 const parsedInitialUrl = Schema.decodeSync(GatewayUrl)(initialUrl);
@@ -44,9 +47,32 @@ const startPresence = {
 
 const ready = (sequence: number) => ({ op: Op.Dispatch, t: "READY", s: sequence, d: gatewayReady });
 
+const messageDispatch = (sequence: number, id = "100") => ({
+  op: Op.Dispatch,
+  t: "MESSAGE_CREATE",
+  s: sequence,
+  d: {
+    id,
+    channel_id: "10",
+    author: gatewayUser,
+    content: "hello",
+    timestamp: "2026-01-01T00:00:00.000Z",
+    edited_timestamp: null,
+    tts: false,
+    mention_everyone: false,
+    mentions: [],
+    mention_roles: [],
+    attachments: [],
+    embeds: [],
+    pinned: false,
+    type: 0,
+  },
+});
+
 const launchShard = (
   makeGateway: typeof makeMockGateway = makeMockGateway,
   compression: GatewayCompression = "none",
+  eventTypes?: GatewayEventBitSet,
 ) =>
   Effect.gen(function* () {
     const store = yield* ShardStateStore;
@@ -62,6 +88,10 @@ const launchShard = (
       token: Redacted.make("shard-test-token"),
       intents: makeGatewayIntents("Guilds", "GuildMessages"),
       compression,
+      ...Option.match(Option.fromUndefinedOr(eventTypes), {
+        onNone: () => ({}),
+        onSome: (allowed) => ({ eventTypes: allowed }),
+      }),
       identify: (write) =>
         Ref.update(identifyCalls, (count) => count + 1).pipe(Effect.andThen(write)),
       onEvent: (event) => Queue.offer(events, event).pipe(Effect.asVoid),
@@ -704,6 +734,125 @@ test("ordinary dispatches and decode errors update shard.snapshot.sequence witho
         "Closed",
       ]);
       expect(observed[observed.length - 1]?.sequence).toEqual(Option.some(4));
+    }),
+  );
+});
+
+test("allowlist eventTypes skips ignored decoding while keeping sequences and Ready/Resume lifecycle intact", async () => {
+  await run(
+    Effect.gen(function* () {
+      const { shard, store, connections, events, decodeErrors } = yield* launchShard(
+        makeMockGateway,
+        "none",
+        makeGatewayEvents("MessageCreate"),
+      );
+
+      const first = yield* Queue.take(connections);
+      yield* first.receive(hello);
+      expect(yield* Queue.take(first.sent)).toEqual(identify);
+
+      yield* first.receive(ready(4));
+      yield* TestClock.adjust(0);
+      expect(yield* Queue.poll(events)).toEqual(Option.none());
+      const storedSession = Option.getOrThrow(yield* store.get(0));
+      expect(Redacted.value(storedSession.sessionId)).toBe(gatewayReady.session_id);
+      expect(storedSession.sequence).toBe(4);
+      expect(yield* shard.snapshot).toMatchObject({ status: "Ready", sequence: Option.some(4) });
+
+      yield* shard.send(startPresence);
+      expect(yield* Queue.take(first.sent)).toEqual(startPresence);
+
+      yield* first.receive({ op: Op.Dispatch, t: "TYPING_START", s: 5, d: { invalid: true } });
+      yield* first.receive({
+        op: Op.Dispatch,
+        t: "VOICE_CHANNEL_START_TIME_UPDATE",
+        s: 6,
+        d: { id: "1" },
+      });
+      yield* TestClock.adjust(0);
+      expect(yield* Queue.poll(decodeErrors)).toEqual(Option.none());
+      expect(yield* Queue.poll(events)).toEqual(Option.none());
+
+      yield* first.receive(messageDispatch(7));
+      expect((yield* Queue.take(events))._tag).toBe("MessageCreate");
+      expect((yield* shard.snapshot).sequence).toEqual(Option.some(7));
+
+      yield* first.receive({ op: Op.Dispatch, t: "TYPING_START", s: 8, d: { invalid: true } });
+      yield* TestClock.adjust(0);
+      expect(Option.getOrThrow(yield* store.get(0)).sequence).toBe(8);
+
+      yield* first.close(1012);
+      yield* first.closed;
+      yield* TestClock.adjust("5 seconds");
+
+      const second = yield* Queue.take(connections);
+      yield* second.receive(hello);
+      expect(yield* Queue.take(second.sent)).toEqual(resume(8));
+
+      yield* second.receive({ op: Op.Dispatch, t: "RESUMED", s: 9, d: {} });
+      yield* TestClock.adjust(0);
+      expect(yield* Queue.poll(events)).toEqual(Option.none());
+      expect(yield* shard.snapshot).toMatchObject({
+        status: "Ready",
+        sequence: Option.some(9),
+        reconnectAttempts: 0,
+      });
+
+      yield* shard.send(startPresence);
+      expect(yield* Queue.take(second.sent)).toEqual(startPresence);
+    }),
+  );
+});
+
+test("denylist eventTypes drops ignored and unknown dispatches pre-decode while keeping others", async () => {
+  await run(
+    Effect.gen(function* () {
+      const { shard, connections, events, decodeErrors } = yield* launchShard(
+        makeMockGateway,
+        "none",
+        ignoreGatewayEvents("TypingStart", "UnknownEvent"),
+      );
+
+      const socket = yield* Queue.take(connections);
+      yield* socket.receive(hello);
+      expect(yield* Queue.take(socket.sent)).toEqual(identify);
+
+      yield* socket.receive(ready(1));
+      expect((yield* Queue.take(events))._tag).toBe("Ready");
+
+      yield* socket.receive({ op: Op.Dispatch, t: "TYPING_START", s: 2, d: { invalid: true } });
+      yield* socket.receive({ op: Op.Dispatch, t: "FUTURE_EVENT", s: 3, d: {} });
+      yield* socket.receive(messageDispatch(4));
+      yield* TestClock.adjust(0);
+
+      expect(yield* Queue.poll(decodeErrors)).toEqual(Option.none());
+      expect((yield* Queue.take(events))._tag).toBe("MessageCreate");
+      expect(yield* Queue.poll(events)).toEqual(Option.none());
+      expect((yield* shard.snapshot).sequence).toEqual(Option.some(4));
+    }),
+  );
+});
+
+test("eventTypes can opt into UnknownEvent while dropping known dispatches", async () => {
+  await run(
+    Effect.gen(function* () {
+      const { shard, connections, events } = yield* launchShard(
+        makeMockGateway,
+        "none",
+        makeGatewayEvents("UnknownEvent"),
+      );
+
+      const socket = yield* Queue.take(connections);
+      yield* socket.receive(hello);
+      expect(yield* Queue.take(socket.sent)).toEqual(identify);
+
+      yield* socket.receive(ready(1));
+      yield* socket.receive(messageDispatch(2));
+      yield* socket.receive({ op: Op.Dispatch, t: "FUTURE_EVENT", s: 3, d: { ok: true } });
+
+      expect((yield* Queue.take(events))._tag).toBe("UnknownEvent");
+      expect(yield* Queue.poll(events)).toEqual(Option.none());
+      expect((yield* shard.snapshot).sequence).toEqual(Option.some(3));
     }),
   );
 });

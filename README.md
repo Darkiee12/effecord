@@ -64,7 +64,7 @@ All builders are immutable and enforce Discord structural limits at compile time
 
 ## Gateway & Cache (`effecord/gateway`, `effecord/cache`)
 
-- **Transport & Sharding**: supports `compression`: `"zlib-stream"` (default), `"zstd-stream"`, or `"none"`, automatic `shardCount` discovery or `shardRange: { start, end }` subsets, `presence`, `largeThreshold`, `onDecodeError`, and coordinated Identify pacing.
+- **Transport & Sharding**: supports `compression`: `"zlib-stream"` (default), `"zstd-stream"`, or `"none"`, pre-decode `eventTypes` filtering (`makeGatewayEvents(...)`, `ignoreGatewayEvents(...)`, `GatewayEventBitSet`), automatic `shardCount` discovery or `shardRange: { start, end }` subsets, `presence`, `largeThreshold`, `onDecodeError`, and coordinated Identify pacing.
 - **Streams, Interactions & Commands**:
   - `events`, `fromEvent("MessageCreate")`, `handleEvent("MessageCreate", handler)`, indexed `dispatches`, and `awaitFailure`
   - `handleGatewayInteractions(router)` for running `InteractionRouter` routes over `DiscordGateway` + `DiscordRest`
@@ -73,6 +73,49 @@ All builders are immutable and enforce Discord structural limits at compile time
   - Shard observability and operations: `shardStatus(shardId)`, `shardStatuses`, `shardChanges(shardId)` (`ShardStatus`, `ShardSnapshot` with heartbeat RTT latency), `restartShard(shardId, { resume })`, `setPresence(presence, shardId?)`, and `updateVoiceState(...)`
 - **Tiered Cache (`DiscordCache`)**:
   - Bounded defaults (`users: 10_000`, `members: 1_000` and `voiceStates: 500` per guild; `{ maxEntries: Infinity }` opt-in), per-guild retention overrides (`defaultGuild`, `guildOverrides`, `resolveGuildPolicy`, `dmMessages`), runtime policy updates (`setGuildPolicy`, `resetGuildPolicy`, `getGuildPolicy`), gap-detection clearing, `readThrough` coalesced REST lookups, role lookups via `getRole(guildId, roleId)` / `getRoles(guildId)`, and custom `DiscordCacheDrivers` via `DiscordCache.layerWithDrivers()`.
+
+### Pre-Decode Event Filtering (`eventTypes`)
+
+Use `eventTypes` on `DiscordConfig` / `DiscordClient` to skip Schema decoding and PubSub fan-out for Gateway dispatches your bot does not consume (inspired by Twilight's `EventTypeFlags`). When possible, omitting unneeded Gateway `intents` is still preferred so Discord never sends those events over the wire; `eventTypes` lets you drop noisy sibling events bundled under an intent you keep:
+
+```ts
+import {
+  DiscordClient,
+  ignoreGatewayEvents,
+  makeGatewayEvents,
+  makeGatewayIntents,
+} from "effecord";
+
+// Allowlist: only decode and publish MessageCreate and InteractionCreate
+const allowlist = makeGatewayEvents("MessageCreate", "InteractionCreate");
+
+// Denylist: keep everything except TypingStart and unrecognized wire events
+const denylist = ignoreGatewayEvents("TypingStart", "UnknownEvent");
+
+const layer = DiscordClient.layer({
+  token,
+  intents: makeGatewayIntents("Guilds", "GuildMessages"),
+  eventTypes: denylist,
+});
+```
+
+- **Protocol invariants preserved:** Sequence numbers (`s`) and internal `READY`/`RESUMED` shard lifecycle state (session persistence, `"Ready"` status transitions, outbound `shard.send(...)`) always run even when `"Ready"` or `"Resumed"` is excluded from `eventTypes`.
+- **Default behavior:** When `eventTypes` is omitted, all events (including `UnknownEvent`) are decoded and published.
+- **Cache & helper footgun:** `effecord/gateway` does not auto-enable events for `DiscordCache` or collectors. If you filter out events used by an active cache store or helper, those stores go stale or those helpers will time out:
+
+| Consumer                                                                                               | Required `GatewayEventType` events                                                                                                                   |
+| :----------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`DiscordCache` lifecycle & `guilds`**                                                                | `Ready`, `GuildCreate`, `GuildUpdate`, `GuildDelete`, `GuildEmojisUpdate`, `GuildStickersUpdate`                                                     |
+| **`DiscordCache` `channels`**                                                                          | `GuildCreate`, `ChannelCreate`, `ChannelUpdate`, `ChannelDelete`, `ThreadCreate`, `ThreadUpdate`, `ThreadDelete`, `ThreadListSync`                   |
+| **`DiscordCache` `roles`**                                                                             | `GuildCreate`, `GuildUpdate`, `GuildRoleCreate`, `GuildRoleUpdate`, `GuildRoleDelete`                                                                |
+| **`DiscordCache` `members`**                                                                           | `GuildCreate`, `GuildMemberAdd`, `GuildMemberUpdate`, `GuildMemberRemove`, `GuildMembersChunk`, `GuildRoleDelete`                                    |
+| **`DiscordCache` `messages`**                                                                          | `MessageCreate`, `MessageUpdate`, `MessageDelete`, `MessageDeleteBulk`, `ChannelDelete`, `ThreadDelete`, `GuildDelete`                               |
+| **`DiscordCache` `voiceStates`**                                                                       | `GuildCreate`, `VoiceStateUpdate`, `GuildMemberRemove`, `GuildDelete`                                                                                |
+| **`DiscordCache` `presences`**                                                                         | `GuildCreate`, `PresenceUpdate`, `GuildMembersChunk`, `GuildMemberRemove`, `GuildDelete`                                                             |
+| **`DiscordCache` `users`**                                                                             | `Ready`, `GuildCreate`, `UserUpdate`, `GuildMemberAdd`, `GuildMemberUpdate`, `GuildMembersChunk`, `MessageCreate`, `MessageUpdate`, `PresenceUpdate` |
+| **`chunkGuild(...)`**                                                                                  | `GuildMembersChunk`                                                                                                                                  |
+| **`handleGatewayInteractions` / `collectInteractions` / `awaitInteraction` / `awaitMessageComponent`** | `InteractionCreate`                                                                                                                                  |
+| **`collectMessages` / `awaitMessage`**                                                                 | `MessageCreate`                                                                                                                                      |
 
 ## Utilities (`effecord/util`)
 

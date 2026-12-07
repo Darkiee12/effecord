@@ -159,6 +159,10 @@ const makeSharder = Effect.gen(function* () {
         onNone: () => ({}),
         onSome: (onDecodeError) => ({ onDecodeError }),
       }),
+      ...Option.match(config.eventTypes, {
+        onNone: () => ({}),
+        onSome: (eventTypes) => ({ eventTypes }),
+      }),
       identify: (write) => identify(id, write),
       startAfter: previousGroup,
       onEvent: (event) => bus.publish(id, event),

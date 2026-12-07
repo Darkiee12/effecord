@@ -7,11 +7,18 @@ import {
   decodeGatewayEvent,
   GatewayDecodeError,
   type GatewayEvent,
+  GatewayEventBitSet,
+  type GatewayEventTag,
+  type GatewayEventType,
+  gatewayEventIncludesWireName,
   GatewayFrameJson,
   GatewayIntents,
   GatewayOpcode,
   GatewayOutboundJson,
+  gatewayWireEventBit,
   type GuildMembersChunk,
+  ignoreGatewayEvents,
+  makeGatewayEvents,
   makeGatewayIntents,
   type MessageReactionAdd,
   privilegedGatewayIntents,
@@ -629,5 +636,37 @@ test("preserves unknown dispatch data and treats malformed known dispatches as d
         }),
       { discard: true },
     ),
+  );
+});
+
+test("GatewayEventBitSet maps every dispatch tag and wire event name exhaustively", () => {
+  expectTypeOf<GatewayEventType>().toEqualTypeOf<GatewayEvent["_tag"]>();
+  expectTypeOf<GatewayEventTag>().toEqualTypeOf<GatewayEvent["_tag"]>();
+
+  expect(makeGatewayEvents()).toEqual(GatewayEventBitSet.empty);
+  expect(ignoreGatewayEvents()).toEqual(GatewayEventBitSet.all);
+
+  const allow = makeGatewayEvents("MessageCreate", "InteractionCreate");
+
+  expect(allow.has("MessageCreate")).toBe(true);
+  expect(allow.has("InteractionCreate")).toBe(true);
+  expect(allow.has("TypingStart")).toBe(false);
+  expect(gatewayEventIncludesWireName(allow, "MESSAGE_CREATE")).toBe(true);
+  expect(gatewayEventIncludesWireName(allow, "INTERACTION_CREATE")).toBe(true);
+  expect(gatewayEventIncludesWireName(allow, "TYPING_START")).toBe(false);
+  expect(gatewayEventIncludesWireName(allow, "VOICE_CHANNEL_START_TIME_UPDATE")).toBe(false);
+
+  const deny = ignoreGatewayEvents("TypingStart", "UnknownEvent");
+
+  expect(deny.has("Ready")).toBe(true);
+  expect(deny.has("MessageCreate")).toBe(true);
+  expect(deny.has("TypingStart")).toBe(false);
+  expect(deny.has("UnknownEvent")).toBe(false);
+  expect(gatewayEventIncludesWireName(deny, "MESSAGE_CREATE")).toBe(true);
+  expect(gatewayEventIncludesWireName(deny, "TYPING_START")).toBe(false);
+  expect(gatewayEventIncludesWireName(deny, "VOICE_CHANNEL_START_TIME_UPDATE")).toBe(false);
+
+  expect(gatewayWireEventBit("VOICE_CHANNEL_START_TIME_UPDATE")).toBe(
+    makeGatewayEvents("UnknownEvent").bits,
   );
 });

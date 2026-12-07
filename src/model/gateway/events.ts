@@ -16,6 +16,7 @@ import { User } from "#model/user";
 import { VoiceState } from "#model/voice";
 import { GatewaySessionId, GatewayShard } from "./commands";
 import { gatewayExtraEventDecoders } from "./event-payloads";
+import type { GatewayEventType, GatewayWireEventName } from "./event-types";
 import { GatewayUrl } from "./url";
 
 const UnavailableGuild = Schema.Struct({ id: GuildId, unavailable: Schema.Literal(true) });
@@ -107,7 +108,13 @@ const events = {
   ...gatewayExtraEventDecoders,
 };
 
-type EventName = keyof typeof events;
+type RequireExactKeys<Actual, Expected> = [Exclude<Actual, Expected>] extends [never]
+  ? [Exclude<Expected, Actual>] extends [never]
+    ? Actual
+    : { readonly missingFromActual: Exclude<Expected, Actual> }
+  : { readonly extraInActual: Exclude<Actual, Expected> };
+
+type EventName = RequireExactKeys<keyof typeof events, GatewayWireEventName>;
 
 type CoreEvent = Effect.Success<ReturnType<(typeof coreEvents)[keyof typeof coreEvents]>>;
 
@@ -124,6 +131,8 @@ export type UnknownEvent = Data.TaggedEnum<{
 export const UnknownEvent = Data.taggedEnum<UnknownEvent>().UnknownEvent;
 
 export type GatewayEvent = KnownEvent | UnknownEvent;
+
+export type GatewayEventTag = RequireExactKeys<GatewayEvent["_tag"], GatewayEventType>;
 
 export class GatewayDecodeError extends Data.TaggedError("GatewayDecodeError")<{
   readonly eventName?: string;

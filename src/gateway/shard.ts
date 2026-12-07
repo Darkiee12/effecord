@@ -26,8 +26,10 @@ import {
   GatewayOutboundJson,
   classifyCloseCode,
   decodeGatewayEvent,
+  gatewayWireEventBit,
   type GatewayCommand,
   type GatewayEvent,
+  type GatewayEventBitSet,
   type GatewayFrame,
   type GatewayIntentBitSet,
   type GatewayOutbound,
@@ -87,6 +89,7 @@ export interface ShardOptions {
   readonly presence?: PresenceData;
   readonly largeThreshold?: number;
   readonly compression?: GatewayCompression;
+  readonly eventTypes?: GatewayEventBitSet;
   readonly identify: (
     write: Effect.Effect<void, SendFailure>,
   ) => Effect.Effect<void, SendFailure | GatewayDiscoveryError>;
@@ -119,6 +122,12 @@ const decodeFrame = Schema.decodeEffect(GatewayFrameJson);
 
 const sequenceEquals = (a: Option.Option<number>, b: Option.Option<number>): boolean =>
   Option.isSome(a) ? Option.isSome(b) && a.value === b.value : Option.isNone(b);
+
+const resolveEventMask = (eventTypes?: GatewayEventBitSet): Option.Option<bigint> =>
+  Option.map(Option.fromUndefinedOr(eventTypes), (allowed) => allowed.bits);
+
+const acceptsWireEvent = (eventMask: Option.Option<bigint>, wireName: string): boolean =>
+  Option.isNone(eventMask) || (eventMask.value & gatewayWireEventBit(wireName)) !== 0n;
 
 const makeWriter = Effect.fnUntraced(function* (id: number, writer: Socket.Writer) {
   const lock = yield* Semaphore.make(1);
@@ -163,6 +172,7 @@ export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
   const transport = yield* GatewayTransport;
   const id = options.id;
   const compression = options.compression ?? "none";
+  const eventMask = resolveEventMask(options.eventTypes);
 
   const snapshotRef = yield* SubscriptionRef.make<ShardSnapshot>({
     shardId: id,
@@ -353,6 +363,13 @@ export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
               yield* store.set(id, session.value);
             }
 
+            const shouldEmit = acceptsWireEvent(eventMask, payload.t);
+            const isLifecycleDispatch = payload.t === "READY" || payload.t === "RESUMED";
+
+            if (!shouldEmit && !isLifecycleDispatch) {
+              return;
+            }
+
             const event = yield* decodeGatewayEvent(payload.t, payload.d).pipe(
               Effect.tapError(reportDecodeError),
               Effect.option,
@@ -388,7 +405,9 @@ export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
               }));
             }
 
-            yield* options.onEvent(event.value);
+            if (shouldEmit) {
+              yield* options.onEvent(event.value);
+            }
           });
 
         const handleFrame = (frame: GatewayTransportFrame) =>

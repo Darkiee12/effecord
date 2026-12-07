@@ -33,7 +33,12 @@ import { IdentifyLimiter } from "#gateway/identify-limiter";
 import { GatewayEventBus } from "#gateway/sharder";
 import { MemoryShardStateStore } from "#gateway/state-store";
 import { ChannelId } from "#model/channel";
-import { decodeGatewayEvent, type GatewayEvent, GatewayOpcode as Op } from "#model/gateway";
+import {
+  decodeGatewayEvent,
+  type GatewayEvent,
+  GatewayOpcode as Op,
+  ignoreGatewayEvents,
+} from "#model/gateway";
 import { GuildId } from "#model/guild";
 import { MessageId } from "#model/message";
 import { DISCORD_API_URL, DiscordRest } from "#rest/client";
@@ -833,4 +838,43 @@ test("GatewayEventBus.handleEvent runs handlers concurrently without head-of-lin
   );
 
   expect(result).toBe("both-completed");
+});
+
+test("DiscordConfig eventTypes filters shard dispatches before decoding through GatewaySharder", async () => {
+  await run(
+    Effect.gen(function* () {
+      const decodeErrors = yield* Ref.make(0);
+
+      const { gateway, connections } = yield* launch(
+        {
+          eventTypes: ignoreGatewayEvents("TypingStart", "UnknownEvent"),
+          onDecodeError: () => Ref.update(decodeErrors, (count) => count + 1),
+        },
+        () => ({ ...defaultDiscovery, shards: 1 }),
+      );
+
+      const socket = yield* Queue.take(connections);
+
+      const collected = yield* gateway.events.pipe(
+        Stream.take(2),
+        Stream.runCollect,
+        Effect.forkChild,
+      );
+
+      yield* TestClock.adjust(0);
+      yield* socket.receive(hello);
+      expect(yield* Queue.take(socket.sent)).toMatchObject(identify(0, 1));
+
+      yield* socket.receive(ready(1));
+      yield* socket.receive({ op: Op.Dispatch, t: "TYPING_START", s: 2, d: { invalid: true } });
+      yield* socket.receive({ op: Op.Dispatch, t: "VOICE_CHANNEL_STATUS_UPDATE", s: 3, d: {} });
+      yield* socket.receive({ ...message, s: 4 });
+
+      const events = yield* Fiber.join(collected);
+
+      expect(events.map((event) => event._tag)).toEqual(["Ready", "MessageCreate"]);
+      expect(yield* Ref.get(decodeErrors)).toBe(0);
+      expect((yield* gateway.shardStatus(0)).sequence).toEqual(Option.some(4));
+    }),
+  );
 });

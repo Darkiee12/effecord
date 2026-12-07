@@ -2,6 +2,7 @@ import { Config, Context, type Effect, Layer, Option, type Redacted } from "effe
 
 import type { GatewayCompression } from "#gateway/compression";
 import type { GatewayDecodeError, PresenceData } from "#model/gateway";
+import type { GatewayEventBitSet } from "#model/gateway/event-types";
 import { makeGatewayIntents, type GatewayIntentBitSet } from "#model/gateway/intents";
 
 export interface ShardRange {
@@ -31,6 +32,15 @@ export interface DiscordGatewayOptions {
   readonly onDecodeError?: (error: GatewayDecodeError) => Effect.Effect<void>;
   /** Gateway transport compression negotiated with `compress=` (defaults to `"zlib-stream"`). */
   readonly compression?: GatewayCompression;
+  /**
+   * Optional pre-decode filter controlling which Gateway dispatches are schema-decoded and
+   * published downstream (defaults to all events).
+   *
+   * Sequence tracking (`s`) and internal `READY`/`RESUMED` shard lifecycle state always run even
+   * when excluded from downstream emission. When `DiscordCache` is enabled, dropping cache-fed
+   * events leaves the corresponding cache stores stale.
+   */
+  readonly eventTypes?: GatewayEventBitSet;
 }
 
 export interface DiscordEnvConfigOptions extends DiscordGatewayOptions {
@@ -53,6 +63,7 @@ const values = (options: DiscordConfigOptions) => {
     largeThreshold: Option.fromUndefinedOr(options.largeThreshold),
     onDecodeError: Option.fromUndefinedOr(options.onDecodeError),
     compression: options.compression ?? "zlib-stream",
+    eventTypes: Option.fromUndefinedOr(options.eventTypes),
     rest: {
       baseUrl: Option.flatMap(rest, (entry) => Option.fromUndefinedOr(entry.baseUrl)),
       globalRateLimit: Option.flatMap(rest, (entry) =>
