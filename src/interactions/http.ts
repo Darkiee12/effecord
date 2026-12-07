@@ -1,0 +1,680 @@
+import {
+  Context,
+  Data,
+  Effect,
+  Exit,
+  Layer,
+  ManagedRuntime,
+  Match,
+  Option,
+  Predicate,
+  Schema,
+  type Struct,
+} from "effect";
+
+import { type Interaction, InteractionCallbackType, InteractionType } from "#model/interaction";
+import { Multipart, type UploadFile } from "#rest/multipart";
+import { CreateInteractionResponseBody } from "#rest/payloads/interactions";
+import {
+  InteractionContextError,
+  type InteractionDispatchResult,
+  InteractionNotFoundError,
+} from "./router";
+import { InteractionVerificationError, parseVerifiedInteraction } from "./verify";
+
+const SIGNATURE_HEADER = "x-signature-ed25519";
+const TIMESTAMP_HEADER = "x-signature-timestamp";
+
+const encodeResponseBodyJson = Schema.encodeEffect(
+  Schema.fromJsonString(CreateInteractionResponseBody),
+);
+
+class InteractionBodyReadError extends Data.TaggedError("InteractionBodyReadError")<{
+  readonly reason: string;
+}> {}
+
+/**
+ * Minimal interaction dispatcher contract compatible with `InteractionRouter.make`.
+ */
+export interface InteractionDispatcher<out E = never, out R = never> {
+  readonly dispatch: (
+    interaction: Interaction,
+  ) => Effect.Effect<CreateInteractionResponseBody, E, R>;
+  readonly dispatchWithFollowup?: (
+    interaction: Interaction,
+  ) => Effect.Effect<InteractionDispatchResult<E, R>, E, R>;
+}
+
+/**
+ * Execution context passed by serverless runtimes (such as Cloudflare Workers) to `WebFetchHandler`.
+ */
+export interface WebFetchExecutionContext {
+  readonly waitUntil: (promise: Promise<unknown>) => void;
+}
+
+/**
+ * Configuration options for `createInteractionHttpHandler`.
+ */
+export interface InteractionHttpHandlerOptions<out E = never, out R = never> {
+  readonly publicKey: string;
+  readonly router?: InteractionDispatcher<E, R>;
+  readonly waitUntil?: (promise: Promise<unknown>) => void;
+  readonly onBackgroundError?: (
+    cause: unknown,
+    interaction: Interaction,
+  ) => Effect.Effect<void, never, R>;
+}
+
+/**
+ * Effectful HTTP handler mapping standard Web Fetch `Request` objects into `Response` objects.
+ */
+export type InteractionHttpHandler<out E = never, out R = never> = (
+  request: Request,
+  executionCtx?: WebFetchExecutionContext,
+) => Effect.Effect<Response, E, R>;
+
+/**
+ * Configuration options for `WebFetchHandler.worker`.
+ */
+export interface WorkerHandlerOptions<Env, out E = never, out R = never> {
+  readonly publicKey: string | ((env: Env) => string);
+  readonly router?: InteractionDispatcher<E, R>;
+  readonly waitUntil?: (promise: Promise<unknown>) => void;
+  readonly onBackgroundError?: (
+    cause: unknown,
+    interaction: Interaction,
+  ) => Effect.Effect<void, never, R>;
+}
+
+/**
+ * Standard Cloudflare Workers ES Module export `{ fetch(request, env, ctx) }`.
+ */
+export interface WorkerFetchExport<Env> {
+  readonly fetch: (
+    request: Request,
+    env: Env,
+    executionCtx?: WebFetchExecutionContext,
+  ) => Promise<Response>;
+}
+
+/**
+ * Standard Web Fetch entrypoint signature compatible with `Bun.serve` and Cloudflare Workers.
+ */
+export type WebFetchHandler = (
+  request: Request,
+  executionCtx?: WebFetchExecutionContext,
+) => Promise<Response>;
+
+const jsonResponse = (body: string, status: number): Response =>
+  new Response(body, {
+    status,
+    headers: {
+      "content-type": "application/json",
+    },
+  });
+
+const jsonErrorResponse = (error: string, status: number, allowPost = false): Response =>
+  new Response(JSON.stringify({ error }), {
+    status,
+    headers: allowPost
+      ? {
+          "content-type": "application/json",
+          allow: "POST",
+        }
+      : {
+          "content-type": "application/json",
+        },
+  });
+
+const requireHeader = (
+  headers: Headers,
+  name: string,
+): Effect.Effect<string, InteractionVerificationError> =>
+  Effect.fromOption(
+    Option.fromNullishOr(headers.get(name)).pipe(Option.filter((value) => value.length > 0)),
+    () =>
+      new InteractionVerificationError({
+        reason: `Missing ${name} header`,
+      }),
+  );
+
+const readRequestBytes = (request: Request): Effect.Effect<Uint8Array, InteractionBodyReadError> =>
+  Effect.tryPromise({
+    try: () => request.arrayBuffer(),
+    catch: () =>
+      new InteractionBodyReadError({
+        reason: "Failed to read interaction request body",
+      }),
+  }).pipe(Effect.map((buffer) => new Uint8Array(buffer)));
+
+const verifyAndDecodeRequest = (
+  publicKey: string,
+  request: Request,
+): Effect.Effect<
+  Interaction,
+  InteractionVerificationError | InteractionBodyReadError | Schema.SchemaError
+> =>
+  Effect.gen(function* () {
+    const signature = yield* requireHeader(request.headers, SIGNATURE_HEADER);
+    const timestamp = yield* requireHeader(request.headers, TIMESTAMP_HEADER);
+    const rawBody = yield* readRequestBytes(request);
+
+    return yield* parseVerifiedInteraction({
+      publicKey,
+      signature,
+      timestamp,
+      rawBody,
+    });
+  });
+
+const interactionTarget = (interaction: Interaction): string =>
+  Match.value(interaction).pipe(
+    Match.when({ type: InteractionType.enums.Ping }, () => "ping"),
+    Match.when({ type: InteractionType.enums.ApplicationCommand }, (cmd) => cmd.data.name),
+    Match.when(
+      { type: InteractionType.enums.ApplicationCommandAutocomplete },
+      (auto) => auto.data.name,
+    ),
+    Match.when({ type: InteractionType.enums.MessageComponent }, (comp) => comp.data.customId),
+    Match.when({ type: InteractionType.enums.ModalSubmit }, (modal) => modal.data.customId),
+    Match.exhaustive,
+  );
+
+const dispatchInteraction = <E, R>(
+  interaction: Interaction,
+  router: Option.Option<InteractionDispatcher<E, R>>,
+): Effect.Effect<InteractionDispatchResult<E, R>, E | InteractionNotFoundError, R> =>
+  Match.value(interaction).pipe(
+    Match.when({ type: InteractionType.enums.Ping }, () =>
+      Effect.succeed<InteractionDispatchResult<never, never>>({
+        body: {
+          type: InteractionCallbackType.enums.Pong,
+        },
+        followup: Option.none(),
+      }),
+    ),
+    Match.orElse((nonPing) =>
+      Option.match(router, {
+        onNone: () =>
+          Effect.fail(
+            new InteractionNotFoundError({
+              interactionType: nonPing.type,
+              target: interactionTarget(nonPing),
+            }),
+          ),
+        onSome: (dispatcher) =>
+          Option.match(Option.fromUndefinedOr(dispatcher.dispatchWithFollowup), {
+            onNone: () =>
+              dispatcher.dispatch(nonPing).pipe(
+                Effect.map((body) => ({
+                  body,
+                  followup: Option.none(),
+                })),
+              ),
+            onSome: (dispatchWithFollowup) => dispatchWithFollowup(nonPing),
+          }),
+      }),
+    ),
+  );
+
+const resolveWaitUntil = (
+  executionCtx: WebFetchExecutionContext | undefined,
+  optionsWaitUntil: ((promise: Promise<unknown>) => void) | undefined,
+): Option.Option<(promise: Promise<unknown>) => void> =>
+  Option.fromUndefinedOr(executionCtx).pipe(
+    Option.map((ctx) => (promise: Promise<unknown>) => {
+      ctx.waitUntil(promise);
+    }),
+    Option.orElse(() => Option.fromUndefinedOr(optionsWaitUntil)),
+  );
+
+const logBackgroundWarning = (message: string, cause: unknown, interaction: Interaction) =>
+  Effect.logWarning(message, cause).pipe(
+    Effect.annotateLogs({
+      interactionId: interaction.id,
+      interactionType: interaction.type,
+    }),
+  );
+
+const handleBackgroundFailure = <R>(
+  cause: unknown,
+  interaction: Interaction,
+  onBackgroundError: Option.Option<
+    (cause: unknown, interaction: Interaction) => Effect.Effect<void, never, R>
+  >,
+): Effect.Effect<void, never, R> =>
+  Option.match(onBackgroundError, {
+    onNone: () =>
+      logBackgroundWarning("Interaction background followup failed", cause, interaction),
+    onSome: (handler) => handler(cause, interaction),
+  }).pipe(
+    Effect.catchDefect((defect) =>
+      logBackgroundWarning(
+        "Interaction background error handler threw defect",
+        defect,
+        interaction,
+      ),
+    ),
+  );
+
+const wrapBackgroundFollowup = <E, R>(
+  followup: Effect.Effect<void, E, R>,
+  interaction: Interaction,
+  onBackgroundError: Option.Option<
+    (cause: unknown, interaction: Interaction) => Effect.Effect<void, never, R>
+  >,
+): Effect.Effect<void, never, R> =>
+  followup.pipe(
+    Effect.catch((error) => handleBackgroundFailure(error, interaction, onBackgroundError)),
+    Effect.catchDefect((defect) => handleBackgroundFailure(defect, interaction, onBackgroundError)),
+  );
+
+const scheduleFollowup = <R>(
+  followup: Effect.Effect<void, never, R>,
+  waitUntil: Option.Option<(promise: Promise<unknown>) => void>,
+): Effect.Effect<void, never, R> =>
+  Option.match(waitUntil, {
+    onNone: () => Effect.asVoid(Effect.forkDetach(followup)),
+    onSome: (schedule) =>
+      Effect.context<R>().pipe(
+        Effect.flatMap((ctx) =>
+          Effect.sync(() => {
+            schedule(Promise.resolve().then(() => Effect.runPromiseWith(ctx)(followup)));
+          }),
+        ),
+      ),
+  });
+
+const encodeDispatchResponse = (
+  body: CreateInteractionResponseBody,
+  files: Option.Option<ReadonlyArray<UploadFile>>,
+): Effect.Effect<Response, Schema.SchemaError> =>
+  Option.match(files.pipe(Option.filter((list) => list.length > 0)), {
+    onNone: () =>
+      encodeResponseBodyJson(body).pipe(
+        Effect.map((encodedBody) => jsonResponse(encodedBody, 200)),
+      ),
+    onSome: (uploadFiles) =>
+      Multipart.interactionResponseFormData(body, uploadFiles).pipe(
+        Effect.map((formData) => new Response(formData, { status: 200 })),
+      ),
+  });
+
+const dispatchToResponse = <E, R>(
+  interaction: Interaction,
+  router: Option.Option<InteractionDispatcher<E, R>>,
+  waitUntil: Option.Option<(promise: Promise<unknown>) => void>,
+  onBackgroundError: Option.Option<
+    (cause: unknown, interaction: Interaction) => Effect.Effect<void, never, R>
+  >,
+): Effect.Effect<Response, never, R> =>
+  dispatchInteraction(interaction, router).pipe(
+    Effect.flatMap(({ body, files, followup }) =>
+      encodeDispatchResponse(body, Option.fromUndefinedOr(files)).pipe(
+        Effect.flatMap((response) =>
+          Option.match(followup, {
+            onNone: () => Effect.void,
+            onSome: (effect) =>
+              scheduleFollowup(
+                wrapBackgroundFollowup(effect, interaction, onBackgroundError),
+                waitUntil,
+              ),
+          }).pipe(Effect.as(response)),
+        ),
+      ),
+    ),
+    Effect.catch((error) => {
+      if (error instanceof InteractionNotFoundError) {
+        return Effect.succeed(jsonErrorResponse("Interaction not found", 404));
+      }
+
+      if (error instanceof InteractionContextError) {
+        return Effect.succeed(jsonErrorResponse("Invalid interaction context", 400));
+      }
+
+      return Effect.logError("Interaction HTTP dispatch failed", error).pipe(
+        Effect.annotateLogs({
+          interactionId: interaction.id,
+          interactionType: interaction.type,
+        }),
+        Effect.as(jsonErrorResponse("Internal Server Error", 500)),
+      );
+    }),
+  );
+
+/**
+ * Create a zero-Node Web Fetch Effect handler for Discord HTTP Interactions endpoints.
+ * Validates POST method, Ed25519 signature headers, and `Interaction` JSON schema before
+ * answering Ping with Pong or dispatching through the configured `InteractionRouter`.
+ */
+export const createInteractionHttpHandler = <E = never, R = never>(
+  options: InteractionHttpHandlerOptions<E, R>,
+): InteractionHttpHandler<never, R> => {
+  const router = Option.fromUndefinedOr(options.router);
+  const onBackgroundError = Option.fromUndefinedOr(options.onBackgroundError);
+
+  return (request, executionCtx) => {
+    if (request.method.toUpperCase() !== "POST") {
+      return Effect.succeed(jsonErrorResponse("Method Not Allowed", 405, true));
+    }
+
+    const waitUntil = resolveWaitUntil(executionCtx, options.waitUntil);
+
+    return verifyAndDecodeRequest(options.publicKey, request).pipe(
+      Effect.matchEffect({
+        onFailure: (error) =>
+          Match.value(error).pipe(
+            Match.tagsExhaustive({
+              InteractionVerificationError: () =>
+                Effect.succeed(jsonErrorResponse("Unauthorized", 401)),
+              InteractionBodyReadError: () => Effect.succeed(jsonErrorResponse("Bad Request", 400)),
+              SchemaError: (schemaError) =>
+                Effect.logError("Interaction payload schema decode failed", schemaError).pipe(
+                  Effect.as(jsonErrorResponse("Invalid interaction payload", 400)),
+                ),
+            }),
+          ),
+        onSuccess: (interaction) =>
+          dispatchToResponse(interaction, router, waitUntil, onBackgroundError),
+      }),
+      Effect.catchDefect((defect) =>
+        Effect.logError("Interaction HTTP handler defect", defect).pipe(
+          Effect.as(jsonErrorResponse("Internal Server Error", 500)),
+        ),
+      ),
+    );
+  };
+};
+
+const exitToResponse = <E>(exit: Exit.Exit<Response, E>): Response =>
+  Exit.match(exit, {
+    onSuccess: (response) => response,
+    onFailure: (cause) => {
+      Effect.runSync(Effect.logError("Interaction WebFetch handler failed", cause));
+
+      return jsonErrorResponse("Internal Server Error", 500);
+    },
+  });
+
+const adaptRunner =
+  <E, E2, R>(
+    handler: InteractionHttpHandler<E, R>,
+    runExit: (effect: Effect.Effect<Response, E, R>) => Promise<Exit.Exit<Response, E2>>,
+  ): WebFetchHandler =>
+  (request, executionCtx) =>
+    runExit(Effect.suspend(() => handler(request, executionCtx))).then(exitToResponse);
+
+type WebFetchRuntime<R, LE> =
+  | Layer.Layer<R, LE, never>
+  | ManagedRuntime.ManagedRuntime<R, LE>
+  | Context.Context<R>;
+
+const isManagedRuntime = <R, LE>(
+  value: WebFetchRuntime<R, LE>,
+): value is ManagedRuntime.ManagedRuntime<R, LE> => ManagedRuntime.isManagedRuntime(value);
+
+const isLayer = <R, LE>(value: WebFetchRuntime<R, LE>): value is Layer.Layer<R, LE, never> =>
+  Layer.isLayer(value);
+
+const isContext = <R, LE>(value: WebFetchRuntime<R, LE>): value is Context.Context<R> =>
+  Context.isContext(value);
+
+/**
+ * Adapt an Effectful `InteractionHttpHandler` into a standard `(request: Request) => Promise<Response>`
+ * handler suitable for `Bun.serve({ fetch })` or Cloudflare Workers.
+ */
+export function toWebFetchHandler<E = never>(
+  handler: InteractionHttpHandler<E, never>,
+): WebFetchHandler;
+
+export function toWebFetchHandler<R, E = never, LE = never>(
+  handler: InteractionHttpHandler<E, R>,
+  layer: Layer.Layer<R, LE, never>,
+): WebFetchHandler;
+
+export function toWebFetchHandler<R, E = never, LE = never>(
+  handler: InteractionHttpHandler<E, R>,
+  runtime: ManagedRuntime.ManagedRuntime<R, LE>,
+): WebFetchHandler;
+
+export function toWebFetchHandler<R, E = never>(
+  handler: InteractionHttpHandler<E, R>,
+  context: Context.Context<R>,
+): WebFetchHandler;
+
+export function toWebFetchHandler<R, E = never, LE = never>(
+  ...args:
+    | readonly [handler: InteractionHttpHandler<E, never>]
+    | readonly [handler: InteractionHttpHandler<E, R>, layerOrRuntime: WebFetchRuntime<R, LE>]
+): WebFetchHandler {
+  if (args.length === 1) {
+    return adaptRunner(args[0], (effect) => Effect.runPromiseExit(effect));
+  }
+
+  const [handler, layerOrRuntime] = args;
+
+  if (isManagedRuntime(layerOrRuntime)) {
+    return adaptRunner(handler, (effect) => layerOrRuntime.runPromiseExit(effect));
+  }
+
+  if (isLayer(layerOrRuntime)) {
+    const runtime = ManagedRuntime.make(layerOrRuntime);
+
+    return adaptRunner(handler, (effect) => runtime.runPromiseExit(effect));
+  }
+
+  if (isContext(layerOrRuntime)) {
+    const runWithContext = Effect.runPromiseExitWith(layerOrRuntime);
+
+    return adaptRunner(handler, (effect) => runWithContext(effect));
+  }
+
+  return () => Promise.resolve(jsonErrorResponse("Internal Server Error", 500));
+}
+
+const fromPerRequest =
+  <R, E = never, LE = never>(
+    handler: InteractionHttpHandler<E, R>,
+    layer: Layer.Layer<R, LE, never>,
+  ): WebFetchHandler =>
+  (request, executionCtx) => {
+    const runtime = ManagedRuntime.make(layer);
+    const scheduled: Array<Promise<unknown>> = [];
+    const maybeExecutionCtx = Option.fromUndefinedOr(executionCtx);
+
+    const trackedCtx: WebFetchExecutionContext = {
+      waitUntil: (promise) => {
+        scheduled.push(promise);
+
+        if (Option.isSome(maybeExecutionCtx)) {
+          maybeExecutionCtx.value.waitUntil(promise);
+        }
+      },
+    };
+
+    return runtime
+      .runPromiseExit(Effect.suspend(() => handler(request, trackedCtx)))
+      .then((exit) => {
+        const cleanup =
+          scheduled.length === 0
+            ? runtime.dispose()
+            : Promise.allSettled(scheduled).then(() => runtime.dispose());
+
+        Option.match(maybeExecutionCtx, {
+          onNone: () => {
+            void cleanup;
+          },
+          onSome: (ctx) => {
+            ctx.waitUntil(cleanup);
+          },
+        });
+
+        return exitToResponse(exit);
+      });
+  };
+
+function make<E = never>(options: InteractionHttpHandlerOptions<E, never>): WebFetchHandler;
+
+function make<R, E = never, LE = never>(
+  options: InteractionHttpHandlerOptions<E, R> & {
+    readonly layer: Layer.Layer<R, LE, never>;
+  },
+): WebFetchHandler;
+
+function make<R, E = never, LE = never>(
+  options: InteractionHttpHandlerOptions<E, R> & {
+    readonly runtime: ManagedRuntime.ManagedRuntime<R, LE>;
+  },
+): WebFetchHandler;
+
+function make<R, E = never>(
+  options: InteractionHttpHandlerOptions<E, R> & {
+    readonly context: Context.Context<R>;
+  },
+): WebFetchHandler;
+
+function make<R = never, E = never, LE = never>(
+  options:
+    | (InteractionHttpHandlerOptions<E, never> & {
+        readonly layer?: never;
+        readonly runtime?: never;
+        readonly context?: never;
+      })
+    | (InteractionHttpHandlerOptions<E, R> & {
+        readonly layer: Layer.Layer<R, LE, never>;
+        readonly runtime?: never;
+        readonly context?: never;
+      })
+    | (InteractionHttpHandlerOptions<E, R> & {
+        readonly runtime: ManagedRuntime.ManagedRuntime<R, LE>;
+        readonly layer?: never;
+        readonly context?: never;
+      })
+    | (InteractionHttpHandlerOptions<E, R> & {
+        readonly context: Context.Context<R>;
+        readonly layer?: never;
+        readonly runtime?: never;
+      }),
+): WebFetchHandler {
+  if (options.runtime !== undefined) {
+    return toWebFetchHandler(createInteractionHttpHandler(options), options.runtime);
+  }
+
+  if (options.layer !== undefined) {
+    return toWebFetchHandler(createInteractionHttpHandler(options), options.layer);
+  }
+
+  if (options.context !== undefined) {
+    return toWebFetchHandler(createInteractionHttpHandler(options), options.context);
+  }
+
+  return toWebFetchHandler(createInteractionHttpHandler(options));
+}
+
+const buildWorkerHttpOptions = <Env, E, R>(
+  publicKey: string,
+  options: WorkerHandlerOptions<Env, E, R>,
+): InteractionHttpHandlerOptions<E, R> => {
+  const resolved: Struct.Mutable<InteractionHttpHandlerOptions<E, R>> = { publicKey };
+  const router = Option.fromUndefinedOr(options.router);
+  const waitUntil = Option.fromUndefinedOr(options.waitUntil);
+  const onBackgroundError = Option.fromUndefinedOr(options.onBackgroundError);
+
+  if (Option.isSome(router)) {
+    resolved.router = router.value;
+  }
+
+  if (Option.isSome(waitUntil)) {
+    resolved.waitUntil = waitUntil.value;
+  }
+
+  if (Option.isSome(onBackgroundError)) {
+    resolved.onBackgroundError = onBackgroundError.value;
+  }
+
+  return resolved;
+};
+
+/**
+ * Function resolving a Cloudflare Worker `env` object into an `InteractionHttpHandler`.
+ */
+export type WorkerHandlerResolver<Env, out R = never> = (
+  env: Env,
+) => InteractionHttpHandler<never, R>;
+
+/**
+ * Constructors for `WorkerHandlerResolver`.
+ */
+export const WorkerHandlerResolver = {
+  make: <Env, E = never, R = never>(
+    options: WorkerHandlerOptions<Env, E, R>,
+  ): WorkerHandlerResolver<Env, R> => {
+    if (Predicate.isString(options.publicKey)) {
+      const handler = createInteractionHttpHandler(
+        buildWorkerHttpOptions(options.publicKey, options),
+      );
+
+      return () => handler;
+    }
+
+    const resolvePublicKey = options.publicKey;
+
+    return (env) =>
+      createInteractionHttpHandler(buildWorkerHttpOptions(resolvePublicKey(env), options));
+  },
+} as const;
+
+function worker<Env, E = never>(
+  options: WorkerHandlerOptions<Env, E, never>,
+): WorkerFetchExport<Env>;
+
+function worker<Env, R, E = never, LE = never>(
+  options: WorkerHandlerOptions<Env, E, R> & {
+    readonly layer: (env: Env) => Layer.Layer<R, LE, never>;
+  },
+): WorkerFetchExport<Env>;
+
+function worker<Env, R = never, E = never, LE = never>(
+  options:
+    | (WorkerHandlerOptions<Env, E, never> & { readonly layer?: never })
+    | (WorkerHandlerOptions<Env, E, R> & {
+        readonly layer: (env: Env) => Layer.Layer<R, LE, never>;
+      }),
+): WorkerFetchExport<Env> {
+  if (options.layer === undefined) {
+    const resolveHandler = WorkerHandlerResolver.make(options);
+
+    return {
+      fetch: (request, env, executionCtx) =>
+        toWebFetchHandler(resolveHandler(env))(request, executionCtx),
+    };
+  }
+
+  const makeLayer = options.layer;
+  const resolveHandler = WorkerHandlerResolver.make(options);
+
+  const fallbackCtx = Option.map(
+    Option.fromUndefinedOr(options.waitUntil),
+    (waitUntil): WebFetchExecutionContext => ({ waitUntil }),
+  );
+
+  return {
+    fetch: (request, env, executionCtx) =>
+      fromPerRequest(resolveHandler(env), makeLayer(env))(
+        request,
+        Option.getOrUndefined(
+          Option.fromUndefinedOr(executionCtx).pipe(Option.orElse(() => fallbackCtx)),
+        ),
+      ),
+  };
+}
+
+/**
+ * Companion constructors for building Web Fetch and Cloudflare Worker Discord interaction handlers.
+ */
+export const WebFetchHandler = {
+  from: toWebFetchHandler,
+  fromPerRequest,
+  make,
+  worker,
+} as const;

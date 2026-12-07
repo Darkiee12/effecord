@@ -1,0 +1,532 @@
+import { Array as Arr, Option, Pipeable, Predicate, Struct } from "effect";
+
+import {
+  type ActionRowChildComponent,
+  type ActionRowComponent,
+  type AllowedMentions,
+  type ButtonComponent,
+  type ChannelSelectComponent,
+  ComponentType,
+  type Embed,
+  type MentionableSelectComponent,
+  MessageBitSet,
+  type MessageComponent,
+  type MessageFlags,
+  type MessageId,
+  type MessageReference,
+  type RoleSelectComponent,
+  type StringSelectComponent,
+  type UserSelectComponent,
+} from "#model/message";
+import type { StickerId } from "#model/sticker";
+import type { UploadFile } from "#rest/multipart";
+import type { CreateMessageBody, InteractionMessageCallbackData } from "#rest/payloads";
+import { EmbedBuilder } from "./embed";
+
+export const MessageBuilderSymbol: unique symbol = Symbol.for("effecord/MessageBuilder");
+
+export type MessageSelectComponent =
+  | StringSelectComponent
+  | UserSelectComponent
+  | RoleSelectComponent
+  | MentionableSelectComponent
+  | ChannelSelectComponent;
+
+export interface BuildableMessageEmbed {
+  readonly build: () => Embed;
+}
+
+export type MessageEmbedInput = Embed | EmbedBuilder | BuildableMessageEmbed;
+
+export interface MessageFileInput {
+  readonly filename: string;
+  readonly data: Blob | Uint8Array<ArrayBuffer> | ArrayBuffer | string;
+  readonly contentType?: string;
+  readonly description?: string;
+}
+
+export interface MessageBuilderInit {
+  readonly content?: string;
+  readonly tts?: boolean;
+  readonly embeds?: ReadonlyArray<MessageEmbedInput>;
+  readonly allowedMentions?: AllowedMentions;
+  readonly messageReference?: MessageReference;
+  readonly components?: ReadonlyArray<MessageComponent>;
+  readonly stickerIds?: ReadonlyArray<StickerId>;
+  readonly flags?: MessageFlags;
+  readonly files?: ReadonlyArray<MessageFileInput>;
+  readonly ephemeral?: boolean;
+  readonly componentsV2?: boolean;
+}
+
+export interface BuiltMessage {
+  readonly content?: string;
+  readonly tts?: boolean;
+  readonly embeds?: ReadonlyArray<Embed>;
+  readonly allowedMentions?: AllowedMentions;
+  readonly messageReference?: MessageReference;
+  readonly components?: ReadonlyArray<MessageComponent>;
+  readonly stickerIds?: ReadonlyArray<StickerId>;
+  readonly flags?: MessageFlags;
+  readonly files: ReadonlyArray<UploadFile>;
+  readonly ephemeral: boolean;
+  readonly componentsV2: boolean;
+}
+
+interface MessageBuilderState {
+  readonly content: Option.Option<string>;
+  readonly tts: Option.Option<boolean>;
+  readonly embeds: ReadonlyArray<Embed>;
+  readonly allowedMentions: Option.Option<AllowedMentions>;
+  readonly messageReference: Option.Option<MessageReference>;
+  readonly components: ReadonlyArray<MessageComponent>;
+  readonly stickerIds: ReadonlyArray<StickerId>;
+  readonly flags: Option.Option<MessageFlags>;
+  readonly files: ReadonlyArray<UploadFile>;
+  readonly ephemeral: boolean;
+  readonly componentsV2: boolean;
+}
+
+const emptyState: MessageBuilderState = {
+  content: Option.none(),
+  tts: Option.none(),
+  embeds: [],
+  allowedMentions: Option.none(),
+  messageReference: Option.none(),
+  components: [],
+  stickerIds: [],
+  flags: Option.none(),
+  files: [],
+  ephemeral: false,
+  componentsV2: false,
+};
+
+const isBuildableEmbed = (
+  value: MessageEmbedInput,
+): value is EmbedBuilder | BuildableMessageEmbed =>
+  value instanceof EmbedBuilder ||
+  (Predicate.isObject(value) &&
+    Predicate.hasProperty(value, "build") &&
+    Predicate.isFunction(value.build));
+
+const resolveEmbed = (value: MessageEmbedInput): Embed =>
+  isBuildableEmbed(value) ? value.build() : value;
+
+const toUploadFile = (input: MessageFileInput): UploadFile => {
+  const blob =
+    input.data instanceof Blob
+      ? input.data
+      : Option.match(Option.fromUndefinedOr(input.contentType), {
+          onNone: () => new Blob([input.data]),
+          onSome: (type) => new Blob([input.data], { type }),
+        });
+
+  return Option.match(Option.fromUndefinedOr(input.description), {
+    onNone: () => ({ data: blob, filename: input.filename }),
+    onSome: (description) => ({ data: blob, filename: input.filename, description }),
+  });
+};
+
+const isButtonActionRowWithSpace = (component: MessageComponent): component is ActionRowComponent =>
+  component.type === ComponentType.enums.ActionRow &&
+  component.components.length < 5 &&
+  component.components.every((child) => child.type === ComponentType.enums.Button);
+
+const appendButton = (
+  components: ReadonlyArray<MessageComponent>,
+  button: ButtonComponent,
+): ReadonlyArray<MessageComponent> => {
+  const last = Arr.last(components);
+
+  if (Option.isSome(last) && isButtonActionRowWithSpace(last.value)) {
+    const updatedRow: ActionRowComponent = {
+      type: ComponentType.enums.ActionRow,
+      components: [...last.value.components, button],
+    };
+
+    return [...components.slice(0, -1), updatedRow];
+  }
+
+  const nextRow: ActionRowComponent = {
+    type: ComponentType.enums.ActionRow,
+    components: [button],
+  };
+
+  return [...components, nextRow];
+};
+
+const resolveFlags = (state: MessageBuilderState): Option.Option<MessageFlags> => {
+  if (Option.isNone(state.flags) && !state.ephemeral && !state.componentsV2) {
+    return Option.none();
+  }
+
+  let flags = Option.getOrElse(state.flags, () => MessageBitSet.empty);
+
+  if (state.ephemeral) {
+    flags = flags.add("Ephemeral");
+  }
+
+  if (state.componentsV2) {
+    flags = flags.add("IsComponentsV2");
+  }
+
+  return Option.some(flags);
+};
+
+const buildState = (state: MessageBuilderState): BuiltMessage => {
+  const result: Struct.Mutable<BuiltMessage> = {
+    files: state.files,
+    ephemeral: state.ephemeral,
+    componentsV2: state.componentsV2,
+  };
+
+  if (Option.isSome(state.content)) {
+    result.content = state.content.value;
+  }
+
+  if (Option.isSome(state.tts)) {
+    result.tts = state.tts.value;
+  }
+
+  if (state.embeds.length > 0) {
+    result.embeds = state.embeds;
+  }
+
+  if (Option.isSome(state.allowedMentions)) {
+    result.allowedMentions = state.allowedMentions.value;
+  }
+
+  if (Option.isSome(state.messageReference)) {
+    result.messageReference = state.messageReference.value;
+  }
+
+  if (state.components.length > 0) {
+    result.components = state.components;
+  }
+
+  if (state.stickerIds.length > 0) {
+    result.stickerIds = state.stickerIds;
+  }
+
+  const resolvedFlags = resolveFlags(state);
+
+  if (Option.isSome(resolvedFlags)) {
+    result.flags = resolvedFlags.value;
+  }
+
+  return result;
+};
+
+/**
+ * Unified, immutable message and interaction response builder inspired by Serenity's `CreateMessage`.
+ *
+ * Supports chaining content, embeds, auto-packed V1 buttons, select menus, V2 components,
+ * file uploads, and message flags in a single builder accepted by REST ops, `InteractionResponse`,
+ * and `InteractionFollowup`.
+ */
+export class MessageBuilder extends Pipeable.Class {
+  readonly [MessageBuilderSymbol] = true as const;
+  readonly #state: MessageBuilderState;
+
+  private constructor(state: MessageBuilderState) {
+    super();
+    this.#state = state;
+  }
+
+  static empty(): MessageBuilder {
+    return new MessageBuilder(emptyState);
+  }
+
+  static content(text: string): MessageBuilder {
+    return new MessageBuilder({ ...emptyState, content: Option.some(text) });
+  }
+
+  static make(initial: MessageBuilderInit = {}): MessageBuilder {
+    return new MessageBuilder({
+      content: Option.fromUndefinedOr(initial.content),
+      tts: Option.fromUndefinedOr(initial.tts),
+      embeds: Option.match(Option.fromUndefinedOr(initial.embeds), {
+        onNone: () => [],
+        onSome: (embeds) => Arr.map(embeds, resolveEmbed),
+      }),
+      allowedMentions: Option.fromUndefinedOr(initial.allowedMentions),
+      messageReference: Option.fromUndefinedOr(initial.messageReference),
+      components: Option.getOrElse(Option.fromUndefinedOr(initial.components), () => []),
+      stickerIds: Option.getOrElse(Option.fromUndefinedOr(initial.stickerIds), () => []),
+      flags: Option.fromUndefinedOr(initial.flags),
+      files: Option.match(Option.fromUndefinedOr(initial.files), {
+        onNone: () => [],
+        onSome: (files) => Arr.map(files, toUploadFile),
+      }),
+      ephemeral: initial.ephemeral ?? false,
+      componentsV2: initial.componentsV2 ?? false,
+    });
+  }
+
+  content(text: string): MessageBuilder {
+    return new MessageBuilder({ ...this.#state, content: Option.some(text) });
+  }
+
+  tts(enabled = true): MessageBuilder {
+    return new MessageBuilder({ ...this.#state, tts: Option.some(enabled) });
+  }
+
+  embed(embed: MessageEmbedInput): MessageBuilder {
+    return new MessageBuilder({
+      ...this.#state,
+      embeds: [...this.#state.embeds, resolveEmbed(embed)],
+    });
+  }
+
+  embeds(embeds: ReadonlyArray<MessageEmbedInput>): MessageBuilder {
+    return new MessageBuilder({
+      ...this.#state,
+      embeds: [...this.#state.embeds, ...Arr.map(embeds, resolveEmbed)],
+    });
+  }
+
+  button(button: ButtonComponent): MessageBuilder {
+    return new MessageBuilder({
+      ...this.#state,
+      components: appendButton(this.#state.components, button),
+    });
+  }
+
+  selectMenu(select: MessageSelectComponent): MessageBuilder {
+    const row: ActionRowComponent = {
+      type: ComponentType.enums.ActionRow,
+      components: [select],
+    };
+
+    return new MessageBuilder({
+      ...this.#state,
+      components: [...this.#state.components, row],
+    });
+  }
+
+  actionRow(...children: ReadonlyArray<ActionRowChildComponent>): MessageBuilder {
+    const row: ActionRowComponent = {
+      type: ComponentType.enums.ActionRow,
+      components: children,
+    };
+
+    return new MessageBuilder({
+      ...this.#state,
+      components: [...this.#state.components, row],
+    });
+  }
+
+  component(component: MessageComponent): MessageBuilder {
+    return new MessageBuilder({
+      ...this.#state,
+      components: [...this.#state.components, component],
+    });
+  }
+
+  components(components: ReadonlyArray<MessageComponent>): MessageBuilder {
+    return new MessageBuilder({
+      ...this.#state,
+      components: [...this.#state.components, ...components],
+    });
+  }
+
+  file(file: MessageFileInput): MessageBuilder {
+    return new MessageBuilder({
+      ...this.#state,
+      files: [...this.#state.files, toUploadFile(file)],
+    });
+  }
+
+  files(files: ReadonlyArray<MessageFileInput>): MessageBuilder {
+    return new MessageBuilder({
+      ...this.#state,
+      files: [...this.#state.files, ...Arr.map(files, toUploadFile)],
+    });
+  }
+
+  allowedMentions(mentions: AllowedMentions): MessageBuilder {
+    return new MessageBuilder({
+      ...this.#state,
+      allowedMentions: Option.some(mentions),
+    });
+  }
+
+  replyTo(messageId: MessageId, failIfNotExists?: boolean): MessageBuilder {
+    const reference: MessageReference = Option.match(Option.fromUndefinedOr(failIfNotExists), {
+      onNone: () => ({ messageId }),
+      onSome: (fail) => ({ messageId, failIfNotExists: fail }),
+    });
+
+    return new MessageBuilder({
+      ...this.#state,
+      messageReference: Option.some(reference),
+    });
+  }
+
+  sticker(stickerId: StickerId): MessageBuilder {
+    return new MessageBuilder({
+      ...this.#state,
+      stickerIds: [...this.#state.stickerIds, stickerId],
+    });
+  }
+
+  stickers(stickerIds: ReadonlyArray<StickerId>): MessageBuilder {
+    return new MessageBuilder({
+      ...this.#state,
+      stickerIds: [...this.#state.stickerIds, ...stickerIds],
+    });
+  }
+
+  flags(flags: MessageFlags): MessageBuilder {
+    return new MessageBuilder({
+      ...this.#state,
+      flags: Option.some(flags),
+    });
+  }
+
+  ephemeral(enabled = true): MessageBuilder {
+    return new MessageBuilder({
+      ...this.#state,
+      ephemeral: enabled,
+    });
+  }
+
+  componentsV2(enabled = true): MessageBuilder {
+    return new MessageBuilder({
+      ...this.#state,
+      componentsV2: enabled,
+    });
+  }
+
+  suppressEmbeds(enabled = true): MessageBuilder {
+    const current = Option.getOrElse(this.#state.flags, () => MessageBitSet.empty);
+
+    const next = enabled ? current.add("SuppressEmbeds") : current.remove("SuppressEmbeds");
+
+    return new MessageBuilder({
+      ...this.#state,
+      flags: Option.some(next),
+    });
+  }
+
+  suppressNotifications(enabled = true): MessageBuilder {
+    const current = Option.getOrElse(this.#state.flags, () => MessageBitSet.empty);
+
+    const next = enabled
+      ? current.add("SuppressNotifications")
+      : current.remove("SuppressNotifications");
+
+    return new MessageBuilder({
+      ...this.#state,
+      flags: Option.some(next),
+    });
+  }
+
+  build(): BuiltMessage {
+    return buildState(this.#state);
+  }
+
+  toCreateMessageBody(): CreateMessageBody {
+    const built = buildState(this.#state);
+    const body: Struct.Mutable<CreateMessageBody> = {};
+
+    const content = Option.fromUndefinedOr(built.content);
+
+    if (Option.isSome(content)) {
+      body.content = content.value;
+    }
+
+    const tts = Option.fromUndefinedOr(built.tts);
+
+    if (Option.isSome(tts)) {
+      body.tts = tts.value;
+    }
+
+    const embeds = Option.fromUndefinedOr(built.embeds);
+
+    if (Option.isSome(embeds)) {
+      body.embeds = embeds.value;
+    }
+
+    const allowedMentions = Option.fromUndefinedOr(built.allowedMentions);
+
+    if (Option.isSome(allowedMentions)) {
+      body.allowedMentions = allowedMentions.value;
+    }
+
+    const messageReference = Option.fromUndefinedOr(built.messageReference);
+
+    if (Option.isSome(messageReference)) {
+      body.messageReference = messageReference.value;
+    }
+
+    const components = Option.fromUndefinedOr(built.components);
+
+    if (Option.isSome(components)) {
+      body.components = components.value;
+    }
+
+    const stickerIds = Option.fromUndefinedOr(built.stickerIds);
+
+    if (Option.isSome(stickerIds)) {
+      body.stickerIds = stickerIds.value;
+    }
+
+    const flags = Option.fromUndefinedOr(built.flags);
+
+    if (Option.isSome(flags)) {
+      body.flags = flags.value;
+    }
+
+    return body;
+  }
+
+  toInteractionData(): InteractionMessageCallbackData {
+    const built = buildState(this.#state);
+    const data: Struct.Mutable<InteractionMessageCallbackData> = {};
+
+    const content = Option.fromUndefinedOr(built.content);
+
+    if (Option.isSome(content)) {
+      data.content = content.value;
+    }
+
+    const tts = Option.fromUndefinedOr(built.tts);
+
+    if (Option.isSome(tts)) {
+      data.tts = tts.value;
+    }
+
+    const embeds = Option.fromUndefinedOr(built.embeds);
+
+    if (Option.isSome(embeds)) {
+      data.embeds = embeds.value;
+    }
+
+    const allowedMentions = Option.fromUndefinedOr(built.allowedMentions);
+
+    if (Option.isSome(allowedMentions)) {
+      data.allowedMentions = allowedMentions.value;
+    }
+
+    const components = Option.fromUndefinedOr(built.components);
+
+    if (Option.isSome(components)) {
+      data.components = components.value;
+    }
+
+    const flags = Option.fromUndefinedOr(built.flags);
+
+    if (Option.isSome(flags)) {
+      data.flags = flags.value;
+    }
+
+    return data;
+  }
+}
+
+export const isMessageBuilder = (value: unknown): value is MessageBuilder =>
+  value instanceof MessageBuilder ||
+  (Predicate.isObject(value) &&
+    Predicate.hasProperty(value, MessageBuilderSymbol) &&
+    value[MessageBuilderSymbol] === true);

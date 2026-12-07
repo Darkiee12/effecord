@@ -1,0 +1,4 @@
+{
+  "testFileMatch": ["typetest/**/*.tst.ts"],
+  "tsconfig": "./tsconfig.json"
+}

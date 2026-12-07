@@ -1,0 +1,229 @@
+import { Cause, Effect, Option, Predicate, Schema } from "effect";
+
+import {
+  WebhookEventEnvelope,
+  WebhookEventType,
+  type WebhookEventDispatchEnvelope,
+} from "#model/webhook";
+import type { WebFetchExecutionContext } from "./http";
+import {
+  InteractionVerificationError,
+  type VerifyInteractionInput,
+  verifyInteractionSignature,
+} from "./verify";
+
+const SIGNATURE_HEADER = "x-signature-ed25519";
+const TIMESTAMP_HEADER = "x-signature-timestamp";
+
+const decodeWebhookEventJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(WebhookEventEnvelope),
+);
+
+const decodeUtf8Body = (
+  rawBody: string | Uint8Array,
+): Effect.Effect<string, InteractionVerificationError> =>
+  Predicate.isString(rawBody)
+    ? Effect.succeed(rawBody)
+    : Effect.try({
+        try: () => new TextDecoder("utf-8", { fatal: true }).decode(rawBody),
+        catch: (cause) =>
+          new InteractionVerificationError({
+            reason: "Webhook event body is not valid UTF-8",
+            cause,
+          }),
+      });
+
+/**
+ * Verify a Discord HTTP Webhook Event Ed25519 signature and decode the JSON envelope.
+ */
+export const parseVerifiedWebhookEvent = (
+  input: VerifyInteractionInput,
+): Effect.Effect<WebhookEventEnvelope, InteractionVerificationError | Schema.SchemaError> =>
+  Effect.gen(function* () {
+    const verified = yield* verifyInteractionSignature(input);
+
+    if (!verified) {
+      return yield* new InteractionVerificationError({
+        reason: "Invalid Ed25519 webhook event signature",
+      });
+    }
+
+    const rawJson = yield* decodeUtf8Body(input.rawBody);
+
+    return yield* decodeWebhookEventJson(rawJson);
+  });
+
+export interface WebhookEventHttpHandlerOptions<E = never, R = never> {
+  /** Application public key (64 hex chars) from the Discord Developer Portal. */
+  readonly publicKey: string;
+  /** Handler invoked for every verified `type: 1` (`EVENT`) webhook delivery. */
+  readonly onEvent?: (envelope: WebhookEventDispatchEnvelope) => Effect.Effect<void, E, R>;
+  /** Optional error hook when `onEvent` fails; defaults to `Effect.logError`. */
+  readonly onError?: (
+    cause: Cause.Cause<E>,
+    envelope: WebhookEventDispatchEnvelope,
+  ) => Effect.Effect<void>;
+}
+
+const textResponse = (status: number, body: string, headers?: Record<string, string>): Response =>
+  new Response(body, {
+    status,
+    headers: {
+      "content-type": "text/plain; charset=utf-8",
+      ...headers,
+    },
+  });
+
+/**
+ * Creates a Web-standard Effect HTTP handler for Discord's HTTP Webhook Events endpoint.
+ * Handles Ed25519 verification, `type: 0` PING (`204 No Content`), and `type: 1` EVENT dispatch.
+ */
+export const createWebhookEventHttpHandler = <E = never, R = never>(
+  options: WebhookEventHttpHandlerOptions<E, R>,
+): ((request: Request) => Effect.Effect<Response, never, R>) => {
+  const onEvent = Option.fromUndefinedOr(options.onEvent);
+
+  const reportError = (cause: Cause.Cause<E>, envelope: WebhookEventDispatchEnvelope) =>
+    Option.match(Option.fromUndefinedOr(options.onError), {
+      onNone: () =>
+        Effect.logError("Webhook event handler failed", cause, {
+          applicationId: envelope.applicationId,
+          eventType: envelope.event.type,
+        }),
+      onSome: (handler) => handler(cause, envelope),
+    });
+
+  return (request: Request) =>
+    Effect.gen(function* () {
+      if (request.method.toUpperCase() !== "POST") {
+        return textResponse(405, "Method Not Allowed", { Allow: "POST" });
+      }
+
+      const signature = Option.fromNullishOr(request.headers.get(SIGNATURE_HEADER));
+      const timestamp = Option.fromNullishOr(request.headers.get(TIMESTAMP_HEADER));
+
+      if (Option.isNone(signature) || Option.isNone(timestamp)) {
+        return textResponse(401, "Missing signature headers");
+      }
+
+      const rawBodyResult = yield* Effect.tryPromise({
+        try: () => request.arrayBuffer(),
+        catch: () => undefined,
+      }).pipe(Effect.option);
+
+      if (Option.isNone(rawBodyResult)) {
+        return textResponse(400, "Failed to read request body");
+      }
+
+      const rawBytes = new Uint8Array(rawBodyResult.value);
+
+      const verified = yield* verifyInteractionSignature({
+        publicKey: options.publicKey,
+        signature: signature.value,
+        timestamp: timestamp.value,
+        rawBody: rawBytes,
+      }).pipe(Effect.catchTag("InteractionVerificationError", () => Effect.succeed(false)));
+
+      if (!verified) {
+        return textResponse(401, "Invalid request signature");
+      }
+
+      const bodyTextResult = yield* decodeUtf8Body(rawBytes).pipe(Effect.option);
+
+      if (Option.isNone(bodyTextResult)) {
+        return textResponse(400, "Invalid UTF-8 body");
+      }
+
+      const envelopeResult = yield* decodeWebhookEventJson(bodyTextResult.value).pipe(
+        Effect.tapError((error) =>
+          Effect.logError("Webhook event payload schema decode failed", error),
+        ),
+        Effect.option,
+      );
+
+      if (Option.isNone(envelopeResult)) {
+        return textResponse(400, "Invalid webhook event payload");
+      }
+
+      const envelope = envelopeResult.value;
+
+      if (envelope.type === WebhookEventType.Ping) {
+        return new Response(null, { status: 204 });
+      }
+
+      if (Option.isSome(onEvent)) {
+        const dispatch = onEvent
+          .value(envelope)
+          .pipe(Effect.catchCause((cause) => reportError(cause, envelope)));
+
+        yield* dispatch;
+      }
+
+      return new Response(null, { status: 204 });
+    });
+};
+
+export interface WebhookEventWebFetchOptions<E = never> extends WebhookEventHttpHandlerOptions<
+  E,
+  never
+> {
+  /**
+   * When `true`, schedules `onEvent` via `executionCtx.waitUntil(...)` (if available) so Discord
+   * receives `204 No Content` immediately without waiting for slow background work.
+   */
+  readonly acknowledgeImmediately?: boolean;
+}
+
+/**
+ * Adapts `createWebhookEventHttpHandler` into a Web Fetch handler compatible with `Bun.serve`,
+ * Cloudflare Workers, Deno, and Node 20+.
+ */
+export const toWebhookEventWebFetchHandler = <E = never>(
+  options: WebhookEventWebFetchOptions<E>,
+): ((request: Request, executionCtx?: WebFetchExecutionContext) => Promise<Response>) => {
+  const acknowledgeImmediately = options.acknowledgeImmediately === true;
+  const onEventFn = options.onEvent;
+
+  if (!acknowledgeImmediately || onEventFn === undefined) {
+    const handler = createWebhookEventHttpHandler(options);
+
+    return (request: Request) => Effect.runPromise(handler(request));
+  }
+
+  return (request: Request, executionCtx?: WebFetchExecutionContext) => {
+    const wrappedOnEvent = (envelope: WebhookEventDispatchEnvelope) =>
+      Effect.sync(() => {
+        const reportError = (cause: Cause.Cause<E>) =>
+          Option.match(Option.fromUndefinedOr(options.onError), {
+            onNone: () =>
+              Effect.logError("Webhook event background handler failed", cause, {
+                applicationId: envelope.applicationId,
+                eventType: envelope.event.type,
+              }),
+            onSome: (fn) => fn(cause, envelope),
+          });
+
+        const task = Effect.runPromise(onEventFn(envelope).pipe(Effect.catchCause(reportError)));
+
+        if (executionCtx !== undefined) {
+          executionCtx.waitUntil(task);
+        }
+      });
+
+    const handlerOptions: WebhookEventHttpHandlerOptions<E, never> =
+      options.onError !== undefined
+        ? {
+            publicKey: options.publicKey,
+            onEvent: wrappedOnEvent,
+            onError: options.onError,
+          }
+        : {
+            publicKey: options.publicKey,
+            onEvent: wrappedOnEvent,
+          };
+
+    const handler = createWebhookEventHttpHandler(handlerOptions);
+
+    return Effect.runPromise(handler(request));
+  };
+};

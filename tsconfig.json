@@ -1,0 +1,59 @@
+{
+  "$schema": "./node_modules/@effect/tsgo/schema.json",
+  "compilerOptions": {
+    // Environment setup & latest features
+    "lib": ["ESNext"],
+    "target": "ESNext",
+    "module": "Preserve",
+    "moduleDetection": "force",
+    "jsx": "react-jsx",
+    "allowJs": true,
+    "types": ["bun"],
+    // Bundler mode
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+    "paths": {
+      "effecord": ["./src/index.ts"],
+      "effecord/config": ["./src/config.ts"],
+      "effecord/rest": ["./src/rest/index.ts"],
+      "effecord/gateway": ["./src/gateway/index.ts"],
+      "effecord/cache": ["./src/cache/index.ts"],
+      "effecord/model": ["./src/model/index.ts"],
+      "effecord/model/snowflake": ["./src/model/snowflake.ts"],
+      "effecord/model/*": ["./src/model/*/index.ts"],
+      "effecord/builders": ["./src/builders/index.ts"],
+      "effecord/interactions": ["./src/interactions/index.ts"],
+      "effecord/util": ["./src/util/index.ts"]
+    },
+    // Best practices
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "skipLibCheck": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    // Some stricter flags (disabled by default)
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noPropertyAccessFromIndexSignature": false,
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "allowedUnstableApis": ["effect/http", "effect/socket"],
+        "diagnosticSeverity": {
+          "floatingEffect": "error",
+          "anyUnknownInErrorContext": "error",
+          "missingEffectContext": "error",
+          "missingEffectError": "error",
+          "unsafeEffectTypeAssertion": "error",
+          "globalErrorInEffectFailure": "error",
+          "globalErrorInEffectCatch": "error",
+          "effectTryWithoutCatch": "error"
+        }
+      }
+    ]
+  },
+  "exclude": ["dist"]
+}
