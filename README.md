@@ -9,11 +9,12 @@ Effecord is an Effect v4 client for the Discord API v10. It provides a schema-va
 Use `DiscordClient` to wire `DiscordConfig`, `DiscordRest`, `DiscordGateway`, and optional `DiscordCache` in a single reusable Effect `Layer`:
 
 ```ts
-import { DiscordClient, DiscordGateway, DiscordRest, makeGatewayIntents } from "effecord";
-import { Layer } from "effect";
+import { DiscordClient, makeGatewayIntents } from "effecord";
+import { Layer, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 
-const live = DiscordClient.fromEnvWithCache({
+const live = DiscordClient.layer({
+  token: Redacted.make(process.env.DISCORD_TOKEN ?? ""),
   intents: makeGatewayIntents("Guilds", "GuildMessages", "MessageContent"),
   compression: "zlib-stream",
   cache: {
@@ -25,19 +26,19 @@ const live = DiscordClient.fromEnvWithCache({
 }).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
-Available `DiscordClient` constructors:
+Available `DiscordClient` helpers:
 
-- `DiscordClient.layer(options)` / `DiscordClient.fromEnv(options)` — `DiscordConfig` + `DiscordRest` + `DiscordGateway`
-- `DiscordClient.layerWithCache(options)` / `DiscordClient.fromEnvWithCache(options)` — adds `DiscordCache`
-- `DiscordClient.layerWithDependencies(options)` / `DiscordClient.layerWithCacheAndDependencies(options)` — accepts custom `GatewayTransport`, `ShardStateStore`, and `HttpClient` layers for testing or custom runtimes
+- `DiscordClient.layer(options)` — `DiscordConfig` + `DiscordRest` + `DiscordGateway`, plus optional `cache` (`true | CacheOptions`) for `DiscordCache` and optional `transport` (`GatewayTransport`) / `shardState` (`ShardStateStore`) layers
+- `DiscordClient.layerConfig` — `DiscordRest` + `DiscordGateway` from an already-provided `DiscordConfig` (such as `DiscordConfig.fromEnv(options)`)
+- `DiscordClient.run(program, options?)` / `DiscordClient.runWithCache(program, options?)` — boot with `FetchHttpClient`, `DISCORD_TOKEN` env fallback, `DiscordClient.supervise(...)`, and `SIGINT`/`SIGTERM` shutdown
 
 Use `DiscordRest.layerConfig` (or `DiscordRest.layer(token)`) standalone for REST-only workloads.
 
 ## REST API (`effecord/rest`)
 
-`DiscordRest` exposes **21 typed endpoint groups** backed by Effect `Schema` request/response validation, automatic `multipart/form-data` attachment uploads (`files`), per-bucket rate-limit coordination, and `X-Audit-Log-Reason` support:
+`DiscordRest` exposes **22 typed endpoint groups** backed by Effect `Schema` request/response validation, automatic `multipart/form-data` attachment uploads (`files`), per-bucket rate-limit coordination, and `X-Audit-Log-Reason` support:
 
-- `gateway`, `users`, `channels`, `guilds`, `members`, `bans`, `roles`, `messages`, `interactions`, `commands`, `webhooks`, `emojis`, `stickers`, `invites`, `automod`, `scheduledEvents`, `stageInstances`, `soundboard`, `entitlements`, `application`, `voice`
+- `gateway`, `users`, `channels`, `guilds`, `members`, `bans`, `roles`, `messages`, `interactions`, `commands`, `webhooks`, `emojis`, `stickers`, `invites`, `automod`, `scheduledEvents`, `stageInstances`, `soundboard`, `entitlements`, `application`, `oauth2`, `voice`
 - Includes edge endpoints for guild templates (`guilds.getTemplate`, `createFromTemplate`, `listTemplates`, `createTemplate`, `syncTemplate`, `editTemplate`, `deleteTemplate`), voice states (`guilds.getCurrentVoiceState`, `editCurrentVoiceState`, `getUserVoiceState`, `editUserVoiceState`), SKU subscriptions (`entitlements.listSubscriptions`, `getSubscription`), and application role connection metadata (`application.getRoleConnectionMetadata`, `updateRoleConnectionMetadata`).
 
 ## Builders (`effecord/builders`)
@@ -54,30 +55,31 @@ All builders are immutable and enforce Discord structural limits at compile time
   - `SlashCommand.guild` / `.dm` / `.global` with typed leaf options (`.string`, `.integer`, `.number`, `.boolean`, `.user`, `.channel`, `.role`, `.mentionable`, `.attachment`) or typed subcommands via `SlashSubcommand` and `SlashSubcommandGroup` (leaf options and subcommands are mutually exclusive at compile time)
   - `UserCommand` and `MessageCommand` context menu builders (guild / DM / global) with resolved target payloads
 - **Responses & Followups**:
-  - `InteractionResponse` (`reply`, `ephemeral`, `defer`, `deferUpdate`, `update`, `autocomplete`, `modal`) accepting string shorthands, `EmbedBuilder`, V1/V2 `Components`, and `ModalBuilder`
-  - `InteractionFollowup.for(ctxOrInteraction)` (`getOriginal`, `editOriginal`, `deleteOriginal`, `send`, `get`, `edit`, `delete`) backed by `DiscordRest` with `Redacted` interaction tokens
+  - `InteractionResponse` (`reply`, `ephemeral`, `defer`, `deferAnd`, `deferUpdate`, `deferUpdateAnd`, `update`, `autocomplete`, `modal`, `withFiles`, `respondAnd`) accepting string shorthands, `EmbedBuilder`, V1/V2 `Components`, and `ModalBuilder` with zero Gateway or REST runtime overhead for lean Cloudflare Workers
+  - `sendInteractionResponse` and `InteractionFollowup.for(ctxOrInteraction)` (`getOriginal`, `editOriginal`, `deleteOriginal`, `send`, `get`, `edit`, `delete`) backed by `DiscordRest` with `Redacted` interaction tokens
 - **Routing, Sync & Adapters**:
-  - `InteractionRouter.make({ commands, components, modals, autocompletes, onError })` with `router.handleGateway`, `router.dispatch`, `router.syncGlobal`, `router.syncGuild`
-  - `diffApplicationCommands`, `syncGlobalIfChanged`, and `syncGuildIfChanged` to skip `bulkOverwrite*` calls when command definitions match Discord's normalized state
-  - `createInteractionHttpHandler` + `toWebFetchHandler` for zero-Node Ed25519 HTTP Interactions (works directly with `Bun.serve` or Workers)
-  - `collectInteractions`, `collectMessages`, `awaitInteraction`, `awaitMessage` for Gateway-backed collectors
+  - Transport-agnostic `InteractionRouter.make({ commands, components, modals, autocompletes, onError })` exposing `dispatch`, `dispatchWithFollowup`, `globalDefinitions`, `guildDefinitions`, and `handleError`
+  - `diffApplicationCommands`, `syncGlobal`, `syncGuild`, `syncGlobalIfChanged`, `syncGuildIfChanged`, `syncRouterGlobal`, and `syncRouterGuild` to sync or skip `bulkOverwrite*` calls when command definitions match Discord's normalized state
+  - `createInteractionHttpHandler` + `toWebFetchHandler` / `WebFetchHandler.worker` for zero-Node Ed25519 HTTP Interactions (works directly with `Bun.serve` or Workers)
 
 ## Gateway & Cache (`effecord/gateway`, `effecord/cache`)
 
 - **Transport & Sharding**: supports `compression`: `"zlib-stream"` (default), `"zstd-stream"`, or `"none"`, automatic `shardCount` discovery or `shardRange: { start, end }` subsets, `presence`, `largeThreshold`, `onDecodeError`, and coordinated Identify pacing.
-- **Streams & Commands**:
+- **Streams, Interactions & Commands**:
   - `events`, `fromEvent("MessageCreate")`, `handleEvent("MessageCreate", handler)`, indexed `dispatches`, and `awaitFailure`
+  - `handleGatewayInteractions(router)` for running `InteractionRouter` routes over `DiscordGateway` + `DiscordRest`
+  - `collectInteractions`, `collectMessages`, `awaitInteraction`, `awaitMessage`, and `awaitMessageComponent` for Gateway-backed collectors
   - `chunkGuild(...)` for `RequestGuildMembers` + `GuildMembersChunk` assembly
   - Shard observability and operations: `shardStatus(shardId)`, `shardStatuses`, `shardChanges(shardId)` (`ShardStatus`, `ShardSnapshot` with heartbeat RTT latency), `restartShard(shardId, { resume })`, `setPresence(presence, shardId?)`, and `updateVoiceState(...)`
 - **Tiered Cache (`DiscordCache`)**:
-  - Per-guild retention and limits (`defaultGuild`, `guildOverrides`, `resolveGuildPolicy`, `dmMessages`, `users`), runtime policy updates (`setGuildPolicy`, `resetGuildPolicy`, `getGuildPolicy`), gap-detection clearing, `readThrough` coalesced REST lookups, and custom `DiscordCacheDrivers` via `DiscordCache.layerWithDrivers()`.
+  - Bounded defaults (`users: 10_000`, `members: 1_000` and `voiceStates: 500` per guild; `{ maxEntries: Infinity }` opt-in), per-guild retention overrides (`defaultGuild`, `guildOverrides`, `resolveGuildPolicy`, `dmMessages`), runtime policy updates (`setGuildPolicy`, `resetGuildPolicy`, `getGuildPolicy`), gap-detection clearing, `readThrough` coalesced REST lookups, role lookups via `getRole(guildId, roleId)` / `getRoles(guildId)`, and custom `DiscordCacheDrivers` via `DiscordCache.layerWithDrivers()`.
 
 ## Utilities (`effecord/util`)
 
 - `paginateChannelMessages`, `paginateGuildMembers`, `paginateGuildBans`, `paginateAuditLog`, `paginateReactions`, `paginateArchivedThreads` (`Stream`-based cursor pagination backed by `DiscordRest`)
 - `computeBasePermissions`, `computeOverwrites`, `computeChannelPermissions`, `ALL_PERMISSIONS`, `NONE_PERMISSIONS`
-- `format` (`userMention`, `channelMention`, `roleMention`, `commandMention`, `customEmoji`, `timestamp`, `escapeMarkdown`, `codeBlock`, `inlineCode`, `spoiler`, `quote`, `hyperlink`)
-- `cdn` (`userAvatarUrl`, `defaultUserAvatarUrl`, `memberAvatarUrl`, `guildIconUrl`, `guildBannerUrl`, `guildSplashUrl`, `roleIconUrl`, `customEmojiUrl`, `stickerUrl`, `soundboardSoundUrl`)
+- Formatting (`userMention`, `channelMention`, `roleMention`, `commandMention`, `customEmoji`, `timestamp`, `escapeMarkdown`, `codeBlock`, `inlineCode`, `spoiler`, `quote`, `hyperlink`)
+- CDN (`userAvatarUrl`, `defaultUserAvatarUrl`, `memberAvatarUrl`, `guildIconUrl`, `guildBannerUrl`, `guildSplashUrl`, `roleIconUrl`, `customEmojiUrl`, `stickerUrl`, `soundboardSoundUrl`)
 - `BitSet`, `Num`
 
 ## Examples

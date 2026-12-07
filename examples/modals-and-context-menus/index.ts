@@ -4,12 +4,14 @@ import {
   DiscordGateway,
   EmbedBuilder,
   GatewayIntentBitSet,
+  handleGatewayInteractions,
   InteractionResponse,
   InteractionRouter,
   MessageCommand,
   Modal,
   ModalBuilder,
   SlashCommand,
+  syncRouterGlobal,
   UserCommand,
 } from "effecord";
 import { TextInputStyle } from "effecord/model/message";
@@ -91,12 +93,14 @@ const bot = Effect.gen(function* () {
   const gateway = yield* DiscordGateway;
 
   const syncOnReady = gateway.handleEvent("Ready", ({ data: ready }) =>
-    router
-      .syncGlobalIfChanged(ready.application.id)
-      .pipe(Effect.catch((error) => Effect.logError("Failed to sync commands", error))),
+    syncRouterGlobal(router, ready.application.id).pipe(
+      Effect.catch((error) => Effect.logError("Failed to sync commands", error)),
+    ),
   );
 
-  yield* Effect.all([syncOnReady, router.handleGateway], { concurrency: "unbounded" });
+  yield* Effect.all([syncOnReady, handleGatewayInteractions(router)], {
+    concurrency: "unbounded",
+  });
 });
 
 await DiscordClient.run(bot, {

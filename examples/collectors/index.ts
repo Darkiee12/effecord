@@ -9,6 +9,7 @@ import {
   InteractionResponse,
   MessageBuilder,
   MessageOps,
+  sendInteractionResponse,
 } from "effecord";
 
 const bot = Effect.gen(function* () {
@@ -44,7 +45,7 @@ const bot = Effect.gen(function* () {
 
         const choice = click.value.data.customId.replace("pick:", "");
 
-        yield* InteractionResponse.send(
+        yield* sendInteractionResponse(
           click.value,
           InteractionResponse.update({ content: `You picked **${choice}**!`, components: [] }),
         );

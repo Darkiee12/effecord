@@ -34,12 +34,14 @@ import {
   DiscordRest,
   EmbedBuilder,
   GatewayIntentBitSet,
+  handleGatewayInteractions,
   InteractionResponse,
   InteractionRouter,
   MessageBuilder,
   RoleId,
   SlashCommand,
   SlashSubcommand,
+  syncRouterGlobal,
   type UserId,
 } from "effecord";
 
@@ -321,9 +323,9 @@ const bot = Effect.gen(function* () {
   const store = yield* TicketStore;
 
   const syncOnReady = gateway.handleEvent("Ready", ({ data: ready }) =>
-    router
-      .syncGlobalIfChanged(ready.application.id)
-      .pipe(Effect.catch((error) => Effect.logError("Failed to sync ticket commands", error))),
+    syncRouterGlobal(router, ready.application.id).pipe(
+      Effect.catch((error) => Effect.logError("Failed to sync ticket commands", error)),
+    ),
   );
 
   // Record every non-bot message posted inside an active ticket thread.
@@ -363,9 +365,12 @@ const bot = Effect.gen(function* () {
     }),
   );
 
-  yield* Effect.all([syncOnReady, logTicketMessages, autoCloseWorker, router.handleGateway], {
-    concurrency: "unbounded",
-  });
+  yield* Effect.all(
+    [syncOnReady, logTicketMessages, autoCloseWorker, handleGatewayInteractions(router)],
+    {
+      concurrency: "unbounded",
+    },
+  );
 });
 
 await DiscordClient.run(bot.pipe(Effect.provide(TicketStore.layer)), {

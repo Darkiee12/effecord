@@ -4,11 +4,13 @@ import {
   DiscordGateway,
   EmbedBuilder,
   GatewayIntentBitSet,
+  handleGatewayInteractions,
   InteractionFollowup,
   InteractionResponse,
   InteractionRouter,
   SlashCommand,
   SlashSubcommand,
+  syncRouterGlobal,
 } from "effecord";
 
 const RUNTIMES = ["bun", "node", "deno", "cloudflare-workers"] as const;
@@ -77,7 +79,7 @@ const bot = Effect.gen(function* () {
   const gateway = yield* DiscordGateway;
 
   const syncOnReady = gateway.handleEvent("Ready", ({ data: ready }) =>
-    router.syncGlobalIfChanged(ready.application.id).pipe(
+    syncRouterGlobal(router, ready.application.id).pipe(
       Effect.tap((sync) =>
         Effect.logInfo("Synced global slash commands", {
           updated: sync.updated,
@@ -88,7 +90,9 @@ const bot = Effect.gen(function* () {
     ),
   );
 
-  yield* Effect.all([syncOnReady, router.handleGateway], { concurrency: "unbounded" });
+  yield* Effect.all([syncOnReady, handleGatewayInteractions(router)], {
+    concurrency: "unbounded",
+  });
 });
 
 await DiscordClient.run(bot, {

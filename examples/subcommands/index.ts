@@ -8,7 +8,14 @@
  * - Registering multiple commands in a single `InteractionRouter` and syncing them on `Ready`
  */
 import { Effect } from "effect";
-import { DiscordClient, DiscordGateway, GatewayIntentBitSet, InteractionRouter } from "effecord";
+import {
+  DiscordClient,
+  DiscordGateway,
+  GatewayIntentBitSet,
+  handleGatewayInteractions,
+  InteractionRouter,
+  syncRouterGlobal,
+} from "effecord";
 
 import { convertCommand } from "./commands/convert";
 import { mathCommand } from "./commands/math";
@@ -20,9 +27,9 @@ const router = InteractionRouter.make({
 const bot = Effect.gen(function* () {
   const gateway = yield* DiscordGateway;
 
-  // `syncGlobalIfChanged` diffs against Discord and only calls bulkOverwrite when commands actually change.
+  // `syncRouterGlobal` diffs against Discord and only calls bulkOverwrite when commands actually change.
   const syncOnReady = gateway.handleEvent("Ready", ({ data: ready }) =>
-    router.syncGlobalIfChanged(ready.application.id).pipe(
+    syncRouterGlobal(router, ready.application.id).pipe(
       Effect.tap((sync) =>
         Effect.logInfo("Synced commands", {
           updated: sync.updated,
@@ -33,7 +40,9 @@ const bot = Effect.gen(function* () {
     ),
   );
 
-  yield* Effect.all([syncOnReady, router.handleGateway], { concurrency: "unbounded" });
+  yield* Effect.all([syncOnReady, handleGatewayInteractions(router)], {
+    concurrency: "unbounded",
+  });
 });
 
 await DiscordClient.run(bot, {

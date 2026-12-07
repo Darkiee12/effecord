@@ -15,10 +15,12 @@ import {
   DiscordGateway,
   EmbedBuilder,
   GatewayIntentBitSet,
+  handleGatewayInteractions,
   InteractionResponse,
   InteractionRouter,
   MessageBuilder,
   SlashCommand,
+  syncRouterGlobal,
 } from "effecord";
 
 const MATCH_TTL_SECONDS = 2 * 60 * 60;
@@ -221,12 +223,14 @@ const bot = Effect.gen(function* () {
   const gateway = yield* DiscordGateway;
 
   const syncOnReady = gateway.handleEvent("Ready", ({ data: ready }) =>
-    router
-      .syncGlobalIfChanged(ready.application.id)
-      .pipe(Effect.catch((error) => Effect.logError("Failed to sync scoreboard commands", error))),
+    syncRouterGlobal(router, ready.application.id).pipe(
+      Effect.catch((error) => Effect.logError("Failed to sync scoreboard commands", error)),
+    ),
   );
 
-  yield* Effect.all([syncOnReady, router.handleGateway], { concurrency: "unbounded" });
+  yield* Effect.all([syncOnReady, handleGatewayInteractions(router)], {
+    concurrency: "unbounded",
+  });
 });
 
 await DiscordClient.run(bot.pipe(Effect.provide(Scoreboard.layer)), {
