@@ -12,7 +12,7 @@ import type { Message, MessageId } from "#model/message";
 import type { PermissionFlags } from "#model/permission";
 import * as Snowflake from "#model/snowflake";
 import type { User, UserId } from "#model/user";
-import type { CreateApplicationCommandBody } from "#rest";
+import type { CreateApplicationCommandBody } from "#rest/payloads/commands";
 import type { InteractionHandlerOutput } from "./response";
 import { Command, type CommandRoute, type CommandScope, InteractionContextError } from "./router";
 import type { CommandContextFor, ResolvedMember } from "./slash";

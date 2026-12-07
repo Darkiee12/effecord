@@ -2,12 +2,12 @@ import { Effect, Match, Option, Schema } from "effect";
 
 import { InteractionCallbackType } from "#model/interaction";
 import type { BodySchema } from "./endpoint";
+import { UploadAttachment } from "./payloads/common";
 import {
   type CreateInteractionResponseBody,
   CreateInteractionResponseMultipartBody,
-  CreateMessageMultipartBody,
-  UploadAttachment,
-} from "./payloads";
+} from "./payloads/interactions";
+import { CreateMessageMultipartBody } from "./payloads/messages";
 
 export { UploadAttachment };
 

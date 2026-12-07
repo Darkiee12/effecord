@@ -1,7 +1,5 @@
-import { Array as Arr, Data, Effect, Match, Option, Predicate, Stream, Struct } from "effect";
+import { Array as Arr, Data, Effect, Match, Option, Predicate, Struct } from "effect";
 
-import { DiscordGateway } from "#gateway";
-import type { ApplicationId } from "#model/application";
 import {
   type Channel,
   type ChannelId,
@@ -11,7 +9,6 @@ import {
 } from "#model/channel";
 import type { GuildId, GuildMember } from "#model/guild";
 import {
-  type ApplicationCommand,
   type ApplicationCommandAutocompleteInteraction,
   type ApplicationCommandInteraction,
   type ApplicationCommandInteractionData,
@@ -42,12 +39,10 @@ import { type AttachmentId, ComponentType, type Message } from "#model/message";
 import type { PermissionFlag, PermissionFlags } from "#model/permission";
 import type { RoleId } from "#model/role";
 import type { User, UserId } from "#model/user";
-import {
-  type CreateApplicationCommandBody,
-  type CreateInteractionResponseBody,
-  DiscordRest,
-  type UploadFile,
-} from "#rest";
+import type { DiscordRest } from "#rest/client";
+import type { UploadFile } from "#rest/multipart";
+import type { CreateApplicationCommandBody } from "#rest/payloads/commands";
+import type { CreateInteractionResponseBody } from "#rest/payloads/interactions";
 import { appCan, appCanAll } from "#util/permissions";
 import { ModalFields } from "./modal-fields";
 import {
@@ -55,13 +50,6 @@ import {
   isDeferredInteractionResponse,
   isMultipartInteractionResponse,
 } from "./response";
-import {
-  type CommandSyncError as CommandSyncIfChangedError,
-  type CommandSyncOptions,
-  type CommandSyncResult,
-  syncGlobalIfChanged,
-  syncGuildIfChanged,
-} from "./sync";
 
 /**
  * Scope under which an application command may execute.
@@ -773,12 +761,8 @@ const toGuildCommandDefinitions = <E, R>(
       : [Struct.omit(command.definition, ["contexts", "integrationTypes"])],
   );
 
-type CreateResponseError = Effect.Error<
+export type CreateResponseError = Effect.Error<
   ReturnType<DiscordRest["Service"]["interactions"]["createResponse"]>
->;
-
-type CommandSyncError = Effect.Error<
-  ReturnType<DiscordRest["Service"]["commands"]["bulkOverwriteGlobal"]>
 >;
 
 interface CommandRouteBase {
@@ -849,16 +833,16 @@ type AutocompleteRouteRequirements<Route> =
   Route extends AutocompleteRoute<infer _E, infer R> ? R : never;
 
 /**
- * Constructed interaction router instance exposing definitions, dispatch, sync helpers, and Gateway listener.
+ * Transport-agnostic interaction router instance exposing definitions, dispatch, and error handling.
  */
 export interface InteractionRouterInstance<
-  out CmdE = never,
+  CmdE = never,
   out CmdR = never,
-  out CompE = never,
+  CompE = never,
   out CompR = never,
-  out ModalE = never,
+  ModalE = never,
   out ModalR = never,
-  out AutoE = never,
+  AutoE = never,
   out AutoR = never,
   out ErrE = never,
   out ErrR = never,
@@ -879,27 +863,10 @@ export interface InteractionRouterInstance<
     InteractionDispatchError | CmdE | CompE | ModalE | AutoE,
     CmdR | CompR | ModalR | AutoR
   >;
-  readonly syncGlobal: (
-    applicationId: ApplicationId,
-  ) => Effect.Effect<ReadonlyArray<ApplicationCommand>, CommandSyncError, DiscordRest>;
-  readonly syncGuild: (
-    applicationId: ApplicationId,
-    guildId: GuildId,
-  ) => Effect.Effect<ReadonlyArray<ApplicationCommand>, CommandSyncError, DiscordRest>;
-  readonly syncGlobalIfChanged: (
-    applicationId: ApplicationId,
-    options?: CommandSyncOptions,
-  ) => Effect.Effect<CommandSyncResult, CommandSyncIfChangedError, DiscordRest>;
-  readonly syncGuildIfChanged: (
-    applicationId: ApplicationId,
-    guildId: GuildId,
-    options?: CommandSyncOptions,
-  ) => Effect.Effect<CommandSyncResult, CommandSyncIfChangedError, DiscordRest>;
-  readonly handleGateway: Effect.Effect<
-    void,
-    ErrE,
-    DiscordGateway | DiscordRest | CmdR | CompR | ModalR | AutoR | ErrR
-  >;
+  readonly handleError: (
+    error: InteractionDispatchError | CmdE | CompE | ModalE | AutoE | CreateResponseError,
+    interaction: Interaction,
+  ) => Effect.Effect<void, ErrE, ErrR>;
 }
 
 const findCommandAutocomplete = <E, R>(
@@ -1129,103 +1096,17 @@ function makeRouter<
       onSome: (onError) => onError(error, interaction),
     });
 
-  const syncGlobal = (
-    applicationId: ApplicationId,
-  ): Effect.Effect<ReadonlyArray<ApplicationCommand>, CommandSyncError, DiscordRest> =>
-    Effect.flatMap(DiscordRest, (rest) =>
-      rest.commands.bulkOverwriteGlobal({
-        applicationId,
-        body: globalDefinitions,
-      }),
-    );
-
-  const syncGuild = (
-    applicationId: ApplicationId,
-    guildId: GuildId,
-  ): Effect.Effect<ReadonlyArray<ApplicationCommand>, CommandSyncError, DiscordRest> =>
-    Effect.flatMap(DiscordRest, (rest) =>
-      rest.commands.bulkOverwriteGuild({
-        applicationId,
-        guildId,
-        body: guildDefinitions,
-      }),
-    );
-
-  const syncGlobalIfChangedWithDefs = (
-    applicationId: ApplicationId,
-    options?: CommandSyncOptions,
-  ): Effect.Effect<CommandSyncResult, CommandSyncIfChangedError, DiscordRest> =>
-    syncGlobalIfChanged(globalDefinitions, applicationId, options);
-
-  const syncGuildIfChangedWithDefs = (
-    applicationId: ApplicationId,
-    guildId: GuildId,
-    options?: CommandSyncOptions,
-  ): Effect.Effect<CommandSyncResult, CommandSyncIfChangedError, DiscordRest> =>
-    syncGuildIfChanged(guildDefinitions, applicationId, guildId, options);
-
-  const handleGateway: Effect.Effect<
-    void,
-    ErrE,
-    DiscordGateway | DiscordRest | CmdR | CompR | ModalR | AutoR | ErrR
-  > = Effect.gen(function* () {
-    const gateway = yield* DiscordGateway;
-    const rest = yield* DiscordRest;
-
-    return yield* gateway.fromEvent("InteractionCreate").pipe(
-      Stream.mapEffect(
-        (event) =>
-          dispatchWithFollowup(event.data).pipe(
-            Effect.flatMap(({ body, files, followup }) =>
-              Option.match(
-                Option.fromUndefinedOr(files).pipe(Option.filter((list) => list.length > 0)),
-                {
-                  onNone: () =>
-                    rest.interactions.createResponse({
-                      interactionId: event.data.id,
-                      token: event.data.token,
-                      body,
-                    }),
-                  onSome: (uploadFiles) =>
-                    rest.interactions.createResponse({
-                      interactionId: event.data.id,
-                      token: event.data.token,
-                      body,
-                      files: uploadFiles,
-                    }),
-                },
-              ).pipe(
-                Effect.andThen(
-                  Option.match(followup, {
-                    onNone: () => Effect.void,
-                    onSome: (effect) => effect,
-                  }),
-                ),
-              ),
-            ),
-            Effect.catch((error) => handleFailure(error, event.data)),
-          ),
-        { concurrency: "unbounded", unordered: true },
-      ),
-      Stream.runDrain,
-    );
-  });
-
   return {
     globalDefinitions,
     guildDefinitions,
     dispatch,
     dispatchWithFollowup,
-    syncGlobal,
-    syncGuild,
-    syncGlobalIfChanged: syncGlobalIfChangedWithDefs,
-    syncGuildIfChanged: syncGuildIfChangedWithDefs,
-    handleGateway,
+    handleError: handleFailure,
   };
 }
 
 /**
- * Pure Effect Discord interaction router supporting typed dispatch, command syncing, and Gateway handling.
+ * Pure Effect Discord interaction router supporting typed dispatch across Gateway and HTTP transports.
  */
 export const InteractionRouter = {
   make: makeRouter,

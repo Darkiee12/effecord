@@ -4,9 +4,13 @@ export * from "./chunk";
 
 export * from "./client";
 
+export * from "./collector";
+
 export * from "./compression";
 
 export * from "./error";
+
+export * from "./interactions";
 
 export { ShardStatus, type ShardRestartOptions, type ShardSnapshot } from "./shard";
 

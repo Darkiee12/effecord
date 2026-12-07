@@ -14,7 +14,8 @@ import {
   type LocalizationMap,
 } from "#model/interaction";
 import type { PermissionFlags } from "#model/permission";
-import { type CreateApplicationCommandBody, DiscordRest } from "#rest";
+import { DiscordRest } from "#rest/client";
+import type { CreateApplicationCommandBody } from "#rest/payloads/commands";
 
 /**
  * Raw application command definition or a route wrapper exposing `.definition`.
@@ -54,7 +55,11 @@ type CommandsEndpoints = DiscordRest["Service"]["commands"];
 
 type ListGlobalError = Effect.Error<ReturnType<CommandsEndpoints["listGlobal"]>>;
 
-type OverwriteGlobalError = Effect.Error<ReturnType<CommandsEndpoints["bulkOverwriteGlobal"]>>;
+export type OverwriteGlobalError = Effect.Error<
+  ReturnType<CommandsEndpoints["bulkOverwriteGlobal"]>
+>;
+
+export type OverwriteGuildError = Effect.Error<ReturnType<CommandsEndpoints["bulkOverwriteGuild"]>>;
 
 /**
  * Error union produced by `syncGlobalIfChanged` and `syncGuildIfChanged`.
@@ -468,3 +473,68 @@ export const syncGuildIfChanged = (
       diff,
     };
   });
+
+/**
+ * Router-like shape exposing global application command definitions.
+ */
+export interface GlobalCommandDefinitionsSource {
+  readonly globalDefinitions: ReadonlyArray<CreateApplicationCommandBody>;
+}
+
+/**
+ * Router-like shape exposing guild application command definitions.
+ */
+export interface GuildCommandDefinitionsSource {
+  readonly guildDefinitions: ReadonlyArray<CreateApplicationCommandBody>;
+}
+
+/**
+ * Unconditionally overwrite all global application commands via `DiscordRest`.
+ */
+export const syncGlobal = (
+  commands: ReadonlyArray<CommandSyncInput>,
+  applicationId: ApplicationId,
+): Effect.Effect<ReadonlyArray<ApplicationCommand>, OverwriteGlobalError, DiscordRest> =>
+  Effect.flatMap(DiscordRest, (rest) =>
+    rest.commands.bulkOverwriteGlobal({
+      applicationId,
+      body: Arr.map(commands, unwrapDefinition),
+    }),
+  );
+
+/**
+ * Unconditionally overwrite all guild application commands via `DiscordRest`.
+ */
+export const syncGuild = (
+  commands: ReadonlyArray<CommandSyncInput>,
+  applicationId: ApplicationId,
+  guildId: GuildId,
+): Effect.Effect<ReadonlyArray<ApplicationCommand>, OverwriteGuildError, DiscordRest> =>
+  Effect.flatMap(DiscordRest, (rest) =>
+    rest.commands.bulkOverwriteGuild({
+      applicationId,
+      guildId,
+      body: Arr.map(commands, unwrapDefinition),
+    }),
+  );
+
+/**
+ * Sync a router's global command definitions conditionally via `syncGlobalIfChanged`.
+ */
+export const syncRouterGlobal = (
+  router: GlobalCommandDefinitionsSource,
+  applicationId: ApplicationId,
+  options?: CommandSyncOptions,
+): Effect.Effect<CommandSyncResult, CommandSyncError, DiscordRest> =>
+  syncGlobalIfChanged(router.globalDefinitions, applicationId, options);
+
+/**
+ * Sync a router's guild command definitions conditionally via `syncGuildIfChanged`.
+ */
+export const syncRouterGuild = (
+  router: GuildCommandDefinitionsSource,
+  applicationId: ApplicationId,
+  guildId: GuildId,
+  options?: CommandSyncOptions,
+): Effect.Effect<CommandSyncResult, CommandSyncError, DiscordRest> =>
+  syncGuildIfChanged(router.guildDefinitions, applicationId, guildId, options);

@@ -42,7 +42,8 @@ import type { PermissionFlags } from "#model/permission";
 import type { Role, RoleId } from "#model/role";
 import * as Snowflake from "#model/snowflake";
 import type { User, UserId } from "#model/user";
-import type { CreateApplicationCommandBody, CreateInteractionResponseBody } from "#rest";
+import type { CreateApplicationCommandBody } from "#rest/payloads/commands";
+import type { CreateInteractionResponseBody } from "#rest/payloads/interactions";
 import type { InteractionHandlerOutput } from "./response";
 import {
   buildAccessContext,

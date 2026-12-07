@@ -15,6 +15,7 @@ import {
   InteractionRouter,
 } from "#interactions/router";
 import { SlashCommand, type SlashCommandOptionError } from "#interactions/slash";
+import { syncGlobal, syncGuild } from "#interactions/sync";
 import { ApplicationId, ApplicationIntegrationType } from "#model/application";
 import { type Channel, type DMChannel, type GuildMessageChannel } from "#model/channel";
 import { GuildId, type GuildMember } from "#model/guild";
@@ -725,16 +726,14 @@ describe("UserCommand and MessageCommand runtime dispatch through InteractionRou
           data: { content: "message:Look at this message" },
         });
 
-        yield* router
-          .syncGlobal(applicationId)
-          .pipe(
-            Effect.andThen(router.syncGuild(applicationId, guildId)),
-            Effect.provide(
-              DiscordRest.layer(Redacted.make("bot-token")).pipe(
-                Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
-              ),
+        yield* syncGlobal(router.globalDefinitions, applicationId).pipe(
+          Effect.andThen(syncGuild(router.guildDefinitions, applicationId, guildId)),
+          Effect.provide(
+            DiscordRest.layer(Redacted.make("bot-token")).pipe(
+              Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
             ),
-          );
+          ),
+        );
 
         expect(requests).toEqual([
           {

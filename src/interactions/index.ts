@@ -2,11 +2,11 @@ export * from "./verify";
 
 export * from "./router";
 
-export * from "./collector";
-
 export * from "./context-menu";
 
 export * from "./response";
+
+export * from "./followup";
 
 export * from "./slash";
 

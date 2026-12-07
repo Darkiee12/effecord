@@ -5,9 +5,12 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { Components, EmbedBuilder, ModalBuilder } from "#builders";
 import { createInteractionHttpHandler } from "#interactions/http";
 import {
-  DeferredInteractionResponseSymbol,
   InteractionFollowup,
   type InteractionFollowupTarget,
+  sendInteractionResponse,
+} from "#interactions/followup";
+import {
+  DeferredInteractionResponseSymbol,
   InteractionResponse,
   isDeferredInteractionResponse,
   isMultipartInteractionResponse,
@@ -834,7 +837,7 @@ describe("InteractionFollowup stateless REST helper", () => {
     );
   });
 
-  test("deferAnd accepts non-void followups and InteractionResponse.send dispatches JSON and multipart responses", async () => {
+  test("deferAnd accepts non-void followups and sendInteractionResponse dispatches JSON and multipart responses", async () => {
     const deferred = InteractionResponse.deferAnd(Effect.succeed("returned-value"));
     expect(isDeferredInteractionResponse(deferred)).toBe(true);
     expect(await Effect.runPromise(deferred.followup)).toBeUndefined();
@@ -845,12 +848,12 @@ describe("InteractionFollowup stateless REST helper", () => {
 
     await Effect.runPromise(
       Effect.gen(function* () {
-        yield* InteractionResponse.send(
+        yield* sendInteractionResponse(
           { id: interactionId, token },
           InteractionResponse.update({ content: "Picked Bun!", components: [] }),
         );
 
-        yield* InteractionResponse.send(
+        yield* sendInteractionResponse(
           { interaction: { id: interactionId, token } },
           InteractionResponse.withFiles(InteractionResponse.reply("With file"), [
             { filename: "note.txt", data: new Blob(["hello"], { type: "text/plain" }) },

@@ -16,7 +16,7 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 
 import { DiscordConfig } from "#config";
-import { DiscordGateway } from "#gateway";
+import { DiscordGateway, handleGatewayInteractions } from "#gateway";
 import { MemoryShardStateStore } from "#gateway/state-store";
 import {
   Autocomplete,
@@ -43,6 +43,10 @@ import {
   InteractionRouter,
   interactionUser,
   type SelectComponentInteractionData,
+  syncGlobal,
+  syncGuild,
+  syncRouterGlobal,
+  syncRouterGuild,
 } from "#interactions";
 import { ApplicationId, ApplicationIntegrationType } from "#model/application";
 import { type Channel, ChannelId, type DMChannel, type GuildMessageChannel } from "#model/channel";
@@ -694,8 +698,8 @@ describe("Command context narrowing and router dispatch", () => {
 
     await Effect.runPromise(
       Effect.gen(function* () {
-        yield* router.syncGlobal(applicationId);
-        yield* router.syncGuild(applicationId, guildId);
+        yield* syncGlobal(router.globalDefinitions, applicationId);
+        yield* syncGuild(router.guildDefinitions, applicationId, guildId);
       }).pipe(
         Effect.provide(
           DiscordRest.layer(Redacted.make("bot-token")).pipe(
@@ -724,7 +728,7 @@ describe("Command context narrowing and router dispatch", () => {
     ]);
   });
 
-  test("handleGateway listens on InteractionCreate and responds via rest.interactions.createResponse", async () => {
+  test("handleGatewayInteractions listens on InteractionCreate and responds via rest.interactions.createResponse", async () => {
     const token = Redacted.make("gateway-router-token");
     const hello = { op: Op.Hello, d: { heartbeat_interval: 40_000 } };
 
@@ -817,7 +821,7 @@ describe("Command context narrowing and router dispatch", () => {
               }).pipe(Effect.andThen(Deferred.succeed(errorLogged, undefined)), Effect.asVoid),
           });
 
-          const listenerFiber = yield* router.handleGateway.pipe(
+          const listenerFiber = yield* handleGatewayInteractions(router).pipe(
             Effect.provide(services),
             Effect.forkChild,
           );
@@ -969,8 +973,9 @@ describe("Command context narrowing and router dispatch", () => {
     expectTypeOf<Effect.Services<DispatchEffect>>().toEqualTypeOf<
       SvcA | SvcB | SvcComp | SvcModal | SvcAuto
     >();
-    expectTypeOf<Effect.Error<typeof router.handleGateway>>().toEqualTypeOf<ErrLog>();
-    expectTypeOf<Effect.Services<typeof router.handleGateway>>().toEqualTypeOf<
+    const gatewayHandler = handleGatewayInteractions(router);
+    expectTypeOf<Effect.Error<typeof gatewayHandler>>().toEqualTypeOf<ErrLog>();
+    expectTypeOf<Effect.Services<typeof gatewayHandler>>().toEqualTypeOf<
       DiscordGateway | DiscordRest | SvcA | SvcB | SvcComp | SvcModal | SvcAuto | SvcErr
     >();
 
@@ -1107,10 +1112,10 @@ describe("Command context narrowing and router dispatch", () => {
 
     const results = await Effect.runPromise(
       Effect.gen(function* () {
-        const g1 = yield* router.syncGlobalIfChanged(applicationId);
-        const g2 = yield* router.syncGlobalIfChanged(applicationId);
-        const s1 = yield* router.syncGuildIfChanged(applicationId, guildId);
-        const s2 = yield* router.syncGuildIfChanged(applicationId, guildId);
+        const g1 = yield* syncRouterGlobal(router, applicationId);
+        const g2 = yield* syncRouterGlobal(router, applicationId);
+        const s1 = yield* syncRouterGuild(router, applicationId, guildId);
+        const s2 = yield* syncRouterGuild(router, applicationId, guildId);
 
         return { g1, g2, s1, s2 };
       }).pipe(
@@ -1151,7 +1156,7 @@ describe("Command context narrowing and router dispatch", () => {
     ]);
   });
 
-  test("handleGateway sends createResponse(defer) strictly BEFORE running followup and routes followup errors to onError", async () => {
+  test("handleGatewayInteractions sends createResponse(defer) strictly BEFORE running followup and routes followup errors to onError", async () => {
     const token = Redacted.make("gateway-defer-token");
     const hello = { op: Op.Hello, d: { heartbeat_interval: 40_000 } };
 
@@ -1269,7 +1274,7 @@ describe("Command context narrowing and router dispatch", () => {
               ),
           });
 
-          const listenerFiber = yield* router.handleGateway.pipe(
+          const listenerFiber = yield* handleGatewayInteractions(router).pipe(
             Effect.provide(services),
             Effect.forkChild,
           );

@@ -13,7 +13,8 @@ import {
 } from "effect";
 
 import { type Interaction, InteractionCallbackType, InteractionType } from "#model/interaction";
-import { CreateInteractionResponseBody, Multipart, type UploadFile } from "#rest";
+import { Multipart, type UploadFile } from "#rest/multipart";
+import { CreateInteractionResponseBody } from "#rest/payloads/interactions";
 import {
   InteractionContextError,
   type InteractionDispatchResult,

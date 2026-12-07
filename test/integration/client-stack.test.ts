@@ -19,6 +19,8 @@ import {
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 import {
+  awaitMessageComponent,
+  collectMessages,
   Command,
   Components,
   createInteractionHttpHandler,
@@ -30,6 +32,7 @@ import {
   DiscordRest,
   EmbedBuilder,
   GatewayOpcode,
+  handleGatewayInteractions,
   InteractionFollowup,
   InteractionModels,
   InteractionResponse,
@@ -40,11 +43,14 @@ import {
   MessageModels,
   ModalBuilder,
   paginateChannelMessages,
+  sendInteractionResponse,
   ShardStatus,
   SlashCommand,
   SlashSubcommand,
   SlashSubcommandGroup,
   syncGuildIfChanged,
+  syncRouterGlobal,
+  syncRouterGuild,
   toWebFetchHandler,
   UserCommand,
   userMention,
@@ -57,7 +63,10 @@ import {
   ModalBuilder as SubpathModalBuilder,
 } from "effecord/builders";
 import {
+  awaitMessageComponent as subpathAwaitMessageComponent,
+  collectMessages as subpathCollectMessages,
   DiscordGateway as SubpathDiscordGateway,
+  handleGatewayInteractions as subpathHandleGatewayInteractions,
   ShardStatus as SubpathShardStatus,
 } from "effecord/gateway";
 import {
@@ -71,11 +80,14 @@ import {
   InteractionRouter as SubpathInteractionRouter,
   MessageCommand as SubpathMessageCommand,
   type MissingCommandTargetError,
+  sendInteractionResponse as subpathSendInteractionResponse,
   SlashCommand as SubpathSlashCommand,
   type SlashCommandRouterError,
   SlashSubcommand as SubpathSlashSubcommand,
   SlashSubcommandGroup as SubpathSlashSubcommandGroup,
   syncGuildIfChanged as subpathSyncGuildIfChanged,
+  syncRouterGlobal as subpathSyncRouterGlobal,
+  syncRouterGuild as subpathSyncRouterGuild,
   toWebFetchHandler as subpathToWebFetchHandler,
   UserCommand as SubpathUserCommand,
 } from "effecord/interactions";
@@ -376,6 +388,9 @@ test("DiscordClient.layer wires REST proxy, Gateway identify options, and tiered
         expect(subpathUserMention(sampleUserId)).toBe("<@123>");
         expect(subpathPaginateChannelMessages).toBe(paginateChannelMessages);
         expect(DiscordGateway).toBe(SubpathDiscordGateway);
+        expect(handleGatewayInteractions).toBe(subpathHandleGatewayInteractions);
+        expect(collectMessages).toBe(subpathCollectMessages);
+        expect(awaitMessageComponent).toBe(subpathAwaitMessageComponent);
         expect(ShardStatus).toBe(SubpathShardStatus);
         expect(DiscordRest).toBe(SubpathDiscordRest);
         expect(DISCORD_API_URL).toBe(SubpathDiscordApiUrl);
@@ -394,8 +409,11 @@ test("DiscordClient.layer wires REST proxy, Gateway identify options, and tiered
         expect(UserCommand).toBe(SubpathUserCommand);
         expect(MessageCommand).toBe(SubpathMessageCommand);
         expect(InteractionResponse).toBe(SubpathInteractionResponse);
+        expect(sendInteractionResponse).toBe(subpathSendInteractionResponse);
         expect(InteractionFollowup).toBe(SubpathInteractionFollowup);
         expect(syncGuildIfChanged).toBe(subpathSyncGuildIfChanged);
+        expect(syncRouterGlobal).toBe(subpathSyncRouterGlobal);
+        expect(syncRouterGuild).toBe(subpathSyncRouterGuild);
         expect(createInteractionHttpHandler).toBe(subpathCreateInteractionHttpHandler);
         expect(toWebFetchHandler).toBe(subpathToWebFetchHandler);
         expect(EmbedBuilder).toBe(SubpathEmbedBuilder);

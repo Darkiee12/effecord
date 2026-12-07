@@ -11,6 +11,7 @@ import {
   InteractionRouter,
 } from "#interactions/router";
 import { InteractionResponse } from "#interactions/response";
+import { syncGlobal, syncGuild } from "#interactions/sync";
 import {
   type IntegerFocusedOption,
   InvalidCommandOptionError,
@@ -828,16 +829,14 @@ describe("SlashCommand runtime dispatch through InteractionRouter", () => {
           commands: [guildCmd, dmCmd, globalCmd],
         });
 
-        yield* router
-          .syncGlobal(applicationId)
-          .pipe(
-            Effect.andThen(router.syncGuild(applicationId, guildId)),
-            Effect.provide(
-              DiscordRest.layer(Redacted.make("bot-token")).pipe(
-                Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
-              ),
+        yield* syncGlobal(router.globalDefinitions, applicationId).pipe(
+          Effect.andThen(syncGuild(router.guildDefinitions, applicationId, guildId)),
+          Effect.provide(
+            DiscordRest.layer(Redacted.make("bot-token")).pipe(
+              Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
             ),
-          );
+          ),
+        );
 
         expect(requests).toEqual([
           {

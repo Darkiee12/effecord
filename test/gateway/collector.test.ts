@@ -4,17 +4,17 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 
 import { DiscordConfig } from "#config";
-import { DiscordGateway } from "#gateway";
-import { MemoryShardStateStore } from "#gateway/state-store";
 import {
   awaitInteraction,
   awaitMessage,
   collectInteractions,
   collectMessages,
-} from "#interactions";
+  DiscordGateway,
+} from "#gateway";
+import { MemoryShardStateStore } from "#gateway/state-store";
 import { GatewayOpcode as Op } from "#model/gateway";
 import { DISCORD_API_URL, DiscordRest } from "#rest";
-import { gatewayReady, gatewayUser, makeMockGateway } from "../gateway/fixtures";
+import { gatewayReady, gatewayUser, makeMockGateway } from "./fixtures";
 
 const token = Redacted.make("collector-test-token");
 const hello = { op: Op.Hello, d: { heartbeat_interval: 40_000 } };
