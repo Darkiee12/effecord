@@ -16,4 +16,6 @@ export * from "./http";
 
 export * from "./modal-fields";
 
+export { InteractionMetrics } from "./observability";
+
 export * from "./webhook-events";

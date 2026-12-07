@@ -43,7 +43,7 @@ export {
 
 export { Endpoints } from "./endpoints";
 
-export { DISCORD_USER_AGENT, RestExecutor } from "./executor";
+export { DISCORD_USER_AGENT, RestExecutor, RestMetrics } from "./executor";
 
 export { Multipart, UploadAttachment, UploadFile } from "./multipart";
 

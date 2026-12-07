@@ -3,10 +3,11 @@ import {
   Clock,
   Data,
   Deferred,
-  type Duration,
+  Duration,
   Effect,
   FiberHandle,
   Match,
+  Metric,
   Option,
   Predicate,
   Queue,
@@ -120,6 +121,57 @@ const encoder = new TextEncoder();
 const encodeOutbound = Schema.encodeEffect(GatewayOutboundJson);
 const decodeFrame = Schema.decodeEffect(GatewayFrameJson);
 
+const gatewayDispatchesTotal = Metric.counter("effecord_gateway_dispatches_total", {
+  description: "Total Gateway dispatch frames received",
+  incremental: true,
+});
+
+const gatewayDecodeErrorsTotal = Metric.counter("effecord_gateway_decode_errors_total", {
+  description: "Total Gateway dispatch schema decode errors",
+  incremental: true,
+});
+
+const gatewayReconnectsTotal = Metric.counter("effecord_gateway_reconnects_total", {
+  description: "Total Gateway shard reconnect attempts",
+  incremental: true,
+});
+
+const gatewayHeartbeatRttMs = Metric.histogram("effecord_gateway_heartbeat_rtt_ms", {
+  description: "Gateway shard heartbeat round-trip latency in milliseconds",
+  boundaries: Metric.exponentialBoundaries({ start: 5, factor: 2, count: 10 }),
+});
+
+const decodedDispatchesMetric = Metric.withAttributes(gatewayDispatchesTotal, {
+  status: "decoded",
+});
+
+const filteredDispatchesMetric = Metric.withAttributes(gatewayDispatchesTotal, {
+  status: "filtered",
+});
+
+const decodeErrorDispatchesMetric = Metric.withAttributes(gatewayDispatchesTotal, {
+  status: "decode_error",
+});
+
+const resumeReconnectMetric = Metric.withAttributes(gatewayReconnectsTotal, {
+  resume: "true",
+});
+
+const freshReconnectMetric = Metric.withAttributes(gatewayReconnectsTotal, {
+  resume: "false",
+});
+
+/**
+ * Core Effect `Metric` hooks recorded by Gateway shards.
+ * Remain zero-dependency no-ops unless the caller installs a metric backend.
+ */
+export const GatewayMetrics = {
+  dispatchesTotal: gatewayDispatchesTotal,
+  decodeErrorsTotal: gatewayDecodeErrorsTotal,
+  reconnectsTotal: gatewayReconnectsTotal,
+  heartbeatRttMs: gatewayHeartbeatRttMs,
+} as const;
+
 const sequenceEquals = (a: Option.Option<number>, b: Option.Option<number>): boolean =>
   Option.isSome(a) ? Option.isSome(b) && a.value === b.value : Option.isNone(b);
 
@@ -231,12 +283,16 @@ export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
         latestSequence = Option.none();
       }
 
-      return updateSnapshot((current) => ({
-        ...current,
-        status: "Reconnecting",
-        sequence: latestSequence,
-        reconnectAttempts: current.reconnectAttempts + 1,
-      }));
+      return Metric.update(clearSequence ? freshReconnectMetric : resumeReconnectMetric, 1).pipe(
+        Effect.andThen(
+          updateSnapshot((current) => ({
+            ...current,
+            status: "Reconnecting",
+            sequence: latestSequence,
+            reconnectAttempts: current.reconnectAttempts + 1,
+          })),
+        ),
+      );
     });
 
   const connect = (stored: Option.Option<ShardSession>) =>
@@ -263,7 +319,14 @@ export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
           compression,
         );
 
-        const socket = yield* transport.connect(url);
+        const socket = yield* transport.connect(url).pipe(
+          Effect.withSpan("effecord.gateway.connect", {
+            attributes: {
+              "discord.shard.id": id,
+              "discord.shard.count": options.count,
+            },
+          }),
+        );
 
         const reader = yield* socket.reader.pipe(
           Effect.mapError(socketError),
@@ -292,15 +355,19 @@ export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
           Effect.suspend(() => write({ op: Op.Heartbeat, d: sequence })),
           {
             onAck: (metrics) =>
-              updateSnapshotSome((current) =>
-                Option.isSome(metrics.lastLatency)
-                  ? Option.some({
-                      ...current,
-                      latency: metrics.lastLatency,
-                      sequence: latestSequence,
-                    })
-                  : Option.none(),
-              ),
+              Option.match(metrics.lastLatency, {
+                onNone: () => Effect.void,
+                onSome: (latency) =>
+                  Metric.update(gatewayHeartbeatRttMs, Duration.toMillis(latency)).pipe(
+                    Effect.andThen(
+                      updateSnapshot((current) => ({
+                        ...current,
+                        latency: metrics.lastLatency,
+                        sequence: latestSequence,
+                      })),
+                    ),
+                  ),
+              }),
           },
         );
 
@@ -367,17 +434,26 @@ export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
             const isLifecycleDispatch = payload.t === "READY" || payload.t === "RESUMED";
 
             if (!shouldEmit && !isLifecycleDispatch) {
+              yield* Metric.update(filteredDispatchesMetric, 1);
+
               return;
             }
 
             const event = yield* decodeGatewayEvent(payload.t, payload.d).pipe(
-              Effect.tapError(reportDecodeError),
+              Effect.tapError((error) =>
+                Metric.update(decodeErrorDispatchesMetric, 1).pipe(
+                  Effect.andThen(Metric.update(gatewayDecodeErrorsTotal, 1)),
+                  Effect.andThen(reportDecodeError(error)),
+                ),
+              ),
               Effect.option,
             );
 
             if (Option.isNone(event)) {
               return;
             }
+
+            yield* Metric.update(decodedDispatchesMetric, 1);
 
             if (Predicate.isTagged(event.value, "Ready")) {
               const nextSession: ShardSession = {
@@ -487,7 +563,11 @@ export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
                           sessionId: current.sessionId,
                           sequence: current.sequence,
                         },
-                      }),
+                      }).pipe(
+                        Effect.withSpan("effecord.gateway.resume", {
+                          attributes: { "discord.shard.id": id },
+                        }),
+                      ),
                     ),
                   ),
                 onNone: () =>
@@ -497,29 +577,38 @@ export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
                     sequence: latestSequence,
                   })).pipe(
                     Effect.andThen(
-                      options.identify(
-                        write({
-                          op: Op.Identify,
-                          d: {
-                            token: options.token,
-                            properties: {
-                              os: typeof process !== "undefined" ? process.platform : "unknown",
-                              browser: "effecord",
-                              device: "effecord",
+                      options
+                        .identify(
+                          write({
+                            op: Op.Identify,
+                            d: {
+                              token: options.token,
+                              properties: {
+                                os: typeof process !== "undefined" ? process.platform : "unknown",
+                                browser: "effecord",
+                                device: "effecord",
+                              },
+                              intents: options.intents,
+                              shard: [id, options.count],
+                              ...Option.match(Option.fromUndefinedOr(options.largeThreshold), {
+                                onNone: () => ({}),
+                                onSome: (largeThreshold) => ({ largeThreshold }),
+                              }),
+                              ...Option.match(Option.fromUndefinedOr(options.presence), {
+                                onNone: () => ({}),
+                                onSome: (presence) => ({ presence }),
+                              }),
                             },
-                            intents: options.intents,
-                            shard: [id, options.count],
-                            ...Option.match(Option.fromUndefinedOr(options.largeThreshold), {
-                              onNone: () => ({}),
-                              onSome: (largeThreshold) => ({ largeThreshold }),
-                            }),
-                            ...Option.match(Option.fromUndefinedOr(options.presence), {
-                              onNone: () => ({}),
-                              onSome: (presence) => ({ presence }),
-                            }),
-                          },
-                        }),
-                      ),
+                          }),
+                        )
+                        .pipe(
+                          Effect.withSpan("effecord.gateway.identify", {
+                            attributes: {
+                              "discord.shard.id": id,
+                              "discord.shard.count": options.count,
+                            },
+                          }),
+                        ),
                     ),
                   ),
               });

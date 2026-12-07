@@ -6,6 +6,7 @@ import {
   Exit,
   Fiber,
   Layer,
+  Metric,
   Option,
   Queue,
   Random,
@@ -14,13 +15,14 @@ import {
   Schema,
   Scope,
   Stream,
+  Tracer,
 } from "effect";
 import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
 
 import type { GatewayCompression } from "#gateway/compression";
 import { GatewayFatalClose } from "#gateway/error";
-import { startShard } from "#gateway/shard";
+import { GatewayMetrics, startShard } from "#gateway/shard";
 import { MemoryShardStateStore, ShardStateStore } from "#gateway/state-store";
 import {
   type GatewayDecodeError,
@@ -852,5 +854,90 @@ test("eventTypes can opt into UnknownEvent while dropping known dispatches", asy
       expect(yield* Queue.poll(events)).toEqual(Option.none());
       expect((yield* shard.snapshot).sequence).toEqual(Option.some(3));
     }),
+  );
+});
+
+test("shard emits lifecycle spans and records GatewayMetrics without per-dispatch spans", async () => {
+  const recordedSpans: Array<Tracer.Span> = [];
+
+  const testTracer = Tracer.make({
+    span(options) {
+      const span = Tracer.nativeTracer.span(options);
+      recordedSpans.push(span);
+
+      return span;
+    },
+  });
+
+  await run(
+    Effect.gen(function* () {
+      const { connections, events, decodeErrors } = yield* launchShard(
+        makeMockGateway,
+        "none",
+        GatewayEventBitSet.except("TypingStart"),
+      );
+
+      const first = yield* Queue.take(connections);
+      yield* first.receive(hello);
+      expect(yield* Queue.take(first.sent)).toEqual(identify);
+      yield* first.receive(ready(1));
+      expect((yield* Queue.take(events))._tag).toBe("Ready");
+
+      yield* TestClock.adjust(10_000);
+      expect(yield* Queue.take(first.sent)).toEqual({ op: Op.Heartbeat, d: 1 });
+      yield* TestClock.adjust(35);
+      yield* first.receive({ op: Op.HeartbeatAck });
+
+      yield* first.receive({ op: Op.Dispatch, t: "TYPING_START", s: 2, d: { invalid: true } });
+      yield* first.receive({ op: Op.Dispatch, t: "MESSAGE_CREATE", s: 3, d: {} });
+      expect(yield* Queue.take(decodeErrors)).toMatchObject({ eventName: "MESSAGE_CREATE" });
+
+      yield* first.close(1012);
+      yield* first.closed;
+      yield* TestClock.adjust("5 seconds");
+
+      const second = yield* Queue.take(connections);
+      yield* second.receive(hello);
+      expect(yield* Queue.take(second.sent)).toEqual(resume(3));
+      yield* second.receive({ op: Op.Dispatch, t: "RESUMED", s: 4, d: {} });
+      expect((yield* Queue.take(events))._tag).toBe("Resumed");
+
+      const spanNames = recordedSpans.map((span) => span.name);
+
+      expect(spanNames).toContain("effecord.gateway.connect");
+      expect(spanNames).toContain("effecord.gateway.identify");
+      expect(spanNames).toContain("effecord.gateway.resume");
+
+      const decoded = yield* Metric.value(
+        Metric.withAttributes(GatewayMetrics.dispatchesTotal, { status: "decoded" }),
+      );
+
+      const filtered = yield* Metric.value(
+        Metric.withAttributes(GatewayMetrics.dispatchesTotal, { status: "filtered" }),
+      );
+
+      const decodeErrDispatches = yield* Metric.value(
+        Metric.withAttributes(GatewayMetrics.dispatchesTotal, { status: "decode_error" }),
+      );
+
+      const decodeErrTotal = yield* Metric.value(GatewayMetrics.decodeErrorsTotal);
+
+      const resumeReconnects = yield* Metric.value(
+        Metric.withAttributes(GatewayMetrics.reconnectsTotal, { resume: "true" }),
+      );
+
+      const rtt = yield* Metric.value(GatewayMetrics.heartbeatRttMs);
+
+      expect(decoded.count).toBe(2);
+      expect(filtered.count).toBe(1);
+      expect(decodeErrDispatches.count).toBe(1);
+      expect(decodeErrTotal.count).toBe(1);
+      expect(resumeReconnects.count).toBe(1);
+      expect(rtt.count).toBe(1);
+      expect(rtt.min).toBe(35);
+    }).pipe(
+      Effect.provideService(Tracer.Tracer, testTracer),
+      Effect.provideService(Metric.MetricRegistry, new Map()),
+    ),
   );
 });
