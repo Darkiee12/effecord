@@ -9,13 +9,13 @@ Effecord is an Effect v4 client for the Discord API v10. It provides a schema-va
 Use `DiscordClient` to wire `DiscordConfig`, `DiscordRest`, `DiscordGateway`, and optional `DiscordCache` in a single reusable Effect `Layer`:
 
 ```ts
-import { DiscordClient, makeGatewayIntents } from "effecord";
+import { DiscordClient, GatewayIntentBitSet } from "effecord";
 import { Layer, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 
 const live = DiscordClient.layer({
   token: Redacted.make(process.env.DISCORD_TOKEN ?? ""),
-  intents: makeGatewayIntents("Guilds", "GuildMessages", "MessageContent"),
+  intents: GatewayIntentBitSet.of("Guilds", "GuildMessages", "MessageContent"),
   compression: "zlib-stream",
   cache: {
     defaultGuild: {
@@ -64,7 +64,7 @@ All builders are immutable and enforce Discord structural limits at compile time
 
 ## Gateway & Cache (`effecord/gateway`, `effecord/cache`)
 
-- **Transport & Sharding**: supports `compression`: `"zlib-stream"` (default), `"zstd-stream"`, or `"none"`, pre-decode `eventTypes` filtering (`makeGatewayEvents(...)`, `ignoreGatewayEvents(...)`, `GatewayEventBitSet`), automatic `shardCount` discovery or `shardRange: { start, end }` subsets, `presence`, `largeThreshold`, `onDecodeError`, and coordinated Identify pacing.
+- **Transport & Sharding**: supports `compression`: `"zlib-stream"` (default), `"zstd-stream"`, or `"none"`, pre-decode `eventTypes` filtering (`GatewayEventBitSet.of(...)`, `GatewayEventBitSet.except(...)`, `GatewayEventBitSet.all.without(...)`), automatic `shardCount` discovery or `shardRange: { start, end }` subsets, `presence`, `largeThreshold`, `onDecodeError`, and coordinated Identify pacing.
 - **Streams, Interactions & Commands**:
   - `events`, `fromEvent("MessageCreate")`, `handleEvent("MessageCreate", handler)`, indexed `dispatches`, and `awaitFailure`
   - `handleGatewayInteractions(router)` for running `InteractionRouter` routes over `DiscordGateway` + `DiscordRest`
@@ -79,22 +79,17 @@ All builders are immutable and enforce Discord structural limits at compile time
 Use `eventTypes` on `DiscordConfig` / `DiscordClient` to skip Schema decoding and PubSub fan-out for Gateway dispatches your bot does not consume (inspired by Twilight's `EventTypeFlags`). When possible, omitting unneeded Gateway `intents` is still preferred so Discord never sends those events over the wire; `eventTypes` lets you drop noisy sibling events bundled under an intent you keep:
 
 ```ts
-import {
-  DiscordClient,
-  ignoreGatewayEvents,
-  makeGatewayEvents,
-  makeGatewayIntents,
-} from "effecord";
+import { DiscordClient, GatewayEventBitSet, GatewayIntentBitSet } from "effecord";
 
 // Allowlist: only decode and publish MessageCreate and InteractionCreate
-const allowlist = makeGatewayEvents("MessageCreate", "InteractionCreate");
+const allowlist = GatewayEventBitSet.of("MessageCreate", "InteractionCreate");
 
 // Denylist: keep everything except TypingStart and unrecognized wire events
-const denylist = ignoreGatewayEvents("TypingStart", "UnknownEvent");
+const denylist = GatewayEventBitSet.except("TypingStart", "UnknownEvent");
 
 const layer = DiscordClient.layer({
   token,
-  intents: makeGatewayIntents("Guilds", "GuildMessages"),
+  intents: GatewayIntentBitSet.of("Guilds", "GuildMessages"),
   eventTypes: denylist,
 });
 ```

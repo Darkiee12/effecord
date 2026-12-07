@@ -14,9 +14,8 @@ import {
   awaitMessageComponent,
   collectMessages,
   GatewayEventBitSet,
+  GatewayIntentBitSet,
   handleGatewayInteractions,
-  ignoreGatewayEvents,
-  makeGatewayEvents,
 } from "effecord/gateway";
 import {
   createWebhookEventHttpHandler,
@@ -32,16 +31,20 @@ import { Snowflake } from "effecord/model/snowflake";
 
 const perms = Permission.of("Administrator");
 const flags = MessageBitSet.of("Ephemeral");
-const allowedEvents = makeGatewayEvents("MessageCreate", "InteractionCreate");
-const filteredEvents = ignoreGatewayEvents("TypingStart", "UnknownEvent");
+const intents = GatewayIntentBitSet.of("Guilds");
+const allowedEvents = GatewayEventBitSet.of("MessageCreate", "InteractionCreate");
+const filteredEvents = GatewayEventBitSet.except("TypingStart", "UnknownEvent");
+const withoutEvents = GatewayEventBitSet.all.without("TypingStart", "UnknownEvent");
 const msg = MessageBuilder.content("Pong!").ephemeral();
 const invite = botInviteUrl({ clientId: "123456789012345678", permissions: perms });
 
 if (
   !perms.has("Administrator") ||
   !flags.has("Ephemeral") ||
+  !intents.has("Guilds") ||
   !allowedEvents.has("MessageCreate") ||
   filteredEvents.has("TypingStart") ||
+  withoutEvents.bits !== filteredEvents.bits ||
   !GatewayEventBitSet.all.has("UnknownEvent") ||
   msg.build().content !== "Pong!" ||
   !invite.includes("client_id=123456789012345678")

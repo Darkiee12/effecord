@@ -25,12 +25,10 @@ import { MemoryShardStateStore, ShardStateStore } from "#gateway/state-store";
 import {
   type GatewayDecodeError,
   type GatewayEvent,
-  type GatewayEventBitSet,
+  GatewayEventBitSet,
+  GatewayIntentBitSet,
   GatewayOpcode as Op,
   GatewayUrl,
-  ignoreGatewayEvents,
-  makeGatewayEvents,
-  makeGatewayIntents,
 } from "#model/gateway";
 import { makeCompressor, splitFrame } from "./compression-fixtures";
 import { gatewayReady, gatewayUser, makeMockGateway, makeMockGatewayWithWriter } from "./fixtures";
@@ -86,7 +84,7 @@ const launchShard = (
       count: 2,
       url: parsedInitialUrl,
       token: Redacted.make("shard-test-token"),
-      intents: makeGatewayIntents("Guilds", "GuildMessages"),
+      intents: GatewayIntentBitSet.of("Guilds", "GuildMessages"),
       compression,
       ...Option.match(Option.fromUndefinedOr(eventTypes), {
         onNone: () => ({}),
@@ -744,7 +742,7 @@ test("allowlist eventTypes skips ignored decoding while keeping sequences and Re
       const { shard, store, connections, events, decodeErrors } = yield* launchShard(
         makeMockGateway,
         "none",
-        makeGatewayEvents("MessageCreate"),
+        GatewayEventBitSet.of("MessageCreate"),
       );
 
       const first = yield* Queue.take(connections);
@@ -810,7 +808,7 @@ test("denylist eventTypes drops ignored and unknown dispatches pre-decode while 
       const { shard, connections, events, decodeErrors } = yield* launchShard(
         makeMockGateway,
         "none",
-        ignoreGatewayEvents("TypingStart", "UnknownEvent"),
+        GatewayEventBitSet.except("TypingStart", "UnknownEvent"),
       );
 
       const socket = yield* Queue.take(connections);
@@ -839,7 +837,7 @@ test("eventTypes can opt into UnknownEvent while dropping known dispatches", asy
       const { shard, connections, events } = yield* launchShard(
         makeMockGateway,
         "none",
-        makeGatewayEvents("UnknownEvent"),
+        GatewayEventBitSet.of("UnknownEvent"),
       );
 
       const socket = yield* Queue.take(connections);

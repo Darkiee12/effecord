@@ -31,13 +31,13 @@ import {
   DiscordGateway,
   DiscordRest,
   EmbedBuilder,
+  GatewayIntentBitSet,
   GatewayOpcode,
   handleGatewayInteractions,
   InteractionFollowup,
   InteractionModels,
   InteractionResponse,
   InteractionRouter,
-  makeGatewayIntents,
   MemoryShardStateStore,
   MessageCommand,
   MessageModels,
@@ -191,7 +191,7 @@ test("public REST, Gateway, and cache layers discover, handle, and reply to a Di
 
         const config = DiscordConfig.layer({
           token: Redacted.make("integration-test"),
-          intents: makeGatewayIntents("Guilds", "GuildMessages", "MessageContent"),
+          intents: GatewayIntentBitSet.of("Guilds", "GuildMessages", "MessageContent"),
         });
 
         const gatewayLayer = DiscordGateway.layerWithDependencies.pipe(
@@ -333,7 +333,7 @@ test("DiscordClient.layer wires REST proxy, Gateway identify options, and tiered
 
         const clientLayer = DiscordClient.layer({
           token: Redacted.make("client-token"),
-          intents: makeGatewayIntents("Guilds", "GuildMessages", "MessageContent"),
+          intents: GatewayIntentBitSet.of("Guilds", "GuildMessages", "MessageContent"),
           compression: "none",
           presence: startupPresence,
           largeThreshold: 100,
@@ -494,7 +494,7 @@ test("DiscordClient.layer negotiates zstd-stream and supports chunkGuild end-to-
 
         const clientLayer = DiscordClient.layer({
           token: Redacted.make("zstd-token"),
-          intents: makeGatewayIntents("Guilds", "GuildMembers"),
+          intents: GatewayIntentBitSet.of("Guilds", "GuildMembers"),
           compression: "zstd-stream",
           cache: true,
           transport: mock.layer,
@@ -950,7 +950,7 @@ test("DiscordGateway shard observability, presence/voice commands, and edge REST
 
         const clientLayer = DiscordClient.layer({
           token: Redacted.make("obs-test-token"),
-          intents: makeGatewayIntents("Guilds", "GuildVoiceStates"),
+          intents: GatewayIntentBitSet.of("Guilds", "GuildVoiceStates"),
           compression: "none",
           transport: mock.layer,
         }).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, http)));

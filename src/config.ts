@@ -3,7 +3,7 @@ import { Config, Context, type Effect, Layer, Option, type Redacted } from "effe
 import type { GatewayCompression } from "#gateway/compression";
 import type { GatewayDecodeError, PresenceData } from "#model/gateway";
 import type { GatewayEventBitSet } from "#model/gateway/event-types";
-import { makeGatewayIntents, type GatewayIntentBitSet } from "#model/gateway/intents";
+import { GatewayIntentBitSet } from "#model/gateway/intents";
 
 export interface ShardRange {
   readonly start: number;
@@ -56,7 +56,7 @@ const values = (options: DiscordConfigOptions) => {
 
   return {
     token: options.token,
-    intents: options.intents ?? makeGatewayIntents("Guilds"),
+    intents: options.intents ?? GatewayIntentBitSet.of("Guilds"),
     shardCount: Option.fromUndefinedOr(options.shardCount),
     shardRange: Option.fromUndefinedOr(options.shardRange),
     presence: Option.fromUndefinedOr(options.presence),

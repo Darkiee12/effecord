@@ -12,14 +12,12 @@ import {
   type GatewayEventType,
   gatewayEventIncludesWireName,
   GatewayFrameJson,
+  GatewayIntentBitSet,
   GatewayIntents,
   GatewayOpcode,
   GatewayOutboundJson,
   gatewayWireEventBit,
   type GuildMembersChunk,
-  ignoreGatewayEvents,
-  makeGatewayEvents,
-  makeGatewayIntents,
   type MessageReactionAdd,
   privilegedGatewayIntents,
   UnknownEvent,
@@ -198,14 +196,17 @@ test("Gateway intents use Discord's numeric bit positions and preserve unrecogni
 
   const flags = flagPositions.map(([flag]) => flag);
   const mask = flagPositions.reduce((bits, [, bit]) => bits | (1 << bit), 0);
-  const all = makeGatewayIntents(...flags);
+  const all = GatewayIntentBitSet.of(...flags);
   expect(all.all(privilegedGatewayIntents)).toBe(true);
   expect(all.toArray().toSorted()).toEqual(flags.toSorted());
   const encode = Schema.encodeSync(GatewayIntents);
   const decode = Schema.decodeSync(GatewayIntents);
   expect(encode(all)).toBe(mask);
 
-  for (const [flag, bit] of flagPositions) expect(encode(makeGatewayIntents(flag))).toBe(1 << bit);
+  for (const [flag, bit] of flagPositions) {
+    expect(encode(GatewayIntentBitSet.of(flag))).toBe(1 << bit);
+  }
+
   expect(encode(decode(mask | (1 << 26)))).toBe(mask | (1 << 26));
   expect(() => decode(-1)).toThrow(Schema.SchemaError);
 });
@@ -238,7 +239,7 @@ test("encodes each outbound Gateway opcode with wire keys and rejects invalid co
   const base = {
     token: Redacted.make(rawToken),
     properties,
-    intents: makeGatewayIntents("Guilds", "MessageContent"),
+    intents: GatewayIntentBitSet.of("Guilds", "MessageContent"),
   };
 
   const status = { since: null, status: "online", activities: [], afk: false } as const;
@@ -643,10 +644,10 @@ test("GatewayEventBitSet maps every dispatch tag and wire event name exhaustivel
   expectTypeOf<GatewayEventType>().toEqualTypeOf<GatewayEvent["_tag"]>();
   expectTypeOf<GatewayEventTag>().toEqualTypeOf<GatewayEvent["_tag"]>();
 
-  expect(makeGatewayEvents()).toEqual(GatewayEventBitSet.empty);
-  expect(ignoreGatewayEvents()).toEqual(GatewayEventBitSet.all);
+  expect(GatewayEventBitSet.of()).toEqual(GatewayEventBitSet.empty);
+  expect(GatewayEventBitSet.except()).toEqual(GatewayEventBitSet.all);
 
-  const allow = makeGatewayEvents("MessageCreate", "InteractionCreate");
+  const allow = GatewayEventBitSet.of("MessageCreate", "InteractionCreate");
 
   expect(allow.has("MessageCreate")).toBe(true);
   expect(allow.has("InteractionCreate")).toBe(true);
@@ -656,8 +657,9 @@ test("GatewayEventBitSet maps every dispatch tag and wire event name exhaustivel
   expect(gatewayEventIncludesWireName(allow, "TYPING_START")).toBe(false);
   expect(gatewayEventIncludesWireName(allow, "VOICE_CHANNEL_START_TIME_UPDATE")).toBe(false);
 
-  const deny = ignoreGatewayEvents("TypingStart", "UnknownEvent");
+  const deny = GatewayEventBitSet.except("TypingStart", "UnknownEvent");
 
+  expect(deny).toEqual(GatewayEventBitSet.all.without("TypingStart", "UnknownEvent"));
   expect(deny.has("Ready")).toBe(true);
   expect(deny.has("MessageCreate")).toBe(true);
   expect(deny.has("TypingStart")).toBe(false);
@@ -667,6 +669,6 @@ test("GatewayEventBitSet maps every dispatch tag and wire event name exhaustivel
   expect(gatewayEventIncludesWireName(deny, "VOICE_CHANNEL_START_TIME_UPDATE")).toBe(false);
 
   expect(gatewayWireEventBit("VOICE_CHANNEL_START_TIME_UPDATE")).toBe(
-    makeGatewayEvents("UnknownEvent").bits,
+    GatewayEventBitSet.of("UnknownEvent").bits,
   );
 });

@@ -10,6 +10,8 @@ export interface BitSetInstance<Id extends string, Name extends string> {
   toArray(): Array<Name>;
   add(flag: Name): BitSetInstance<Id, Name>;
   remove(flag: Name): BitSetInstance<Id, Name>;
+  without(...flags: ReadonlyArray<Name>): BitSetInstance<Id, Name>;
+  difference(other: BitSetInstance<Id, Name>): BitSetInstance<Id, Name>;
   union(other: BitSetInstance<Id, Name>): BitSetInstance<Id, Name>;
   intersect(other: BitSetInstance<Id, Name>): BitSetInstance<Id, Name>;
   toString(): string;
@@ -24,6 +26,7 @@ export type BitSetConstructor<Id extends string, Name extends string> = Schema.C
   readonly all: BitSetInstance<Id, Name>;
   readonly flags: Readonly<Record<Name, BitSetInstance<Id, Name>>>;
   readonly of: (...flags: ReadonlyArray<Name>) => BitSetInstance<Id, Name>;
+  readonly except: (...flags: ReadonlyArray<Name>) => BitSetInstance<Id, Name>;
 };
 
 export interface BitSetModule<Id extends string, Name extends string> {
@@ -31,6 +34,7 @@ export interface BitSetModule<Id extends string, Name extends string> {
   readonly empty: BitSetInstance<Id, Name>;
   readonly all: BitSetInstance<Id, Name>;
   readonly of: (...flags: ReadonlyArray<Name>) => BitSetInstance<Id, Name>;
+  readonly except: (...flags: ReadonlyArray<Name>) => BitSetInstance<Id, Name>;
   readonly flags: Readonly<Record<Name, BitSetInstance<Id, Name>>>;
   readonly fromString: Schema.Codec<BitSetInstance<Id, Name>, string>;
   readonly fromNumber: Schema.Codec<BitSetInstance<Id, Name>, number>;
@@ -80,6 +84,12 @@ export const make = <const Id extends string, Name extends string>(
       return new BitSet({ bits });
     };
 
+    static readonly except = (...flags: ReadonlyArray<Name>): BitSet => {
+      const excluded = flags.reduce((acc, flag) => acc | mask(flag), 0n);
+
+      return new BitSet({ bits: allBits & ~excluded });
+    };
+
     has(flag: Name): boolean {
       const bit = mask(flag);
 
@@ -113,6 +123,20 @@ export const make = <const Id extends string, Name extends string>(
     remove(flag: Name): BitSet {
       return new BitSet({
         bits: this.bits & ~mask(flag),
+      });
+    }
+
+    without(...flags: ReadonlyArray<Name>): BitSet {
+      const excluded = flags.reduce((acc, flag) => acc | mask(flag), 0n);
+
+      return new BitSet({
+        bits: this.bits & ~excluded,
+      });
+    }
+
+    difference(other: BitSetInstance<Id, Name>): BitSet {
+      return new BitSet({
+        bits: this.bits & ~other.bits,
       });
     }
 
@@ -163,6 +187,7 @@ export const make = <const Id extends string, Name extends string>(
     empty: BitSet.empty,
     all: BitSet.all,
     of: BitSet.of,
+    except: BitSet.except,
     flags: BitSet.flags,
     fromString,
     fromNumber,

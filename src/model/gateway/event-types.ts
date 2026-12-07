@@ -104,7 +104,8 @@ export const GatewayEventType = HashMap.fromIterable(eventTypeEntries);
 const eventTypes = BitSet.make("GatewayEventBitSet", GatewayEventType);
 
 /**
- * Bitset representing an allowlist of Gateway dispatch event types.
+ * Bitset representing an allowlist of Gateway dispatch event types
+ * (`.of(...)`, `.except(...)`, `.all`, and `.without(...)`).
  */
 export const GatewayEventBitSet = eventTypes.BitSet;
 
@@ -127,19 +128,3 @@ export const gatewayEventIncludesWireName = (
   allowed: GatewayEventBitSet,
   wireName: string,
 ): boolean => (allowed.bits & gatewayWireEventBit(wireName)) !== 0n;
-
-/**
- * Build a Gateway event-type allowlist containing only the specified event tags.
- */
-export const makeGatewayEvents = (...flags: ReadonlyArray<GatewayEventType>): GatewayEventBitSet =>
-  GatewayEventBitSet.of(...flags);
-
-/**
- * Build a Gateway event-type bitset containing all events except the specified event tags.
- */
-export const ignoreGatewayEvents = (
-  ...flags: ReadonlyArray<GatewayEventType>
-): GatewayEventBitSet =>
-  new GatewayEventBitSet({
-    bits: GatewayEventBitSet.all.bits & ~GatewayEventBitSet.of(...flags).bits,
-  });

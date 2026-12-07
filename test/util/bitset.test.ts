@@ -54,8 +54,10 @@ describe("BitSet", () => {
     expect(custom.empty).toBe(custom.BitSet.empty);
     expect(custom.all).toBe(custom.BitSet.all);
     expect(custom.of).toBe(custom.BitSet.of);
+    expect(custom.except).toBe(custom.BitSet.except);
     expect(custom.flags).toBe(custom.BitSet.flags);
     expect(custom.of("Alpha", "Gamma").bits).toBe((1n << 0n) | (1n << 40n));
+    expect(custom.except("Beta").bits).toBe((1n << 0n) | (1n << 40n));
     expect(custom.flags.Gamma.bits).toBe(1n << 40n);
     expect(custom.all.bits).toBe((1n << 0n) | (1n << 1n) | (1n << 40n));
   });
@@ -119,6 +121,45 @@ describe("BitSet", () => {
     expect(permChained.bits).toBe((1n << 2n) | (1n << 51n) | (1n << 52n));
   });
 
+  test("supports static .except() and non-mutating .without() and .difference() set operations", () => {
+    expect(MessageBitSet.except()).toEqual(MessageBitSet.all);
+
+    const exceptMessages = MessageBitSet.except("Urgent", "Ephemeral");
+
+    expect(exceptMessages).toBeInstanceOf(MessageBitSet);
+    expect(exceptMessages.has("Urgent")).toBe(false);
+    expect(exceptMessages.has("Ephemeral")).toBe(false);
+    expect(exceptMessages.has("IsComponentsV2")).toBe(true);
+
+    const messageSource = MessageBitSet.of("SuppressEmbeds", "Ephemeral", "IsComponentsV2");
+    const withoutResult = messageSource.without("SuppressEmbeds", "Ephemeral");
+
+    expect(messageSource.bits).toBe(BigInt((1 << 2) | (1 << 6) | (1 << 15)));
+    expect(messageSource.without()).toEqual(messageSource);
+    expect(withoutResult.bits).toBe(BigInt(1 << 15));
+
+    const differenceResult = messageSource.difference(
+      MessageBitSet.of("Ephemeral", "SuppressNotifications"),
+    );
+
+    expect(messageSource.bits).toBe(BigInt((1 << 2) | (1 << 6) | (1 << 15)));
+    expect(differenceResult.bits).toBe(BigInt((1 << 2) | (1 << 15)));
+
+    const exceptPermissions = Permission.except("Administrator", "BypassSlowmode");
+
+    expect(exceptPermissions).toBeInstanceOf(Permission);
+    expect(exceptPermissions.has("Administrator")).toBe(false);
+    expect(exceptPermissions.has("BypassSlowmode")).toBe(false);
+    expect(exceptPermissions.has("PinMessages")).toBe(true);
+
+    const permSource = Permission.of("BanMembers", "PinMessages", "BypassSlowmode");
+
+    expect(permSource.without("PinMessages", "BypassSlowmode").bits).toBe(1n << 2n);
+    expect(
+      permSource.difference(Permission.of("BanMembers", "Administrator", "BypassSlowmode")).bits,
+    ).toBe(1n << 51n);
+  });
+
   test("round-trips MessageFlags and PermissionFlags through Schema", () => {
     const messageValue = makeMessageFlags("SuppressEmbeds", "IsComponentsV2");
     const encodedMessage = Schema.encodeSync(MessageFlags)(messageValue);
@@ -160,6 +201,9 @@ describe("BitSet", () => {
     expectTypeOf(MessageBitSet.empty).toEqualTypeOf<MessageBitSet>();
     expectTypeOf(MessageBitSet.all).toEqualTypeOf<MessageBitSet>();
     expectTypeOf(MessageBitSet.of("Ephemeral")).toEqualTypeOf<MessageBitSet>();
+    expectTypeOf(MessageBitSet.except("Ephemeral")).toEqualTypeOf<MessageBitSet>();
+    expectTypeOf(MessageBitSet.all.without("Ephemeral")).toEqualTypeOf<MessageBitSet>();
+    expectTypeOf(MessageBitSet.all.difference(MessageBitSet.empty)).toEqualTypeOf<MessageBitSet>();
     expectTypeOf(MessageBitSet.flags).toEqualTypeOf<Readonly<Record<MessageFlag, MessageBitSet>>>();
     expectTypeOf(MessageBitSet.flags.IsComponentsV2).toEqualTypeOf<MessageBitSet>();
     expectTypeOf(makeMessageFlags("IsComponentsV2")).toEqualTypeOf<MessageBitSet>();
@@ -167,6 +211,9 @@ describe("BitSet", () => {
     expectTypeOf(Permission.empty).toEqualTypeOf<PermissionBitSet>();
     expectTypeOf(Permission.all).toEqualTypeOf<PermissionBitSet>();
     expectTypeOf(Permission.of("BanMembers")).toEqualTypeOf<PermissionBitSet>();
+    expectTypeOf(Permission.except("Administrator")).toEqualTypeOf<PermissionBitSet>();
+    expectTypeOf(Permission.all.without("Administrator")).toEqualTypeOf<PermissionBitSet>();
+    expectTypeOf(Permission.all.difference(Permission.empty)).toEqualTypeOf<PermissionBitSet>();
     expectTypeOf(Permission.flags).toEqualTypeOf<
       Readonly<Record<PermissionFlag, PermissionBitSet>>
     >();

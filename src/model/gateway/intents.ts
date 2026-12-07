@@ -42,6 +42,3 @@ export const privilegedGatewayIntents = [
   "GuildPresences",
   "MessageContent",
 ] as const;
-
-export const makeGatewayIntents = (...flags: ReadonlyArray<GatewayIntent>): GatewayIntentBitSet =>
-  flags.reduce((bits, flag) => bits.add(flag), new GatewayIntentBitSet({ bits: 0n }));

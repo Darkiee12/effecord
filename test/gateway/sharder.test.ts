@@ -36,8 +36,8 @@ import { ChannelId } from "#model/channel";
 import {
   decodeGatewayEvent,
   type GatewayEvent,
+  GatewayEventBitSet,
   GatewayOpcode as Op,
-  ignoreGatewayEvents,
 } from "#model/gateway";
 import { GuildId } from "#model/guild";
 import { MessageId } from "#model/message";
@@ -847,7 +847,7 @@ test("DiscordConfig eventTypes filters shard dispatches before decoding through 
 
       const { gateway, connections } = yield* launch(
         {
-          eventTypes: ignoreGatewayEvents("TypingStart", "UnknownEvent"),
+          eventTypes: GatewayEventBitSet.except("TypingStart", "UnknownEvent"),
           onDecodeError: () => Ref.update(decodeErrors, (count) => count + 1),
         },
         () => ({ ...defaultDiscovery, shards: 1 }),
