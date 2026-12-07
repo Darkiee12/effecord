@@ -172,6 +172,8 @@ export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
     reconnectAttempts: 0,
   });
 
+  let latestSequence: Option.Option<number> = Option.none();
+
   const updateSnapshot = (update: (current: ShardSnapshot) => ShardSnapshot) =>
     SubscriptionRef.update(snapshotRef, update);
 
@@ -185,7 +187,9 @@ export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
   }).pipe(
     Effect.andThen(
       updateSnapshotSome((current) =>
-        current.status === "Closed" ? Option.none() : Option.some({ ...current, status: "Closed" }),
+        current.status === "Closed"
+          ? Option.none()
+          : Option.some({ ...current, status: "Closed", sequence: latestSequence }),
       ),
     ),
   );
@@ -212,17 +216,24 @@ export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
       ));
 
   const markReconnecting = (clearSequence: boolean) =>
-    updateSnapshot((current) => ({
-      ...current,
-      status: "Reconnecting",
-      sequence: clearSequence ? Option.none() : current.sequence,
-      reconnectAttempts: current.reconnectAttempts + 1,
-    }));
+    Effect.suspend(() => {
+      if (clearSequence) {
+        latestSequence = Option.none();
+      }
+
+      return updateSnapshot((current) => ({
+        ...current,
+        status: "Reconnecting",
+        sequence: latestSequence,
+        reconnectAttempts: current.reconnectAttempts + 1,
+      }));
+    });
 
   const connect = (stored: Option.Option<ShardSession>) =>
     Effect.scoped(
       Effect.gen(function* () {
         const initialSequence = Option.map(stored, (current) => current.sequence);
+        latestSequence = initialSequence;
 
         yield* updateSnapshotSome((current) =>
           current.status === "Connecting" && sequenceEquals(current.sequence, initialSequence)
@@ -230,7 +241,7 @@ export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
             : Option.some({
                 ...current,
                 status: "Connecting",
-                sequence: initialSequence,
+                sequence: latestSequence,
               }),
         );
 
@@ -273,7 +284,11 @@ export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
             onAck: (metrics) =>
               updateSnapshotSome((current) =>
                 Option.isSome(metrics.lastLatency)
-                  ? Option.some({ ...current, latency: metrics.lastLatency })
+                  ? Option.some({
+                      ...current,
+                      latency: metrics.lastLatency,
+                      sequence: latestSequence,
+                    })
                   : Option.none(),
               ),
           },
@@ -327,6 +342,7 @@ export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
           Effect.gen(function* () {
             const nextSequence = payload.s;
             sequence = nextSequence;
+            latestSequence = Option.some(nextSequence);
             session = Option.map(session, (current) => ({
               sessionId: current.sessionId,
               resumeUrl: current.resumeUrl,
@@ -343,11 +359,6 @@ export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
             );
 
             if (Option.isNone(event)) {
-              yield* updateSnapshot((current) => ({
-                ...current,
-                sequence: Option.some(nextSequence),
-              }));
-
               return;
             }
 
@@ -372,13 +383,8 @@ export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
               yield* updateSnapshot((current) => ({
                 ...current,
                 status: "Ready",
-                sequence: Option.some(nextSequence),
+                sequence: latestSequence,
                 reconnectAttempts: 0,
-              }));
-            } else {
-              yield* updateSnapshot((current) => ({
-                ...current,
-                sequence: Option.some(nextSequence),
               }));
             }
 
@@ -449,7 +455,11 @@ export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
             Effect.gen(function* () {
               yield* Option.match(stored, {
                 onSome: (current) =>
-                  updateSnapshot((snapshot) => ({ ...snapshot, status: "Resuming" })).pipe(
+                  updateSnapshot((snapshot) => ({
+                    ...snapshot,
+                    status: "Resuming",
+                    sequence: latestSequence,
+                  })).pipe(
                     Effect.andThen(
                       write({
                         op: Op.Resume,
@@ -462,7 +472,11 @@ export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
                     ),
                   ),
                 onNone: () =>
-                  updateSnapshot((snapshot) => ({ ...snapshot, status: "Identifying" })).pipe(
+                  updateSnapshot((snapshot) => ({
+                    ...snapshot,
+                    status: "Identifying",
+                    sequence: latestSequence,
+                  })).pipe(
                     Effect.andThen(
                       options.identify(
                         write({
@@ -661,7 +675,10 @@ export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
           onSome: (deliver) => deliver(command),
         }),
       ),
-    snapshot: SubscriptionRef.get(snapshotRef),
+    snapshot: Effect.map(SubscriptionRef.get(snapshotRef), (current) => ({
+      ...current,
+      sequence: latestSequence,
+    })),
     changes: SubscriptionRef.changes(snapshotRef).pipe(
       Stream.takeUntil((current) => current.status === "Closed"),
     ),

@@ -658,3 +658,52 @@ test("restart with resume: false closes cleanly with 3000, clears session, and r
     }),
   );
 });
+
+test("ordinary dispatches and decode errors update shard.snapshot.sequence without emitting shard.changes", async () => {
+  await run(
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      const { shard, connections, events, decodeErrors } = yield* Scope.provide(scope)(launch);
+      const changesFiber = yield* shard.changes.pipe(Stream.runCollect, Effect.forkChild);
+
+      yield* TestClock.adjust(0);
+      const socket = yield* Queue.take(connections);
+
+      yield* socket.receive(hello);
+      expect(yield* Queue.take(socket.sent)).toEqual(identify);
+      yield* socket.receive(ready(1));
+      expect((yield* Queue.take(events))._tag).toBe("Ready");
+      expect((yield* shard.snapshot).sequence).toEqual(Option.some(1));
+
+      yield* socket.receive({
+        op: Op.Dispatch,
+        t: "TYPING_START",
+        s: 2,
+        d: { channel_id: "10", user_id: "20", timestamp: 1_700_000_000 },
+      });
+      expect((yield* Queue.take(events))._tag).toBe("TypingStart");
+      expect((yield* shard.snapshot).sequence).toEqual(Option.some(2));
+
+      yield* socket.receive({ op: Op.Dispatch, t: "FUTURE", s: 3, d: {} });
+      expect((yield* Queue.take(events))._tag).toBe("UnknownEvent");
+      expect((yield* shard.snapshot).sequence).toEqual(Option.some(3));
+
+      yield* socket.receive({ op: Op.Dispatch, t: "MESSAGE_CREATE", s: 4, d: {} });
+      expect(yield* Queue.take(decodeErrors)).toMatchObject({ eventName: "MESSAGE_CREATE" });
+      expect((yield* shard.snapshot).sequence).toEqual(Option.some(4));
+
+      yield* Scope.close(scope, Exit.void);
+      yield* socket.closed;
+
+      const observed = yield* Fiber.join(changesFiber);
+
+      expect(observed.map((entry) => entry.status)).toEqual([
+        "Connecting",
+        "Identifying",
+        "Ready",
+        "Closed",
+      ]);
+      expect(observed[observed.length - 1]?.sequence).toEqual(Option.some(4));
+    }),
+  );
+});
