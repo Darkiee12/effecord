@@ -16,9 +16,11 @@ import {
   EmbedBuilder,
   GatewayIntentBitSet,
   getStringOption,
+  handleGatewayInteractions,
   InteractionResponse,
   InteractionRouter,
   SlashCommand,
+  syncRouterGlobal,
 } from "effecord";
 
 const DistanceUnitCode = Schema.Literals([
@@ -187,7 +189,7 @@ const bot = Effect.gen(function* () {
   const gateway = yield* DiscordGateway;
 
   const syncOnReady = gateway.handleEvent("Ready", ({ data: ready }) =>
-    router.syncGlobalIfChanged(ready.application.id).pipe(
+    syncRouterGlobal(router, ready.application.id).pipe(
       Effect.tap((sync) =>
         Effect.logInfo("Synced autocomplete convert command", {
           updated: sync.updated,
@@ -198,7 +200,7 @@ const bot = Effect.gen(function* () {
     ),
   );
 
-  yield* Effect.all([syncOnReady, router.handleGateway], { concurrency: "unbounded" });
+  yield* Effect.all([syncOnReady, handleGatewayInteractions(router)], { concurrency: "unbounded" });
 });
 
 await DiscordClient.run(bot, {
