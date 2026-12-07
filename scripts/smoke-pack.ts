@@ -6,6 +6,7 @@ const ROOT = resolve(import.meta.dir, "..");
 const DIST = resolve(ROOT, "dist");
 const TSC_BIN = resolve(ROOT, "node_modules/.bin/tsc");
 const FIXTURE = resolve(ROOT, "test/smoke/consumer.ts");
+const WORKER_FIXTURE = resolve(ROOT, "test/smoke/worker-consumer.ts");
 
 const runOrFail = (cmd: Array<string>, cwd: string, label: string): string => {
   const proc = Bun.spawnSync(cmd, { cwd, stdout: "pipe", stderr: "inherit" });
@@ -22,6 +23,46 @@ const runOrFail = (cmd: Array<string>, cwd: string, label: string): string => {
   }
 
   return stdout;
+};
+
+const buildWorkerArtifact = async (workerEntry: string, minify: boolean, label: string) => {
+  const result = await Bun.build({
+    entrypoints: [workerEntry],
+    target: "browser",
+    format: "esm",
+    minify,
+  });
+
+  if (!result.success) {
+    for (const log of result.logs) {
+      process.stderr.write(`${log.message}\n`);
+    }
+
+    process.stderr.write(`smoke-pack failed during ${label}\n`);
+    process.exit(1);
+  }
+
+  const artifact = result.outputs[0];
+
+  if (artifact === undefined) {
+    process.stderr.write(`smoke-pack missing bundle output for ${label}\n`);
+    process.exit(1);
+  }
+
+  return new Uint8Array(await artifact.arrayBuffer());
+};
+
+const assertNoForbiddenSymbols = (
+  bundleText: string,
+  markers: ReadonlyArray<string>,
+  label: string,
+) => {
+  for (const marker of markers) {
+    if (bundleText.includes(marker)) {
+      process.stderr.write(`Forbidden symbol "${marker}" leaked into ${label}\n`);
+      process.exit(1);
+    }
+  }
 };
 
 const tempDir = mkdtempSync(join(tmpdir(), "effecord-pack-smoke-"));
@@ -58,9 +99,10 @@ try {
   );
   symlinkSync(resolve(ROOT, "node_modules/effect"), join(tempDir, "node_modules/effect"), "dir");
 
-  // 3. Copy consumer fixture and write NodeNext + Bundler tsconfigs
+  // 3. Copy consumer fixtures and write NodeNext + Bundler tsconfigs
   await Bun.write(join(tempDir, "package.json"), JSON.stringify({ type: "module" }, null, 2));
   cpSync(FIXTURE, join(tempDir, "consumer.ts"));
+  cpSync(WORKER_FIXTURE, join(tempDir, "worker-consumer.ts"));
 
   const writeTsconfig = async (filename: string, module: string, moduleResolution: string) => {
     await Bun.write(
@@ -75,7 +117,7 @@ try {
             noEmit: true,
             skipLibCheck: false,
           },
-          include: ["consumer.ts"],
+          include: ["consumer.ts", "worker-consumer.ts"],
         },
         null,
         2,
@@ -91,7 +133,49 @@ try {
   runOrFail([TSC_BIN, "-p", join(tempDir, "tsconfig.bundler.json")], tempDir, "tsc (Bundler)");
   runOrFail(["bun", join(tempDir, "consumer.ts")], tempDir, "bun runtime smoke");
 
-  process.stdout.write("Pack smoke test passed (tarball + NodeNext + Bundler + runtime)\n");
+  // 5. Verify Cloudflare Worker tree-shaking (no node:zlib externalization)
+  const workerEntry = join(tempDir, "worker-consumer.ts");
+  const decoder = new TextDecoder();
+
+  const readableBytes = await buildWorkerArtifact(workerEntry, false, "worker readable build");
+  assertNoForbiddenSymbols(
+    decoder.decode(readableBytes),
+    [
+      "GatewaySharder",
+      "zlib-stream",
+      "node:zlib",
+      "AuditLogEntry",
+      "AutoModerationRuleId",
+      "AutoModerationTriggerType",
+      "effecord/DiscordGateway",
+      "effecord/DiscordRest",
+    ],
+    "worker readable bundle",
+  );
+
+  const minifiedBytes = await buildWorkerArtifact(workerEntry, true, "worker minified build");
+  assertNoForbiddenSymbols(
+    decoder.decode(minifiedBytes),
+    [
+      "effecord/GatewaySharder",
+      "zlib-stream",
+      "node:zlib",
+      "AuditLogEntryId",
+      "AutoModerationRuleId",
+      "effecord/DiscordGateway",
+      "effecord/DiscordRest",
+    ],
+    "worker minified bundle",
+  );
+
+  const gzipBytes = Bun.gzipSync(minifiedBytes).byteLength;
+
+  process.stdout.write(
+    `Worker bundle: ${(minifiedBytes.byteLength / 1024).toFixed(1)} KB min / ${(gzipBytes / 1024).toFixed(1)} KB gzip\n`,
+  );
+  process.stdout.write(
+    "Pack smoke test passed (tarball + NodeNext + Bundler + runtime + worker)\n",
+  );
 } finally {
   rmSync(tempDir, { recursive: true, force: true });
 }

@@ -11,10 +11,17 @@ import {
 } from "effecord";
 import { redisCacheDriversLayer } from "effecord/cache";
 import {
+  awaitMessageComponent,
+  collectMessages,
+  handleGatewayInteractions,
+} from "effecord/gateway";
+import {
   createWebhookEventHttpHandler,
   InteractionResponse,
   InteractionRouter,
+  sendInteractionResponse,
   SlashCommand,
+  syncRouterGlobal,
   WebFetchHandler,
 } from "effecord/interactions";
 import { MessageBitSet, Permission } from "effecord/model";
@@ -35,18 +42,23 @@ if (
 }
 
 void [
+  awaitMessageComponent,
   ChannelOps,
+  collectMessages,
   createWebhookEventHttpHandler,
   DiscordClient,
   DiscordGateway,
   DiscordRest,
+  handleGatewayInteractions,
   InteractionResponse,
   InteractionRouter,
   MessageOps,
   redisCacheDriversLayer,
+  sendInteractionResponse,
   ShardStateStore,
   SlashCommand,
   Snowflake,
+  syncRouterGlobal,
   UserOps,
   WebFetchHandler,
 ];
