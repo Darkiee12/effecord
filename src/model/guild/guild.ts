@@ -151,6 +151,12 @@ export const GatewayGuildCore = Schema.Struct(gatewayGuildCoreFields).pipe(
 
 export type GatewayGuildCore = typeof GatewayGuildCore.Type;
 
+export const GatewayGuildMetadata = Schema.Struct(
+  Struct.omit(gatewayGuildCoreFields, ["roles"]),
+).pipe(Schema.encodeKeys(guildKeys));
+
+export type GatewayGuildMetadata = typeof GatewayGuildMetadata.Type;
+
 export const GatewayGuild = Schema.Struct({
   ...gatewayGuildCoreFields,
   joinedAt: Schema.DateTimeUtcFromString,

@@ -1,4 +1,4 @@
-import { Clock, Context, Data, Effect, Layer, MutableHashMap, Option } from "effect";
+import { Clock, Context, Data, Effect, Layer, Option } from "effect";
 
 import type { ChannelId, GatewayChannel } from "#model/channel";
 import type { GatewayGuild, GatewayPartialMember, GuildId } from "#model/guild";
@@ -51,7 +51,7 @@ const makeTable = <K, V>({
   eviction = "fifo",
   isPinned = () => false,
 }: MemoryDriverOptions<K, V>) => {
-  const map = MutableHashMap.empty<K, MemoryEntry<V>>();
+  const map = new Map<K, MemoryEntry<V>>();
   let nextExpiry = Infinity;
 
   const prune = (now: number) => {
@@ -59,19 +59,19 @@ const makeTable = <K, V>({
     nextExpiry = Infinity;
 
     for (const [key, entry] of map) {
-      if (entry.expiresAt <= now) MutableHashMap.remove(map, key);
+      if (entry.expiresAt <= now) map.delete(key);
       else nextExpiry = Math.min(nextExpiry, entry.expiresAt);
     }
   };
 
   const evictOverflow = (limit: number) => {
-    let overflow = MutableHashMap.size(map) - limit;
+    let overflow = map.size - limit;
 
     if (overflow <= 0) return;
 
     for (const [key, entry] of map) {
       if (isPinned(key, entry.value)) continue;
-      MutableHashMap.remove(map, key);
+      map.delete(key);
       overflow -= 1;
 
       if (overflow <= 0) return;
@@ -86,16 +86,16 @@ const makeTable = <K, V>({
       prune(now);
       evictOverflow(limit);
 
-      return MutableHashMap.get(map, key).pipe(
-        Option.map((entry) => {
-          if (eviction === "lru") {
-            MutableHashMap.remove(map, key);
-            MutableHashMap.set(map, key, entry);
-          }
+      const entry = map.get(key);
 
-          return entry.value;
-        }),
-      );
+      if (entry === undefined) return Option.none();
+
+      if (eviction === "lru") {
+        map.delete(key);
+        map.set(key, entry);
+      }
+
+      return Option.some(entry.value);
     },
     set: (
       key: K,
@@ -108,16 +108,16 @@ const makeTable = <K, V>({
       const ttl = override?.ttlMillis ?? defaultTtlMillis;
       const expiresAt = now + ttl;
 
-      if (eviction === "lru" && MutableHashMap.has(map, key)) {
-        MutableHashMap.remove(map, key);
+      if (eviction === "lru" && map.has(key)) {
+        map.delete(key);
       }
 
-      MutableHashMap.set(map, key, { value, expiresAt });
+      map.set(key, { value, expiresAt });
       nextExpiry = Math.min(nextExpiry, expiresAt);
       evictOverflow(limit);
     },
     delete: (key: K) => {
-      MutableHashMap.remove(map, key);
+      map.delete(key);
     },
     entries: (now: number, limit = defaultMaxEntries) => {
       prune(now);
@@ -126,10 +126,10 @@ const makeTable = <K, V>({
       return Array.from(map, ([key, entry]) => [key, entry.value] as const);
     },
     clear: () => {
-      MutableHashMap.clear(map);
+      map.clear();
       nextExpiry = Infinity;
     },
-    empty: () => MutableHashMap.isEmpty(map),
+    empty: () => map.size === 0,
   };
 };
 
@@ -162,7 +162,8 @@ export const memoryParentDriver = <P, K, V>(
   Effect.sync(() => {
     const baseOptions: MemoryDriverOptions<K, V> = options;
     const resolver = Option.fromUndefinedOr(options.resolvePolicy);
-    const tables = MutableHashMap.empty<P, ParentTableEntry<K, V>>();
+    const hasResolver = Option.isSome(resolver);
+    const tables = new Map<P, ParentTableEntry<K, V>>();
     let sweepAt = Infinity;
 
     const effectivePolicy = (parent: P, value: Option.Option<V>): MemoryDriverOptions<K, V> =>
@@ -174,6 +175,14 @@ export const memoryParentDriver = <P, K, V>(
         }),
       });
 
+    const pruneEmptyParent = (parent: P, entry: ParentTableEntry<K, V>): boolean => {
+      if (!entry.table.empty()) return false;
+      entry.lastValue = Option.none();
+      tables.delete(parent);
+
+      return true;
+    };
+
     const sweep = (now: number) => {
       if (now < sweepAt) return;
       sweepAt = Infinity;
@@ -181,9 +190,7 @@ export const memoryParentDriver = <P, K, V>(
       for (const [parent, entry] of tables) {
         entry.table.prune(now);
 
-        if (entry.table.empty()) {
-          MutableHashMap.remove(tables, parent);
-        } else {
+        if (!pruneEmptyParent(parent, entry)) {
           sweepAt = Math.min(sweepAt, entry.table.nextExpiry());
         }
       }
@@ -198,71 +205,76 @@ export const memoryParentDriver = <P, K, V>(
 
     return {
       get: (parent, key) =>
-        afterSweep((now) =>
-          MutableHashMap.get(tables, parent).pipe(
-            Option.flatMap((entry) => {
-              const policy = effectivePolicy(parent, entry.lastValue);
-              const result = entry.table.get(key, now, policy.maxEntries);
+        afterSweep((now) => {
+          const entry = tables.get(parent);
 
-              if (entry.table.empty()) MutableHashMap.remove(tables, parent);
+          if (entry === undefined) return Option.none();
 
-              return result;
-            }),
-          ),
-        ),
+          const policy = effectivePolicy(parent, entry.lastValue);
+          const result = entry.table.get(key, now, policy.maxEntries);
+          pruneEmptyParent(parent, entry);
+
+          return result;
+        }),
       set: (parent, key, value) =>
         afterSweep((now) => {
-          const policy = effectivePolicy(parent, Option.some(value));
+          const trackedValue = hasResolver ? Option.some(value) : Option.none<V>();
+          const policy = effectivePolicy(parent, trackedValue);
+          const existing = tables.get(parent);
 
-          const entry = MutableHashMap.get(tables, parent).pipe(
-            Option.getOrElse((): ParentTableEntry<K, V> => ({
-              table: makeTable<K, V>(policy),
-              lastValue: Option.some(value),
-            })),
-          );
+          const entry: ParentTableEntry<K, V> =
+            existing !== undefined
+              ? existing
+              : {
+                  table: makeTable<K, V>(policy),
+                  lastValue: trackedValue,
+                };
 
-          entry.lastValue = Option.some(value);
+          entry.lastValue = trackedValue;
           entry.table.set(key, value, now, policy);
 
-          if (entry.table.empty()) {
-            MutableHashMap.remove(tables, parent);
-          } else {
-            MutableHashMap.set(tables, parent, entry);
+          if (!pruneEmptyParent(parent, entry)) {
+            if (existing === undefined) tables.set(parent, entry);
             sweepAt = Math.min(sweepAt, entry.table.nextExpiry());
           }
         }),
       delete: (parent, key) =>
         Effect.sync(() => {
-          const entry = MutableHashMap.get(tables, parent);
+          const entry = tables.get(parent);
 
-          if (Option.isNone(entry)) return;
-          entry.value.table.delete(key);
-
-          if (entry.value.table.empty()) MutableHashMap.remove(tables, parent);
+          if (entry === undefined) return;
+          entry.table.delete(key);
+          pruneEmptyParent(parent, entry);
         }),
       entries: (parent) =>
-        afterSweep((now) =>
-          MutableHashMap.get(tables, parent).pipe(
-            Option.match({
-              onNone: () => [],
-              onSome: (entry) => {
-                const policy = effectivePolicy(parent, entry.lastValue);
-                const result = entry.table.entries(now, policy.maxEntries);
+        afterSweep((now) => {
+          const entry = tables.get(parent);
 
-                if (entry.table.empty()) MutableHashMap.remove(tables, parent);
+          if (entry === undefined) return [];
 
-                return result;
-              },
-            }),
-          ),
-        ),
-      parents: afterSweep(() => Array.from(MutableHashMap.keys(tables))),
+          const policy = effectivePolicy(parent, entry.lastValue);
+          const result = entry.table.entries(now, policy.maxEntries);
+          pruneEmptyParent(parent, entry);
+
+          return result;
+        }),
+      parents: afterSweep(() => Array.from(tables.keys())),
       deleteParent: (parent) =>
         Effect.sync(() => {
-          MutableHashMap.remove(tables, parent);
+          const entry = tables.get(parent);
+
+          if (entry !== undefined) {
+            entry.lastValue = Option.none();
+          }
+
+          tables.delete(parent);
         }),
       clear: Effect.sync(() => {
-        MutableHashMap.clear(tables);
+        for (const entry of tables.values()) {
+          entry.lastValue = Option.none();
+        }
+
+        tables.clear();
         sweepAt = Infinity;
       }),
     };
@@ -289,6 +301,7 @@ export type CachedGuildData = Omit<
   | "channels"
   | "threads"
   | "presences"
+  | "roles"
 >;
 
 export interface CachedChannel {

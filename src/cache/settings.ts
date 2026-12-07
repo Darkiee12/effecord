@@ -95,6 +95,8 @@ const DEFAULT_USERS_POLICY: ResolvedStorePolicy = {
 };
 
 const DEFAULT_MESSAGES_ENABLED_MAX = 100;
+const DEFAULT_MEMBERS_MAX = 1_000;
+const DEFAULT_VOICE_STATES_MAX = 500;
 
 const DEFAULT_DISABLED_STORE: ResolvedStorePolicy = {
   enabled: false,
@@ -102,18 +104,24 @@ const DEFAULT_DISABLED_STORE: ResolvedStorePolicy = {
   ttlMillis: Option.none(),
 };
 
-const DEFAULT_UNBOUNDED_STORE: ResolvedStorePolicy = {
+const DEFAULT_MEMBERS_POLICY: ResolvedStorePolicy = {
   enabled: true,
-  maxEntries: Infinity,
+  maxEntries: DEFAULT_MEMBERS_MAX,
+  ttlMillis: Option.none(),
+};
+
+const DEFAULT_VOICE_STATES_POLICY: ResolvedStorePolicy = {
+  enabled: true,
+  maxEntries: DEFAULT_VOICE_STATES_MAX,
   ttlMillis: Option.none(),
 };
 
 const DEFAULT_GUILD_POLICY: GuildCachePolicy = {
   channels: true,
   roles: true,
-  members: DEFAULT_UNBOUNDED_STORE,
+  members: DEFAULT_MEMBERS_POLICY,
   messages: DEFAULT_DISABLED_STORE,
-  voiceStates: DEFAULT_UNBOUNDED_STORE,
+  voiceStates: DEFAULT_VOICE_STATES_POLICY,
   presences: DEFAULT_DISABLED_STORE,
 };
 
@@ -220,7 +228,7 @@ const resolveGuildPolicyResult = (
       `${prefix}.members`,
       input.members,
       base.members,
-      Infinity,
+      DEFAULT_MEMBERS_MAX,
     );
 
     const messages = yield* resolveStorePolicyResult(
@@ -234,7 +242,7 @@ const resolveGuildPolicyResult = (
       `${prefix}.voiceStates`,
       input.voiceStates,
       base.voiceStates,
-      Infinity,
+      DEFAULT_VOICE_STATES_MAX,
     );
 
     const presences = yield* resolveStorePolicyResult(

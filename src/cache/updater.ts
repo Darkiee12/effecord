@@ -171,17 +171,7 @@ export const makeCacheUpdater = (
   }: {
     readonly data: { readonly guildId: GuildId; readonly role: Role };
   }) =>
-    (settings.guildPolicy(guildId).roles
-      ? drivers.roles.set(guildId, role.id, role)
-      : Effect.void
-    ).pipe(
-      Effect.andThen(
-        updateCachedGuild(guildId, (guild) => ({
-          ...guild,
-          roles: [...guild.roles.filter(({ id }) => id !== role.id), role],
-        })),
-      ),
-    );
+    settings.guildPolicy(guildId).roles ? drivers.roles.set(guildId, role.id, role) : Effect.void;
 
   const deleteRole = Effect.fnUntraced(function* (guildId: GuildId, roleId: RoleId) {
     yield* drivers.roles.delete(guildId, roleId);
@@ -196,11 +186,6 @@ export const makeCacheUpdater = (
         });
       }
     }
-
-    yield* updateCachedGuild(guildId, (guild) => ({
-      ...guild,
-      roles: guild.roles.filter(({ id }) => id !== roleId),
-    }));
   });
 
   const saveChannel = (channel: GatewayChannel, guildId: Option.Option<GuildId>) => {
@@ -269,6 +254,7 @@ export const makeCacheUpdater = (
       channels: _channels,
       threads: _threads,
       presences: _presences,
+      roles: _roles,
       ...metadata
     } = guild;
 
@@ -335,15 +321,18 @@ export const makeCacheUpdater = (
           }),
         GuildCreate: ({ data }) =>
           data.unavailable === true ? markUnavailable(data.id) : saveGuild(data),
-        GuildUpdate: ({ data: patch }) =>
-          updateCachedGuild(patch.id, (guild) => ({ ...guild, ...patch })).pipe(
+        GuildUpdate: ({ data: patch }) => {
+          const { roles, ...guildPatch } = patch;
+
+          return updateCachedGuild(patch.id, (guild) => ({ ...guild, ...guildPatch })).pipe(
             Effect.andThen(
-              Option.match(Option.fromUndefinedOr(patch.roles), {
+              Option.match(Option.fromUndefinedOr(roles), {
                 onNone: () => Effect.void,
-                onSome: (roles) => replaceRoles(patch.id, roles),
+                onSome: (nextRoles) => replaceRoles(patch.id, nextRoles),
               }),
             ),
-          ),
+          );
+        },
         GuildDelete: ({ data }) =>
           data.unavailable === true ? markUnavailable(data.id) : removeGuild(data.id),
         ChannelCreate: upsertChannel,

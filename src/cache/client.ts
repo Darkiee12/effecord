@@ -74,10 +74,11 @@ const makeCache = Effect.gen(function* () {
       Effect.tap(() => checkHealth),
     );
 
-  const readThrough = <K, V, E, R>(
+  const readThrough = <K, V, F, E, R>(
     lookup: (key: K) => Effect.Effect<Option.Option<V>, CacheDriverError>,
-    fetch: (key: K) => Effect.Effect<V, E, R>,
-    save: (key: K, value: V) => Effect.Effect<void, CacheDriverError>,
+    fetch: (key: K) => Effect.Effect<F, E, R>,
+    save: (key: K, value: F) => Effect.Effect<void, CacheDriverError>,
+    project: (value: F) => V,
   ) => {
     const pending = MutableHashMap.empty<K, Flight<V, E>>();
 
@@ -136,10 +137,10 @@ const makeCache = Effect.gen(function* () {
                     ),
                   );
 
-                  if (saved) return fetched;
+                  if (saved) return project(fetched);
                   const latest = yield* read(lookup(key));
 
-                  return Option.getOrElse(latest, () => fetched);
+                  return Option.getOrElse(latest, () => project(fetched));
                 }),
               ),
             );
@@ -184,25 +185,31 @@ const makeCache = Effect.gen(function* () {
 
   const guildReads = readThrough(
     guildData,
-    (id) =>
-      Effect.flatMap(DiscordRest, (rest) => rest.guilds.get({ guildId: id })).pipe(
-        Effect.map((value): CachedGuildData => value),
-      ),
+    (id) => Effect.flatMap(DiscordRest, (rest) => rest.guilds.get({ guildId: id })),
     (id, guild) =>
-      settings.guilds
-        ? drivers.guilds.get(id).pipe(
-            Effect.flatMap((cached) =>
-              drivers.guilds.set(id, {
-                id,
-                guild,
-                unavailable: Option.match(cached, {
-                  onNone: () => false,
-                  onSome: (entry) => entry.unavailable,
-                }),
-              }),
-            ),
-          )
-        : Effect.void,
+      Effect.gen(function* () {
+        const { roles, ...metadata } = guild;
+
+        if (settings.guildPolicy(id).roles) {
+          yield* drivers.roles.deleteParent(id);
+
+          for (const role of roles) yield* drivers.roles.set(id, role.id, role);
+        }
+
+        if (!settings.guilds) return;
+
+        const cached = yield* drivers.guilds.get(id);
+
+        yield* drivers.guilds.set(id, {
+          id,
+          guild: metadata,
+          unavailable: Option.match(cached, {
+            onNone: () => false,
+            onSome: (entry) => entry.unavailable,
+          }),
+        });
+      }),
+    ({ roles: _roles, ...metadata }): CachedGuildData => metadata,
   );
 
   const channelReads = readThrough(
@@ -224,12 +231,14 @@ const makeCache = Effect.gen(function* () {
           )
         : Effect.void;
     },
+    (channel) => channel,
   );
 
   const userReads = readThrough(
     drivers.users.get,
     (id) => Effect.flatMap(DiscordRest, (rest) => rest.users.get({ userId: id })),
     (id, user) => (settings.users.enabled ? drivers.users.set(id, user) : Effect.void),
+    (user) => user,
   );
 
   const invalidateGuildById = ({ data }: { readonly data: { readonly id: GuildId } }) =>
@@ -352,6 +361,7 @@ const makeCache = Effect.gen(function* () {
     getChannel: (id: ChannelId) => read(channelData(id)),
     getUser: (id: UserId) => read(drivers.users.get(id)),
     getRole: (guild: GuildId, id: RoleId) => read(drivers.roles.get(guild, id)),
+    getRoles: (guild: GuildId) => read(drivers.roles.entries(guild)),
     getMember: (guild: GuildId, id: UserId) => read(drivers.members.get(guild, id)),
     getMessage: (channel: ChannelId, id: MessageId) => read(drivers.messages.get(channel, id)),
     getVoiceState: (guild: GuildId, id: UserId) => read(drivers.voiceStates.get(guild, id)),

@@ -903,7 +903,7 @@ test("live setGuildPolicy and resetGuildPolicy promote, downgrade, purge, and va
 
       const upgraded = yield* cache.getGuildPolicy(guildId);
       expect(upgraded.messages.maxEntries).toBe(3);
-      expect(upgraded.members.maxEntries).toBe(Infinity);
+      expect(upgraded.members.maxEntries).toBe(1_000);
       expect(upgraded.presences.enabled).toBe(true);
 
       yield* emit("MESSAGE_CREATE", message);
@@ -1155,6 +1155,109 @@ test("GuildMembersChunk, ThreadListSync, GuildEmojisUpdate, and GuildStickersUpd
       yield* emit("GUILD_EMOJIS_UPDATE", { guild_id: guild.id, emojis: [emojiWire] });
       yield* emit("GUILD_STICKERS_UPDATE", { guild_id: guild.id, stickers: [stickerWire] });
       expect(yield* cache.getGuild(guildId)).toEqual(Option.none());
+    }),
+  );
+});
+
+test("default guild policy caps members at 1_000 and voiceStates at 500 while supporting explicit Infinity", async () => {
+  const unboundedGuildId = Schema.decodeSync(GuildId)("99");
+
+  await run(
+    Effect.gen(function* () {
+      const { cache } = yield* launch({
+        guildOverrides: [
+          [
+            unboundedGuildId,
+            { members: { maxEntries: Infinity }, voiceStates: { maxEntries: Infinity } },
+          ],
+        ],
+      });
+
+      const defaultPolicy = yield* cache.getGuildPolicy(guildId);
+      expect(defaultPolicy.members.maxEntries).toBe(1_000);
+      expect(defaultPolicy.voiceStates.maxEntries).toBe(500);
+
+      const unboundedPolicy = yield* cache.getGuildPolicy(unboundedGuildId);
+      expect(unboundedPolicy.members.maxEntries).toBe(Infinity);
+      expect(unboundedPolicy.voiceStates.maxEntries).toBe(Infinity);
+    }),
+  );
+});
+
+test("CachedGuildData omits roles while drivers.roles, getRoles, and REST guild read-through serve roles", async () => {
+  const secondRoleId = Schema.decodeSync(RoleId)("70");
+  const restGuildId = Schema.decodeSync(GuildId)("71");
+  const restRoleId = Schema.decodeSync(RoleId)("72");
+
+  const secondRole = {
+    ...role,
+    id: secondRoleId.toString(),
+    name: "moderator",
+  };
+
+  const restRole = {
+    ...role,
+    id: restRoleId.toString(),
+    name: "rest-role",
+  };
+
+  await run(
+    Effect.gen(function* () {
+      const { cache, emit } = yield* launch();
+
+      yield* emit("GUILD_CREATE", guild);
+      const cachedAfterCreate = Option.getOrThrow(yield* cache.getGuild(guildId));
+      expect(cachedAfterCreate.guild).toBeDefined();
+      expect("roles" in (cachedAfterCreate.guild ?? {})).toBe(false);
+      expect((yield* cache.getRoles(guildId)).map(([id, entry]) => [id, entry.name])).toEqual([
+        [roleId, "member"],
+      ]);
+
+      yield* emit("GUILD_ROLE_CREATE", { guild_id: guild.id, role: secondRole });
+      const cachedAfterRoleCreate = Option.getOrThrow(yield* cache.getGuild(guildId));
+      expect("roles" in (cachedAfterRoleCreate.guild ?? {})).toBe(false);
+      expect(Option.getOrThrow(yield* cache.getRole(guildId, secondRoleId)).name).toBe("moderator");
+
+      yield* emit("GUILD_UPDATE", { ...guild, name: "Renamed Guild", roles: [secondRole] });
+      const cachedAfterUpdate = Option.getOrThrow(yield* cache.getGuild(guildId));
+      expect(cachedAfterUpdate.guild?.name).toBe("Renamed Guild");
+      expect("roles" in (cachedAfterUpdate.guild ?? {})).toBe(false);
+      expect(yield* cache.getRole(guildId, roleId)).toEqual(Option.none());
+      expect(Option.getOrThrow(yield* cache.getRole(guildId, secondRoleId)).name).toBe("moderator");
+
+      const http = HttpClient.make((request) =>
+        Effect.sync(() => {
+          expect(request.method).toBe("GET");
+          expect(request.url).toBe(`${DISCORD_API_URL}/guilds/${restGuildId}`);
+
+          return HttpClientResponse.fromWeb(
+            request,
+            Response.json({
+              ...guild,
+              id: restGuildId.toString(),
+              discovery_splash: null,
+              incidents_data: null,
+              roles: [restRole],
+            }),
+          );
+        }),
+      );
+
+      const restLayer = DiscordRest.layer(Redacted.make("cache-guild-rest-token")).pipe(
+        Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+      );
+
+      const restRead = yield* cache.readThrough
+        .getGuild(restGuildId)
+        .pipe(Effect.provide(restLayer));
+
+      expect("roles" in restRead).toBe(false);
+      const cachedRestGuild = Option.getOrThrow(yield* cache.getGuild(restGuildId));
+      expect("roles" in (cachedRestGuild.guild ?? {})).toBe(false);
+      expect(Option.getOrThrow(yield* cache.getRole(restGuildId, restRoleId)).name).toBe(
+        "rest-role",
+      );
+      expect((yield* cache.getRoles(restGuildId)).map(([id]) => id)).toEqual([restRoleId]);
     }),
   );
 });

@@ -1,7 +1,7 @@
 import { Clock, Effect, Layer, Option, Predicate, Schema } from "effect";
 
 import { ChannelId, GatewayChannel } from "#model/channel";
-import { GatewayGuildCore, GatewayPartialMember, GuildId } from "#model/guild";
+import { GatewayGuildMetadata, GatewayPartialMember, GuildId } from "#model/guild";
 import { GatewayMessage, MessageId } from "#model/message";
 import { GatewayPresenceSnapshot } from "#model/presence";
 import { Role, RoleId } from "#model/role";
@@ -90,7 +90,7 @@ const decodeEnvelope = Schema.decodeUnknownSync(RedisEnvelope);
 const CachedGuildSchema = Schema.Struct({
   id: GuildId,
   unavailable: Schema.Boolean,
-  guild: Schema.optionalKey(GatewayGuildCore),
+  guild: Schema.optionalKey(GatewayGuildMetadata),
 });
 
 const CachedChannelSchema = Schema.Struct({
