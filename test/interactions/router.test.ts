@@ -6,11 +6,14 @@ import {
   Effect,
   Fiber,
   Layer,
+  Logger,
+  Metric,
   Option,
   Predicate,
   Queue,
   Redacted,
   Schema,
+  Tracer,
 } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
@@ -38,6 +41,7 @@ import {
   getUserOption,
   InteractionContextError,
   type InteractionDispatchError,
+  InteractionMetrics,
   InteractionNotFoundError,
   InteractionResponse,
   InteractionRouter,
@@ -1643,5 +1647,197 @@ describe("Command context narrowing and router dispatch", () => {
       canSendAndManage: false,
     });
     expect(observed["autocomplete"]).toEqual(observed["cmd-guild"]);
+  });
+
+  test("handleGatewayInteractions catches defects in handlers, followups, and onError and records spans and metrics", async () => {
+    const token = Redacted.make("gateway-defect-token");
+    const hello = { op: Op.Hello, d: { heartbeat_interval: 40_000 } };
+
+    class ExpectedFailure extends Data.TaggedError("ExpectedFailure")<{ readonly code: string }> {}
+
+    const recordedSpans: Array<Tracer.Span> = [];
+
+    const testTracer = Tracer.make({
+      span(options) {
+        const span = Tracer.nativeTracer.span(options);
+        recordedSpans.push(span);
+
+        return span;
+      },
+    });
+
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const mock = yield* makeMockGateway;
+          const survivorDone = yield* Deferred.make<void>();
+          const loggedDefects: Array<string> = [];
+
+          const captureLogger = Logger.make(({ message }) => {
+            loggedDefects.push(String(message));
+          });
+
+          const http = HttpClient.make((request) =>
+            Effect.sync(() => {
+              const url = Option.getOrThrow(HttpClientRequest.toUrl(request)).toString();
+
+              if (url.endsWith("/gateway/bot")) {
+                return HttpClientResponse.fromWeb(
+                  request,
+                  Response.json({
+                    url: "wss://gateway.discord.test/",
+                    shards: 1,
+                    session_start_limit: {
+                      total: 1_000,
+                      remaining: 1_000,
+                      reset_after: 900_000,
+                      max_concurrency: 1,
+                    },
+                  }),
+                );
+              }
+
+              return HttpClientResponse.fromWeb(request, new Response(null, { status: 204 }));
+            }),
+          );
+
+          const restLayer = DiscordRest.layer(token).pipe(
+            Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+          );
+
+          const gatewayLayer = DiscordGateway.layerWithDependencies.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                DiscordConfig.layer({ token }),
+                restLayer,
+                mock.layer,
+                MemoryShardStateStore,
+              ),
+            ),
+          );
+
+          const services = yield* Layer.build(Layer.merge(restLayer, gatewayLayer));
+          const socket = yield* Queue.take(mock.connections);
+          yield* socket.receive(hello);
+          yield* Queue.take(socket.sent);
+          yield* socket.receive({ op: Op.Dispatch, t: "READY", s: 1, d: gatewayReady });
+
+          const router = InteractionRouter.make({
+            commands: [
+              Command.guild({
+                definition: { name: "die-handler", description: "Throws defect in handler" },
+                handler: () => Effect.die(new Error("handler-defect")),
+              }),
+              Command.guild({
+                definition: { name: "die-followup", description: "Throws defect in followup" },
+                handler: () =>
+                  Effect.succeed(
+                    InteractionResponse.deferAnd(Effect.die(new Error("followup-defect"))),
+                  ),
+              }),
+              Command.guild({
+                definition: { name: "die-onerror", description: "Triggers defect in onError" },
+                handler: () => Effect.fail(new ExpectedFailure({ code: "boom" })),
+              }),
+              Command.guild({
+                definition: { name: "survivor", description: "Still works after defects" },
+                handler: () =>
+                  Effect.succeed(
+                    InteractionResponse.deferAnd(
+                      Deferred.succeed(survivorDone, undefined).pipe(Effect.asVoid),
+                    ),
+                  ),
+              }),
+            ],
+            onError: () => Effect.die(new Error("onerror-defect")),
+          });
+
+          const listenerFiber = yield* handleGatewayInteractions(router).pipe(
+            Effect.provide(services),
+            Effect.provide(Logger.layer([captureLogger], { mergeWithExisting: false })),
+            Effect.forkChild,
+          );
+
+          yield* TestClock.adjust(0);
+
+          yield* socket.receive({
+            op: Op.Dispatch,
+            t: "INTERACTION_CREATE",
+            s: 2,
+            d: guildCommandWire("die-handler"),
+          });
+          yield* socket.receive({
+            op: Op.Dispatch,
+            t: "INTERACTION_CREATE",
+            s: 3,
+            d: guildCommandWire("die-followup"),
+          });
+          yield* socket.receive({
+            op: Op.Dispatch,
+            t: "INTERACTION_CREATE",
+            s: 4,
+            d: guildCommandWire("die-onerror"),
+          });
+          yield* socket.receive({
+            op: Op.Dispatch,
+            t: "INTERACTION_CREATE",
+            s: 5,
+            d: guildCommandWire("survivor"),
+          });
+
+          yield* Deferred.await(survivorDone);
+          yield* TestClock.adjust(0);
+          yield* Fiber.interrupt(listenerFiber);
+
+          const defectLogs = loggedDefects.filter((entry) =>
+            entry.includes("Gateway interaction handler defect"),
+          );
+
+          expect(defectLogs.length).toBe(3);
+
+          const survivorSpan = recordedSpans.find(
+            (span) =>
+              span.name === "effecord.interaction.gateway" &&
+              span.attributes.get("discord.interaction.target") === "survivor",
+          );
+
+          const followupSpan = recordedSpans.find(
+            (span) =>
+              span.name === "effecord.interaction.followup" &&
+              span.attributes.get("discord.interaction.target") === "survivor",
+          );
+
+          expect(survivorSpan).toBeDefined();
+          expect(followupSpan).toBeDefined();
+          expect(followupSpan?.attributes.get("discord.interaction.transport")).toBe("gateway");
+          expect(Option.map(followupSpan?.parent ?? Option.none(), (p) => p.spanId)).toEqual(
+            Option.fromUndefinedOr(survivorSpan?.spanId),
+          );
+
+          const okCount = yield* Metric.value(
+            Metric.withAttributes(InteractionMetrics.total, {
+              transport: "gateway",
+              type: "application_command",
+              outcome: "ok",
+            }),
+          );
+
+          const defectCount = yield* Metric.value(
+            Metric.withAttributes(InteractionMetrics.total, {
+              transport: "gateway",
+              type: "application_command",
+              outcome: "defect",
+            }),
+          );
+
+          expect(okCount.count).toBe(1);
+          expect(defectCount.count).toBe(3);
+        }),
+      ).pipe(
+        Effect.provide(TestClock.layer()),
+        Effect.provideService(Tracer.Tracer, testTracer),
+        Effect.provideService(Metric.MetricRegistry, new Map()),
+      ),
+    );
   });
 });

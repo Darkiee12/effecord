@@ -15,10 +15,12 @@ import {
   collectMessages,
   GatewayEventBitSet,
   GatewayIntentBitSet,
+  GatewayMetrics,
   handleGatewayInteractions,
 } from "effecord/gateway";
 import {
   createWebhookEventHttpHandler,
+  InteractionMetrics,
   InteractionResponse,
   InteractionRouter,
   sendInteractionResponse,
@@ -28,6 +30,7 @@ import {
 } from "effecord/interactions";
 import { MessageBitSet, Permission } from "effecord/model";
 import { Snowflake } from "effecord/model/snowflake";
+import { RestMetrics } from "effecord/rest";
 
 const perms = Permission.of("Administrator");
 const flags = MessageBitSet.of("Ephemeral");
@@ -60,11 +63,14 @@ void [
   DiscordClient,
   DiscordGateway,
   DiscordRest,
+  GatewayMetrics,
   handleGatewayInteractions,
+  InteractionMetrics,
   InteractionResponse,
   InteractionRouter,
   MessageOps,
   redisCacheDriversLayer,
+  RestMetrics,
   sendInteractionResponse,
   ShardStateStore,
   SlashCommand,
@@ -72,4 +78,5 @@ void [
   syncRouterGlobal,
   UserOps,
   WebFetchHandler,
+  WebFetchHandler.fromRuntime,
 ];
