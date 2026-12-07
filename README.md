@@ -127,4 +127,4 @@ const layer = DiscordClient.layer({
 
 ## Examples
 
-See [examples/README.md](./examples/README.md) for the full list of feature folders—every folder is a self-contained, bootable bot or worker (`prefix-commands`, `message-builder`, `collectors`, `giveaway-bot`, `sports-scoreboard`, `ticket-bot`, `subcommands`, `slash-commands`, `modals-and-context-menus`, `cache-and-state`, `sharding-and-presence`, `pagination`, `http-interactions`, and `cloudflare-worker`).
+See [examples/README.md](./examples/README.md) for the full list of feature folders—every folder is a self-contained, bootable bot or worker (`prefix-commands`, `message-builder`, `collectors`, `giveaway-bot`, `sports-scoreboard`, `ticket-bot`, `autocomplete-convert`, `subcommands`, `slash-commands`, `modals-and-context-menus`, `cache-and-state`, `sharding-and-presence`, `pagination`, `http-interactions`, and `cloudflare-worker`).
