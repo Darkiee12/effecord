@@ -7,15 +7,18 @@ import {
   Layer,
   Logger,
   ManagedRuntime,
+  Metric,
   Option,
   Predicate,
   Redacted,
+  Tracer,
 } from "effect";
 
 import {
   WebFetchHandler as RootWebFetchHandler,
   WorkerHandlerResolver as RootWorkerHandlerResolver,
 } from "#index";
+import { InteractionMetrics } from "#interactions/observability";
 import { InteractionResponse } from "#interactions/response";
 import { Autocomplete, Command, Component, InteractionRouter, Modal } from "#interactions/router";
 import {
@@ -1618,6 +1621,415 @@ describe("HTTP interactions endpoint adapter", () => {
     if (uploaded instanceof File) {
       expect(uploaded.name).toBe("greeting.txt");
       expect(await uploaded.text()).toBe("hello multipart");
+    }
+  });
+
+  test("WebFetchHandler.worker reuses a long-lived ManagedRuntime with optional per-request Layer scoped across waitUntil", async () => {
+    const { publicKey, privateKey } = await generateTestKeypair();
+
+    class RequestBinding extends Context.Service<RequestBinding, { readonly label: string }>()(
+      "test/interactions/RequestBinding",
+    ) {}
+
+    interface TestEnv {
+      readonly PUBLIC_KEY: string;
+      readonly ENV_NAME: string;
+    }
+
+    class StrictExecutionContext implements WebFetchExecutionContext {
+      readonly scheduled: Array<Promise<unknown>> = [];
+
+      waitUntil(promise: Promise<unknown>): void {
+        if (!(this instanceof StrictExecutionContext)) {
+          throw new TypeError("Illegal invocation");
+        }
+
+        this.scheduled.push(promise);
+      }
+    }
+
+    let appBuilds = 0;
+    let appDisposals = 0;
+    let reqBuilds = 0;
+    let reqDisposals = 0;
+    const timeline: Array<string> = [];
+
+    let releaseFollowup: (() => void) | undefined;
+
+    const followupGate = new Promise<void>((resolve) => {
+      releaseFollowup = resolve;
+    });
+
+    const appLayer = Layer.effect(
+      GreetingService,
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          appBuilds += 1;
+
+          return { prefix: `App${appBuilds}` };
+        }),
+        () =>
+          Effect.sync(() => {
+            appDisposals += 1;
+          }),
+      ),
+    );
+
+    const longLivedRuntime = ManagedRuntime.make(appLayer);
+
+    try {
+      const router = InteractionRouter.make({
+        commands: [
+          Command.guild({
+            definition: { name: "split-ok", description: "Uses app and request services" },
+            handler: () =>
+              Effect.gen(function* () {
+                const app = yield* GreetingService;
+                const req = yield* RequestBinding;
+
+                return InteractionResponse.reply(`${app.prefix}|${req.label}`);
+              }),
+          }),
+          Command.guild({
+            definition: {
+              name: "split-defer",
+              description: "Deferred with scoped request service",
+            },
+            handler: () =>
+              Effect.succeed(
+                InteractionResponse.deferAnd(
+                  Effect.gen(function* () {
+                    const app = yield* GreetingService;
+                    const req = yield* RequestBinding;
+                    yield* Effect.promise(() => followupGate);
+                    timeline.push(`followup:${app.prefix}|${req.label}`);
+                  }),
+                ),
+              ),
+          }),
+        ],
+      });
+
+      const workerExport = WebFetchHandler.worker({
+        publicKey: (env: TestEnv) => env.PUBLIC_KEY,
+        router,
+        runtime: longLivedRuntime,
+        requestLayer: (request, env) =>
+          Layer.effect(
+            RequestBinding,
+            Effect.gen(function* () {
+              const app = yield* GreetingService;
+              const reqHeader = request.headers.get("x-req-id") ?? "none";
+
+              return yield* Effect.acquireRelease(
+                Effect.sync(() => {
+                  reqBuilds += 1;
+                  timeline.push(`req-acquire:${reqBuilds}`);
+
+                  return { label: `${app.prefix}:${env.ENV_NAME}:${reqHeader}:${reqBuilds}` };
+                }),
+                () =>
+                  Effect.sync(() => {
+                    reqDisposals += 1;
+                    timeline.push(`req-dispose:${reqDisposals}`);
+                  }),
+              );
+            }),
+          ),
+      });
+
+      const ctx1 = new StrictExecutionContext();
+
+      const signed1 = await makeSignedRequest(
+        privateKey,
+        JSON.stringify(guildCommandWire("split-ok")),
+      );
+
+      const req1 = new Request(signed1, {
+        headers: new Headers([...signed1.headers.entries(), ["x-req-id", "first"]]),
+      });
+
+      const res1 = await workerExport.fetch(
+        req1,
+        { PUBLIC_KEY: publicKey, ENV_NAME: "prod" },
+        ctx1,
+      );
+
+      expect(res1.status).toBe(200);
+      expect(await res1.json()).toEqual({
+        type: InteractionCallbackType.enums.ChannelMessageWithSource,
+        data: { content: "App1|App1:prod:first:1" },
+      });
+
+      await Promise.all(ctx1.scheduled);
+      expect(appBuilds).toBe(1);
+      expect(appDisposals).toBe(0);
+      expect(reqBuilds).toBe(1);
+      expect(reqDisposals).toBe(1);
+
+      const ctx2 = new StrictExecutionContext();
+
+      const signed2 = await makeSignedRequest(
+        privateKey,
+        JSON.stringify(guildCommandWire("split-defer")),
+      );
+
+      const res2 = await workerExport.fetch(
+        signed2,
+        { PUBLIC_KEY: publicKey, ENV_NAME: "edge" },
+        ctx2,
+      );
+
+      expect(res2.status).toBe(200);
+      expect(reqBuilds).toBe(2);
+      expect(reqDisposals).toBe(1);
+      expect(appBuilds).toBe(1);
+      expect(appDisposals).toBe(0);
+
+      releaseFollowup?.();
+      await Promise.all(ctx2.scheduled);
+
+      expect(timeline).toEqual([
+        "req-acquire:1",
+        "req-dispose:1",
+        "req-acquire:2",
+        "followup:App1|App1:edge:none:2",
+        "req-dispose:2",
+      ]);
+      expect(appBuilds).toBe(1);
+      expect(appDisposals).toBe(0);
+
+      const appOnlyRouter = InteractionRouter.make({
+        commands: [
+          Command.guild({
+            definition: { name: "app-only", description: "App only" },
+            handler: () =>
+              Effect.map(GreetingService, (app) => InteractionResponse.reply(app.prefix)),
+          }),
+        ],
+      });
+
+      const runtimeOnlyWorker = WebFetchHandler.worker({
+        publicKey: (env: TestEnv) => env.PUBLIC_KEY,
+        router: appOnlyRouter,
+        runtime: longLivedRuntime,
+      });
+
+      const appOnlyRes = await runtimeOnlyWorker.fetch(
+        await makeSignedRequest(privateKey, JSON.stringify(guildCommandWire("app-only"))),
+        { PUBLIC_KEY: publicKey, ENV_NAME: "prod" },
+      );
+
+      expect(appOnlyRes.status).toBe(200);
+      expect(await appOnlyRes.json()).toEqual({
+        type: InteractionCallbackType.enums.ChannelMessageWithSource,
+        data: { content: "App1" },
+      });
+      expect(appBuilds).toBe(1);
+      expect(appDisposals).toBe(0);
+
+      let partialCleanup = 0;
+
+      class RequestLayerFailure extends Data.TaggedError("RequestLayerFailure")<{
+        readonly reason: string;
+      }> {}
+
+      const failingLayerWorker = WebFetchHandler.worker({
+        publicKey,
+        router,
+        runtime: longLivedRuntime,
+        requestLayer: () =>
+          Layer.effect(
+            RequestBinding,
+            Effect.acquireRelease(
+              Effect.sync(() => ({ label: "partial" })),
+              () =>
+                Effect.sync(() => {
+                  partialCleanup += 1;
+                }),
+            ).pipe(Effect.andThen(Effect.fail(new RequestLayerFailure({ reason: "boom" })))),
+          ),
+      });
+
+      const ctx3 = new StrictExecutionContext();
+
+      const failRes = await failingLayerWorker.fetch(
+        await makeSignedRequest(privateKey, JSON.stringify(guildCommandWire("split-ok"))),
+        { PUBLIC_KEY: publicKey, ENV_NAME: "prod" },
+        ctx3,
+      );
+
+      expect(failRes.status).toBe(500);
+      await Promise.all(ctx3.scheduled);
+      expect(partialCleanup).toBe(1);
+      expect(appDisposals).toBe(0);
+
+      const makeSplit = WebFetchHandler.make({
+        publicKey,
+        router,
+        runtime: longLivedRuntime,
+        requestLayer: (req) =>
+          Layer.succeed(RequestBinding, { label: `make:${new URL(req.url).pathname}` }),
+      });
+
+      const makeRes = await makeSplit(
+        await makeSignedRequest(privateKey, JSON.stringify(guildCommandWire("split-ok"))),
+      );
+
+      expect(makeRes.status).toBe(200);
+      expect(await makeRes.json()).toEqual({
+        type: InteractionCallbackType.enums.ChannelMessageWithSource,
+        data: { content: "App1|make:/discord" },
+      });
+
+      const fromRuntimeOnly = WebFetchHandler.fromRuntime(
+        createInteractionHttpHandler({ publicKey, router: appOnlyRouter }),
+        longLivedRuntime,
+      );
+
+      const fromRuntimeRes = await fromRuntimeOnly(
+        await makeSignedRequest(privateKey, JSON.stringify(guildCommandWire("app-only"))),
+      );
+
+      expect(fromRuntimeRes.status).toBe(200);
+      expect(appBuilds).toBe(1);
+      expect(appDisposals).toBe(0);
+    } finally {
+      await longLivedRuntime.dispose();
+    }
+
+    expect(appDisposals).toBe(1);
+  });
+
+  test("HTTP interactions emit spans (including child followup spans) and InteractionMetrics", async () => {
+    const { publicKey, privateKey } = await generateTestKeypair();
+    const recordedSpans: Array<Tracer.Span> = [];
+
+    const testTracer = Tracer.make({
+      span(options) {
+        const span = Tracer.nativeTracer.span(options);
+        recordedSpans.push(span);
+
+        return span;
+      },
+    });
+
+    const registry = new Map<string, never>();
+    const scheduled: Array<Promise<unknown>> = [];
+
+    const router = InteractionRouter.make({
+      commands: [
+        Command.guild({
+          definition: { name: "trace-cmd", description: "Traced deferred command" },
+          handler: () => Effect.succeed(InteractionResponse.deferAnd(Effect.void)),
+        }),
+        Command.guild({
+          definition: { name: "defect-cmd", description: "Defects" },
+          handler: () => Effect.die(new Error("boom-http-defect")),
+        }),
+      ],
+    });
+
+    const handler = createInteractionHttpHandler({
+      publicKey,
+      router,
+      waitUntil: (promise) => {
+        scheduled.push(promise);
+      },
+    });
+
+    const runtime = ManagedRuntime.make(
+      Layer.merge(
+        Layer.succeed(Tracer.Tracer, testTracer),
+        Layer.succeed(Metric.MetricRegistry, registry),
+      ),
+    );
+
+    try {
+      const fetchHandler = WebFetchHandler.fromRuntime(handler, runtime);
+
+      const okRes = await fetchHandler(
+        await makeSignedRequest(privateKey, JSON.stringify(guildCommandWire("trace-cmd"))),
+      );
+
+      expect(okRes.status).toBe(200);
+      await Promise.all(scheduled);
+
+      const notFoundRes = await fetchHandler(
+        await makeSignedRequest(privateKey, JSON.stringify(guildCommandWire("missing-cmd"))),
+      );
+
+      expect(notFoundRes.status).toBe(404);
+
+      const defectRes = await fetchHandler(
+        await makeSignedRequest(privateKey, JSON.stringify(guildCommandWire("defect-cmd"))),
+      );
+
+      expect(defectRes.status).toBe(500);
+
+      const httpSpan = recordedSpans.find(
+        (span) =>
+          span.name === "effecord.interaction.http" &&
+          span.attributes.get("discord.interaction.target") === "trace-cmd",
+      );
+
+      const followupSpan = recordedSpans.find(
+        (span) => span.name === "effecord.interaction.followup",
+      );
+
+      expect(httpSpan).toBeDefined();
+      expect(httpSpan?.attributes.get("discord.interaction.type")).toBe("application_command");
+      expect(followupSpan).toBeDefined();
+      expect(followupSpan?.attributes.get("discord.interaction.transport")).toBe("http");
+      expect(Option.map(followupSpan?.parent ?? Option.none(), (p) => p.spanId)).toEqual(
+        Option.fromUndefinedOr(httpSpan?.spanId),
+      );
+
+      const okCount = await runtime.runPromise(
+        Metric.value(
+          Metric.withAttributes(InteractionMetrics.total, {
+            transport: "http",
+            type: "application_command",
+            outcome: "ok",
+          }),
+        ),
+      );
+
+      const errCount = await runtime.runPromise(
+        Metric.value(
+          Metric.withAttributes(InteractionMetrics.total, {
+            transport: "http",
+            type: "application_command",
+            outcome: "error",
+          }),
+        ),
+      );
+
+      const defectCount = await runtime.runPromise(
+        Metric.value(
+          Metric.withAttributes(InteractionMetrics.total, {
+            transport: "http",
+            type: "application_command",
+            outcome: "defect",
+          }),
+        ),
+      );
+
+      const duration = await runtime.runPromise(
+        Metric.value(
+          Metric.withAttributes(InteractionMetrics.durationMs, {
+            transport: "http",
+            type: "application_command",
+          }),
+        ),
+      );
+
+      expect(okCount.count).toBe(1);
+      expect(errCount.count).toBe(1);
+      expect(defectCount.count).toBe(1);
+      expect(duration.count).toBe(3);
+    } finally {
+      await runtime.dispose();
     }
   });
 });

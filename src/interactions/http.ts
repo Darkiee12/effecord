@@ -1,4 +1,5 @@
 import {
+  Clock,
   Context,
   Data,
   Effect,
@@ -9,12 +10,20 @@ import {
   Option,
   Predicate,
   Schema,
+  Scope,
   type Struct,
 } from "effect";
 
 import { type Interaction, InteractionCallbackType, InteractionType } from "#model/interaction";
 import { Multipart, type UploadFile } from "#rest/multipart";
 import { CreateInteractionResponseBody } from "#rest/payloads/interactions";
+import {
+  type InteractionOutcome,
+  interactionTarget,
+  recordInteractionMetrics,
+  withFollowupSpan,
+  withInteractionSpan,
+} from "./observability";
 import {
   InteractionContextError,
   type InteractionDispatchResult,
@@ -167,19 +176,6 @@ const verifyAndDecodeRequest = (
     });
   });
 
-const interactionTarget = (interaction: Interaction): string =>
-  Match.value(interaction).pipe(
-    Match.when({ type: InteractionType.enums.Ping }, () => "ping"),
-    Match.when({ type: InteractionType.enums.ApplicationCommand }, (cmd) => cmd.data.name),
-    Match.when(
-      { type: InteractionType.enums.ApplicationCommandAutocomplete },
-      (auto) => auto.data.name,
-    ),
-    Match.when({ type: InteractionType.enums.MessageComponent }, (comp) => comp.data.customId),
-    Match.when({ type: InteractionType.enums.ModalSubmit }, (modal) => modal.data.customId),
-    Match.exhaustive,
-  );
-
 const dispatchInteraction = <E, R>(
   interaction: Interaction,
   router: Option.Option<InteractionDispatcher<E, R>>,
@@ -265,6 +261,7 @@ const wrapBackgroundFollowup = <E, R>(
   >,
 ): Effect.Effect<void, never, R> =>
   followup.pipe(
+    withFollowupSpan("http", interaction),
     Effect.catch((error) => handleBackgroundFailure(error, interaction, onBackgroundError)),
     Effect.catchDefect((defect) => handleBackgroundFailure(defect, interaction, onBackgroundError)),
   );
@@ -308,39 +305,69 @@ const dispatchToResponse = <E, R>(
     (cause: unknown, interaction: Interaction) => Effect.Effect<void, never, R>
   >,
 ): Effect.Effect<Response, never, R> =>
-  dispatchInteraction(interaction, router).pipe(
-    Effect.flatMap(({ body, files, followup }) =>
-      encodeDispatchResponse(body, Option.fromUndefinedOr(files)).pipe(
-        Effect.flatMap((response) =>
-          Option.match(followup, {
-            onNone: () => Effect.void,
-            onSome: (effect) =>
-              scheduleFollowup(
-                wrapBackgroundFollowup(effect, interaction, onBackgroundError),
-                waitUntil,
-              ),
-          }).pipe(Effect.as(response)),
+  Effect.gen(function* () {
+    const startedAt = yield* Clock.currentTimeMillis;
+    let outcome: InteractionOutcome = "ok";
+
+    return yield* dispatchInteraction(interaction, router).pipe(
+      Effect.flatMap(({ body, files, followup }) =>
+        encodeDispatchResponse(body, Option.fromUndefinedOr(files)).pipe(
+          Effect.flatMap((response) =>
+            Option.match(followup, {
+              onNone: () => Effect.void,
+              onSome: (effect) =>
+                scheduleFollowup(
+                  wrapBackgroundFollowup(effect, interaction, onBackgroundError),
+                  waitUntil,
+                ),
+            }).pipe(Effect.as(response)),
+          ),
         ),
       ),
-    ),
-    Effect.catch((error) => {
-      if (error instanceof InteractionNotFoundError) {
-        return Effect.succeed(jsonErrorResponse("Interaction not found", 404));
-      }
+      Effect.catch((error) => {
+        outcome = "error";
 
-      if (error instanceof InteractionContextError) {
-        return Effect.succeed(jsonErrorResponse("Invalid interaction context", 400));
-      }
+        if (error instanceof InteractionNotFoundError) {
+          return Effect.succeed(jsonErrorResponse("Interaction not found", 404));
+        }
 
-      return Effect.logError("Interaction HTTP dispatch failed", error).pipe(
-        Effect.annotateLogs({
-          interactionId: interaction.id,
-          interactionType: interaction.type,
-        }),
-        Effect.as(jsonErrorResponse("Internal Server Error", 500)),
-      );
-    }),
-  );
+        if (error instanceof InteractionContextError) {
+          return Effect.succeed(jsonErrorResponse("Invalid interaction context", 400));
+        }
+
+        return Effect.logError("Interaction HTTP dispatch failed", error).pipe(
+          Effect.annotateLogs({
+            interactionId: interaction.id,
+            interactionType: interaction.type,
+          }),
+          Effect.as(jsonErrorResponse("Internal Server Error", 500)),
+        );
+      }),
+      Effect.catchDefect((defect) => {
+        outcome = "defect";
+
+        return Effect.logError("Interaction HTTP handler defect", defect).pipe(
+          Effect.annotateLogs({
+            interactionId: interaction.id,
+            interactionType: interaction.type,
+          }),
+          Effect.as(jsonErrorResponse("Internal Server Error", 500)),
+        );
+      }),
+      Effect.ensuring(
+        Clock.currentTimeMillis.pipe(
+          Effect.flatMap((endedAt) =>
+            recordInteractionMetrics(
+              "http",
+              interaction,
+              outcome,
+              Math.max(0, endedAt - startedAt),
+            ),
+          ),
+        ),
+      ),
+    );
+  }).pipe(withInteractionSpan("http", interaction));
 
 /**
  * Create a zero-Node Web Fetch Effect handler for Discord HTTP Interactions endpoints.
@@ -513,6 +540,115 @@ const fromPerRequest =
       });
   };
 
+const runWithScopedRequestLayer = <AppR, AppE, ReqR, ReqE, E>(
+  handler: InteractionHttpHandler<E, AppR | ReqR>,
+  runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>,
+  makeRequestLayer: () => Layer.Layer<ReqR, ReqE, AppR>,
+  request: Request,
+  executionCtx?: WebFetchExecutionContext,
+): Promise<Response> => {
+  const scheduled: Array<Promise<unknown>> = [];
+  const maybeExecutionCtx = Option.fromUndefinedOr(executionCtx);
+
+  const trackedCtx: WebFetchExecutionContext = {
+    waitUntil: (promise) => {
+      scheduled.push(promise);
+
+      if (Option.isSome(maybeExecutionCtx)) {
+        maybeExecutionCtx.value.waitUntil(promise);
+      }
+    },
+  };
+
+  let requestScope: Option.Option<Scope.Closeable> = Option.none();
+
+  const effect = Effect.gen(function* () {
+    const layer = makeRequestLayer();
+    const scope = yield* Scope.make();
+    requestScope = Option.some(scope);
+
+    const requestContext = yield* Layer.buildWithScope(layer, scope);
+
+    return yield* handler(request, trackedCtx).pipe(Effect.provideContext(requestContext));
+  });
+
+  return runtime.runPromiseExit(effect).then((exit) => {
+    const closeScope = () =>
+      Option.match(requestScope, {
+        onNone: () => Promise.resolve(),
+        onSome: (scope) =>
+          runtime.runPromiseExit(Scope.close(scope, Exit.void)).then(() => undefined),
+      });
+
+    const cleanup =
+      scheduled.length === 0
+        ? closeScope()
+        : Promise.allSettled(scheduled).then(() => closeScope());
+
+    Option.match(maybeExecutionCtx, {
+      onNone: () => {
+        void cleanup;
+      },
+      onSome: (ctx) => {
+        ctx.waitUntil(cleanup);
+      },
+    });
+
+    return exitToResponse(exit);
+  });
+};
+
+/**
+ * Adapt an Effectful `InteractionHttpHandler` to run on a long-lived `ManagedRuntime`,
+ * optionally composing a per-request `Layer` whose scope stays alive across `waitUntil` followups.
+ */
+function fromRuntime<AppR, E = never, AppE = never>(
+  handler: InteractionHttpHandler<E, AppR>,
+  runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>,
+): WebFetchHandler;
+
+function fromRuntime<AppR, ReqR, E = never, AppE = never, ReqE = never>(
+  handler: InteractionHttpHandler<E, AppR | ReqR>,
+  runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>,
+  requestLayer: (
+    request: Request,
+    executionCtx?: WebFetchExecutionContext,
+  ) => Layer.Layer<ReqR, ReqE, AppR>,
+): WebFetchHandler;
+
+function fromRuntime<AppR, ReqR = never, E = never, AppE = never, ReqE = never>(
+  ...args:
+    | readonly [
+        handler: InteractionHttpHandler<E, AppR>,
+        runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>,
+      ]
+    | readonly [
+        handler: InteractionHttpHandler<E, AppR | ReqR>,
+        runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>,
+        requestLayer: (
+          request: Request,
+          executionCtx?: WebFetchExecutionContext,
+        ) => Layer.Layer<ReqR, ReqE, AppR>,
+      ]
+): WebFetchHandler {
+  if (args.length === 2) {
+    const [handler, runtime] = args;
+
+    return adaptRunner(handler, (effect) => runtime.runPromiseExit(effect));
+  }
+
+  const [handler, runtime, requestLayer] = args;
+
+  return (request, executionCtx) =>
+    runWithScopedRequestLayer(
+      handler,
+      runtime,
+      () => requestLayer(request, executionCtx),
+      request,
+      executionCtx,
+    );
+}
+
 function make<E = never>(options: InteractionHttpHandlerOptions<E, never>): WebFetchHandler;
 
 function make<R, E = never, LE = never>(
@@ -521,9 +657,20 @@ function make<R, E = never, LE = never>(
   },
 ): WebFetchHandler;
 
-function make<R, E = never, LE = never>(
-  options: InteractionHttpHandlerOptions<E, R> & {
-    readonly runtime: ManagedRuntime.ManagedRuntime<R, LE>;
+function make<AppR, E = never, AppE = never>(
+  options: InteractionHttpHandlerOptions<E, AppR> & {
+    readonly runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>;
+    readonly requestLayer?: undefined;
+  },
+): WebFetchHandler;
+
+function make<AppR, ReqR, E = never, AppE = never, ReqE = never>(
+  options: InteractionHttpHandlerOptions<E, AppR | ReqR> & {
+    readonly runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>;
+    readonly requestLayer: (
+      request: Request,
+      executionCtx?: WebFetchExecutionContext,
+    ) => Layer.Layer<ReqR, ReqE, AppR>;
   },
 ): WebFetchHandler;
 
@@ -533,31 +680,52 @@ function make<R, E = never>(
   },
 ): WebFetchHandler;
 
-function make<R = never, E = never, LE = never>(
+function make<AppR = never, ReqR = never, E = never, AppE = never, ReqE = never>(
   options:
     | (InteractionHttpHandlerOptions<E, never> & {
         readonly layer?: never;
         readonly runtime?: never;
+        readonly requestLayer?: never;
         readonly context?: never;
       })
-    | (InteractionHttpHandlerOptions<E, R> & {
-        readonly layer: Layer.Layer<R, LE, never>;
+    | (InteractionHttpHandlerOptions<E, AppR> & {
+        readonly layer: Layer.Layer<AppR, AppE, never>;
         readonly runtime?: never;
+        readonly requestLayer?: never;
         readonly context?: never;
       })
-    | (InteractionHttpHandlerOptions<E, R> & {
-        readonly runtime: ManagedRuntime.ManagedRuntime<R, LE>;
+    | (InteractionHttpHandlerOptions<E, AppR> & {
+        readonly runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>;
+        readonly requestLayer?: undefined;
         readonly layer?: never;
         readonly context?: never;
       })
-    | (InteractionHttpHandlerOptions<E, R> & {
-        readonly context: Context.Context<R>;
+    | (InteractionHttpHandlerOptions<E, AppR | ReqR> & {
+        readonly runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>;
+        readonly requestLayer: (
+          request: Request,
+          executionCtx?: WebFetchExecutionContext,
+        ) => Layer.Layer<ReqR, ReqE, AppR>;
+        readonly layer?: never;
+        readonly context?: never;
+      })
+    | (InteractionHttpHandlerOptions<E, AppR> & {
+        readonly context: Context.Context<AppR>;
         readonly layer?: never;
         readonly runtime?: never;
+        readonly requestLayer?: never;
       }),
 ): WebFetchHandler {
   if (options.runtime !== undefined) {
-    return toWebFetchHandler(createInteractionHttpHandler(options), options.runtime);
+    if (options.requestLayer !== undefined) {
+      return fromRuntime(
+        createInteractionHttpHandler(options),
+        options.runtime,
+        options.requestLayer,
+      );
+    }
+
+    return fromRuntime(createInteractionHttpHandler(options), options.runtime);
   }
 
   if (options.layer !== undefined) {
@@ -631,16 +799,102 @@ function worker<Env, E = never>(
 function worker<Env, R, E = never, LE = never>(
   options: WorkerHandlerOptions<Env, E, R> & {
     readonly layer: (env: Env) => Layer.Layer<R, LE, never>;
+    readonly runtime?: never;
+    readonly requestLayer?: never;
   },
 ): WorkerFetchExport<Env>;
 
-function worker<Env, R = never, E = never, LE = never>(
+function worker<Env, AppR, E = never, AppE = never>(
+  options: WorkerHandlerOptions<Env, E, AppR> & {
+    readonly runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>;
+    readonly requestLayer?: undefined;
+    readonly layer?: never;
+  },
+): WorkerFetchExport<Env>;
+
+function worker<Env, AppR, ReqR, E = never, AppE = never, ReqE = never>(
+  options: WorkerHandlerOptions<Env, E, AppR | ReqR> & {
+    readonly runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>;
+    readonly requestLayer: (
+      request: Request,
+      env: Env,
+      executionCtx?: WebFetchExecutionContext,
+    ) => Layer.Layer<ReqR, ReqE, AppR>;
+    readonly layer?: never;
+  },
+): WorkerFetchExport<Env>;
+
+function worker<Env, AppR = never, ReqR = never, E = never, AppE = never, ReqE = never>(
   options:
-    | (WorkerHandlerOptions<Env, E, never> & { readonly layer?: never })
-    | (WorkerHandlerOptions<Env, E, R> & {
-        readonly layer: (env: Env) => Layer.Layer<R, LE, never>;
+    | (WorkerHandlerOptions<Env, E, never> & {
+        readonly layer?: never;
+        readonly runtime?: never;
+        readonly requestLayer?: never;
+      })
+    | (WorkerHandlerOptions<Env, E, AppR> & {
+        readonly layer: (env: Env) => Layer.Layer<AppR, AppE, never>;
+        readonly runtime?: never;
+        readonly requestLayer?: never;
+      })
+    | (WorkerHandlerOptions<Env, E, AppR> & {
+        readonly runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>;
+        readonly requestLayer?: undefined;
+        readonly layer?: never;
+      })
+    | (WorkerHandlerOptions<Env, E, AppR | ReqR> & {
+        readonly runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>;
+        readonly requestLayer: (
+          request: Request,
+          env: Env,
+          executionCtx?: WebFetchExecutionContext,
+        ) => Layer.Layer<ReqR, ReqE, AppR>;
+        readonly layer?: never;
       }),
 ): WorkerFetchExport<Env> {
+  const fallbackCtx = Option.map(
+    Option.fromUndefinedOr(options.waitUntil),
+    (waitUntil): WebFetchExecutionContext => ({ waitUntil }),
+  );
+
+  const resolveCtx = (executionCtx?: WebFetchExecutionContext) =>
+    Option.getOrUndefined(
+      Option.fromUndefinedOr(executionCtx).pipe(Option.orElse(() => fallbackCtx)),
+    );
+
+  if (options.runtime !== undefined) {
+    if (options.requestLayer !== undefined) {
+      const runtime = options.runtime;
+      const makeRequestLayer = options.requestLayer;
+      const resolveHandler = WorkerHandlerResolver.make(options);
+
+      return {
+        fetch: (request, env, executionCtx) => {
+          const resolvedCtx = resolveCtx(executionCtx);
+
+          return runWithScopedRequestLayer(
+            resolveHandler(env),
+            runtime,
+            () => makeRequestLayer(request, env, resolvedCtx),
+            request,
+            resolvedCtx,
+          );
+        },
+      };
+    }
+
+    const runtime = options.runtime;
+    const resolveHandler = WorkerHandlerResolver.make(options);
+
+    return {
+      fetch: (request, env, executionCtx) =>
+        runtime
+          .runPromiseExit(
+            Effect.suspend(() => resolveHandler(env)(request, resolveCtx(executionCtx))),
+          )
+          .then(exitToResponse),
+    };
+  }
+
   if (options.layer === undefined) {
     const resolveHandler = WorkerHandlerResolver.make(options);
 
@@ -653,19 +907,9 @@ function worker<Env, R = never, E = never, LE = never>(
   const makeLayer = options.layer;
   const resolveHandler = WorkerHandlerResolver.make(options);
 
-  const fallbackCtx = Option.map(
-    Option.fromUndefinedOr(options.waitUntil),
-    (waitUntil): WebFetchExecutionContext => ({ waitUntil }),
-  );
-
   return {
     fetch: (request, env, executionCtx) =>
-      fromPerRequest(resolveHandler(env), makeLayer(env))(
-        request,
-        Option.getOrUndefined(
-          Option.fromUndefinedOr(executionCtx).pipe(Option.orElse(() => fallbackCtx)),
-        ),
-      ),
+      fromPerRequest(resolveHandler(env), makeLayer(env))(request, resolveCtx(executionCtx)),
   };
 }
 
@@ -675,6 +919,7 @@ function worker<Env, R = never, E = never, LE = never>(
 export const WebFetchHandler = {
   from: toWebFetchHandler,
   fromPerRequest,
+  fromRuntime,
   make,
   worker,
 } as const;
