@@ -60,7 +60,7 @@ All builders are immutable and enforce Discord structural limits at compile time
 - **Routing, Sync & Adapters**:
   - Transport-agnostic `InteractionRouter.make({ commands, components, modals, autocompletes, onError })` exposing `dispatch`, `dispatchWithFollowup`, `globalDefinitions`, `guildDefinitions`, and `handleError`
   - `diffApplicationCommands`, `syncGlobal`, `syncGuild`, `syncGlobalIfChanged`, `syncGuildIfChanged`, `syncRouterGlobal`, and `syncRouterGuild` to sync or skip `bulkOverwrite*` calls when command definitions match Discord's normalized state
-  - `createInteractionHttpHandler` + `toWebFetchHandler` / `WebFetchHandler.worker` for zero-Node Ed25519 HTTP Interactions (works directly with `Bun.serve` or Workers)
+  - `createInteractionHttpHandler` + `toWebFetchHandler` / `WebFetchHandler.fromRuntime` / `WebFetchHandler.worker` for zero-Node Ed25519 HTTP Interactions (works directly with `Bun.serve` or Workers, supporting either per-request `layer` or a long-lived `ManagedRuntime` with an optional per-request `requestLayer`)
 
 ## Gateway & Cache (`effecord/gateway`, `effecord/cache`)
 
@@ -119,6 +119,14 @@ const layer = DiscordClient.layer({
 - Formatting (`userMention`, `channelMention`, `roleMention`, `commandMention`, `customEmoji`, `timestamp`, `escapeMarkdown`, `codeBlock`, `inlineCode`, `spoiler`, `quote`, `hyperlink`)
 - CDN (`userAvatarUrl`, `defaultUserAvatarUrl`, `memberAvatarUrl`, `guildIconUrl`, `guildBannerUrl`, `guildSplashUrl`, `roleIconUrl`, `customEmojiUrl`, `stickerUrl`, `soundboardSoundUrl`)
 - `BitSet`, `Num`
+
+## Observability
+
+Effecord instruments hot paths using Effect's built-in `Effect.withSpan` and `Metric` primitives with zero extra dependencies—they are no-ops unless you provide a `Tracer` or `MetricRegistry` backend:
+
+- **REST (`RestMetrics`):** `effecord.rest.request` span (`http.request.method`, `discord.route`, `url.template`, `http.response.status_code`) plus `effecord_rest_requests_total`, `effecord_rest_rate_limited_total`, and `effecord_rest_request_duration_ms`
+- **Interactions (`InteractionMetrics`):** `effecord.interaction.http` / `effecord.interaction.gateway` and child `effecord.interaction.followup` spans plus `effecord_interactions_total` and `effecord_interaction_duration_ms`
+- **Gateway (`GatewayMetrics`):** lifecycle spans (`effecord.gateway.connect`, `effecord.gateway.identify`, `effecord.gateway.resume`) plus `effecord_gateway_dispatches_total`, `effecord_gateway_decode_errors_total`, `effecord_gateway_reconnects_total`, and `effecord_gateway_heartbeat_rtt_ms`
 
 ## Examples
 

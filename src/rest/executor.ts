@@ -1,4 +1,15 @@
-import { Data, Duration, Effect, Option, Predicate, Redacted, Schedule, Schema } from "effect";
+import {
+  Clock,
+  Data,
+  Duration,
+  Effect,
+  Metric,
+  Option,
+  Predicate,
+  Redacted,
+  Schedule,
+  Schema,
+} from "effect";
 import { type HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { apiError, decodeErrorBody, failFromResponse } from "./error";
@@ -9,6 +20,31 @@ import type { Request } from "./request";
 export const DISCORD_API_URL = "https://discord.com/api/v10";
 
 export const DISCORD_USER_AGENT = "DiscordBot (https://github.com/Darkiee12/Effecord, 0.1.0)";
+
+const restRequestsTotal = Metric.counter("effecord_rest_requests_total", {
+  description: "Total Discord REST HTTP responses",
+  incremental: true,
+});
+
+const restRateLimitedTotal = Metric.counter("effecord_rest_rate_limited_total", {
+  description: "Total Discord REST 429 rate limit responses",
+  incremental: true,
+});
+
+const restRequestDurationMs = Metric.histogram("effecord_rest_request_duration_ms", {
+  description: "Discord REST request duration in milliseconds",
+  boundaries: Metric.exponentialBoundaries({ start: 5, factor: 2, count: 10 }),
+});
+
+/**
+ * Core Effect `Metric` hooks recorded by `RestExecutor` for Discord REST traffic.
+ * Remain zero-dependency no-ops unless the caller installs a metric backend.
+ */
+export const RestMetrics = {
+  requestsTotal: restRequestsTotal,
+  rateLimitedTotal: restRateLimitedTotal,
+  requestDurationMs: restRequestDurationMs,
+} as const;
 
 export class InvalidRestOptionsError extends Data.TaggedError("InvalidRestOptionsError")<{
   readonly field: string;
@@ -88,6 +124,15 @@ const make = (
         Effect.gen(function* () {
           const response = yield* restore(http.execute(prepared));
           const headers = parseRateLimitHeaders(response.headers);
+          yield* Effect.annotateCurrentSpan("http.response.status_code", response.status);
+          yield* Metric.update(
+            Metric.withAttributes(restRequestsTotal, {
+              method: request.method,
+              route: request.route._tag,
+              status: String(response.status),
+            }),
+            1,
+          );
           yield* coordinator.recordInvalidResponse(headers, response.status);
 
           const observe = (rateLimit: RateLimitHeaders) =>
@@ -113,6 +158,14 @@ const make = (
                   global: headers.global || body.global === true,
                 };
 
+                yield* Metric.update(
+                  Metric.withAttributes(restRateLimitedTotal, {
+                    method: request.method,
+                    route: request.route._tag,
+                    scope: observed.global ? "global" : "bucket",
+                  }),
+                  1,
+                );
                 yield* observe(observed);
 
                 return yield* apiError(request, res, body);
@@ -124,10 +177,35 @@ const make = (
       ),
     );
 
-    return attempt.pipe(
-      Effect.retry({
-        schedule: Schedule.recurs(3),
-        while: (error) => Predicate.isTagged(error, "DiscordApiError") && error.status === 429,
+    return Effect.gen(function* () {
+      const startedAt = yield* Clock.currentTimeMillis;
+
+      return yield* attempt.pipe(
+        Effect.retry({
+          schedule: Schedule.recurs(3),
+          while: (error) => Predicate.isTagged(error, "DiscordApiError") && error.status === 429,
+        }),
+        Effect.ensuring(
+          Clock.currentTimeMillis.pipe(
+            Effect.flatMap((endedAt) =>
+              Metric.update(
+                Metric.withAttributes(restRequestDurationMs, {
+                  method: request.method,
+                  route: request.route._tag,
+                }),
+                Math.max(0, endedAt - startedAt),
+              ),
+            ),
+          ),
+        ),
+      );
+    }).pipe(
+      Effect.withSpan("effecord.rest.request", {
+        attributes: {
+          "http.request.method": request.method,
+          "discord.route": request.route._tag,
+          "url.template": request.route.pattern,
+        },
       }),
     );
   };

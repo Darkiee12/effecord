@@ -1,10 +1,22 @@
 import { expect, test } from "bun:test";
-import { Deferred, Effect, Fiber, Layer, Option, Predicate, Redacted, Schema } from "effect";
+import {
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Metric,
+  Option,
+  Predicate,
+  Redacted,
+  Schema,
+  Tracer,
+} from "effect";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 
 import { DiscordRest, InvalidRestOptionsError } from "#rest/client";
 import { DiscordApiError, DiscordErrorBody } from "#rest/error";
+import { RestMetrics } from "#rest/executor";
 import { DiscordRateLimitCoordinator } from "#rest/ratelimiter";
 import { InvalidGlobalRateLimitError } from "#rest/ratelimiter/coordinator";
 import { UserId } from "#model/user";
@@ -574,4 +586,94 @@ test("DiscordRest.layerFetch wires FetchHttpClient with an optional custom fetch
 
   expect(fetched.username).toBe("rate-limit-test");
   expect(seenUrls).toEqual(["https://proxy.example/api/v10/users/@me"]);
+});
+
+test("RestExecutor records effecord.rest.request spans and RestMetrics across 429 retry and 200", async () => {
+  let calls = 0;
+  const recordedSpans: Array<Tracer.Span> = [];
+
+  const testTracer = Tracer.make({
+    span(options) {
+      const span = Tracer.nativeTracer.span(options);
+      recordedSpans.push(span);
+
+      return span;
+    },
+  });
+
+  const http = HttpClient.make((request) =>
+    Effect.sync(() => {
+      calls++;
+
+      return calls === 1
+        ? response(
+            request,
+            429,
+            { message: "limited", retry_after: 0.1, global: false },
+            { "retry-after": "0.1" },
+          )
+        : response(request, 200, user);
+    }),
+  );
+
+  await runRest(
+    http,
+    Effect.gen(function* () {
+      const rest = yield* DiscordRest;
+      const pending = yield* rest.users.getCurrent.pipe(Effect.forkChild);
+
+      for (let i = 0; i < 10; i++) yield* Effect.yieldNow;
+      yield* TestClock.adjust("100 millis");
+
+      const current = yield* Fiber.join(pending);
+      expect(current.username).toBe("rate-limit-test");
+
+      const restSpan = recordedSpans.find((span) => span.name === "effecord.rest.request");
+
+      expect(restSpan).toBeDefined();
+      expect(restSpan?.attributes.get("http.request.method")).toBe("GET");
+      expect(restSpan?.attributes.get("discord.route")).toBe("CurrentUser");
+      expect(restSpan?.attributes.get("url.template")).toBe("/users/@me");
+      expect(restSpan?.attributes.get("http.response.status_code")).toBe(200);
+
+      const count429 = yield* Metric.value(
+        Metric.withAttributes(RestMetrics.requestsTotal, {
+          method: "GET",
+          route: "CurrentUser",
+          status: "429",
+        }),
+      );
+
+      const count200 = yield* Metric.value(
+        Metric.withAttributes(RestMetrics.requestsTotal, {
+          method: "GET",
+          route: "CurrentUser",
+          status: "200",
+        }),
+      );
+
+      const rateLimited = yield* Metric.value(
+        Metric.withAttributes(RestMetrics.rateLimitedTotal, {
+          method: "GET",
+          route: "CurrentUser",
+          scope: "bucket",
+        }),
+      );
+
+      const duration = yield* Metric.value(
+        Metric.withAttributes(RestMetrics.requestDurationMs, {
+          method: "GET",
+          route: "CurrentUser",
+        }),
+      );
+
+      expect(count429.count).toBe(1);
+      expect(count200.count).toBe(1);
+      expect(rateLimited.count).toBe(1);
+      expect(duration.count).toBe(1);
+    }).pipe(
+      Effect.provideService(Tracer.Tracer, testTracer),
+      Effect.provideService(Metric.MetricRegistry, new Map()),
+    ),
+  );
 });
