@@ -48,14 +48,26 @@ export interface InteractionResponseMessageOptions {
   readonly flags?: MessageFlags;
   readonly tts?: boolean;
   readonly attachments?: ReadonlyArray<PartialAttachment>;
+  readonly files?: ReadonlyArray<UploadFile>;
   readonly ephemeral?: boolean;
   readonly componentsV2?: boolean;
 }
 
 /**
- * Shorthand string content or structured message options for initial interaction responses.
+ * Message options without file uploads, guaranteeing a non-multipart JSON callback payload.
  */
-export type InteractionResponseInput = string | InteractionResponseMessageOptions;
+export type InteractionResponseMessageOptionsWithoutFiles = Omit<
+  InteractionResponseMessageOptions,
+  "files"
+> & {
+  readonly files?: never;
+};
+
+/**
+ * Shorthand string content, structured message options (optionally with files), or `MessageBuilder`
+ * accepted by `InteractionResponse.reply`, `InteractionResponse.ephemeral`, and `InteractionResponse.update`.
+ */
+export type InteractionResponseInput = string | InteractionResponseMessageOptions | MessageBuilder;
 
 /**
  * Options accepted by `InteractionResponse.defer`.
@@ -234,7 +246,7 @@ const assignMessageCommonFields = (
 };
 
 const buildMessageCallbackData = (
-  input: InteractionResponseInput,
+  input: string | InteractionResponseMessageOptions,
   forceEphemeral = false,
 ): InteractionMessageCallbackData => {
   if (Predicate.isString(input)) {
@@ -260,6 +272,19 @@ const buildMessageCallbackData = (
   }
 
   return data;
+};
+
+const wrapWithOptionalFiles = <TBody extends CreateInteractionResponseBody>(
+  body: TBody,
+  input: string | InteractionResponseMessageOptions,
+): TBody | MultipartInteractionResponse => {
+  if (Predicate.isString(input)) {
+    return body;
+  }
+
+  const files = Option.fromUndefinedOr(input.files);
+
+  return Option.isSome(files) && files.value.length > 0 ? withFiles(body, files.value) : body;
 };
 
 const buildReplyBuilderResponse = (
@@ -295,36 +320,48 @@ const buildUpdateBuilderResponse = (
   return built.files.length > 0 ? withFiles(body, built.files) : body;
 };
 
-function reply(input: InteractionResponseInput): ChannelMessageResponseBody;
-function reply(input: MessageBuilder): ChannelMessageResponseBody | MultipartInteractionResponse;
 function reply(
-  input: InteractionResponseInput | MessageBuilder,
+  input: string | InteractionResponseMessageOptionsWithoutFiles,
+): ChannelMessageResponseBody;
+function reply(
+  input: InteractionResponseInput,
+): ChannelMessageResponseBody | MultipartInteractionResponse;
+function reply(
+  input: InteractionResponseInput,
 ): ChannelMessageResponseBody | MultipartInteractionResponse {
   if (isMessageBuilder(input)) {
     return buildReplyBuilderResponse(input);
   }
 
-  return {
-    type: InteractionCallbackType.enums.ChannelMessageWithSource,
-    data: buildMessageCallbackData(input),
-  };
+  return wrapWithOptionalFiles(
+    {
+      type: InteractionCallbackType.enums.ChannelMessageWithSource,
+      data: buildMessageCallbackData(input),
+    },
+    input,
+  );
 }
 
-function ephemeral(input: InteractionResponseInput): ChannelMessageResponseBody;
 function ephemeral(
-  input: MessageBuilder,
+  input: string | InteractionResponseMessageOptionsWithoutFiles,
+): ChannelMessageResponseBody;
+function ephemeral(
+  input: InteractionResponseInput,
 ): ChannelMessageResponseBody | MultipartInteractionResponse;
 function ephemeral(
-  input: InteractionResponseInput | MessageBuilder,
+  input: InteractionResponseInput,
 ): ChannelMessageResponseBody | MultipartInteractionResponse {
   if (isMessageBuilder(input)) {
     return buildReplyBuilderResponse(input, true);
   }
 
-  return {
-    type: InteractionCallbackType.enums.ChannelMessageWithSource,
-    data: buildMessageCallbackData(input, true),
-  };
+  return wrapWithOptionalFiles(
+    {
+      type: InteractionCallbackType.enums.ChannelMessageWithSource,
+      data: buildMessageCallbackData(input, true),
+    },
+    input,
+  );
 }
 
 const defer = (options?: InteractionDeferOptions): DeferredChannelMessageResponseBody => {
@@ -347,11 +384,11 @@ const deferUpdate = (): DeferredUpdateResponseBody => ({
   type: InteractionCallbackType.enums.DeferredUpdateMessage,
 });
 
-function update(input: InteractionResponseInput): {
+function update(input: string | InteractionResponseMessageOptionsWithoutFiles): {
   readonly type: typeof InteractionCallbackType.enums.UpdateMessage;
   readonly data: InteractionMessageCallbackData;
 };
-function update(input: MessageBuilder):
+function update(input: InteractionResponseInput):
   | {
       readonly type: typeof InteractionCallbackType.enums.UpdateMessage;
       readonly data: InteractionMessageCallbackData;
@@ -359,17 +396,20 @@ function update(input: MessageBuilder):
   | MultipartInteractionResponse;
 function update(): UpdateMessageResponseBody;
 function update(
-  input?: InteractionResponseInput | MessageBuilder,
+  input?: InteractionResponseInput,
 ): UpdateMessageResponseBody | MultipartInteractionResponse {
   return Option.match(Option.fromUndefinedOr(input), {
     onNone: () => ({ type: InteractionCallbackType.enums.UpdateMessage }),
     onSome: (value) =>
       isMessageBuilder(value)
         ? buildUpdateBuilderResponse(value)
-        : {
-            type: InteractionCallbackType.enums.UpdateMessage,
-            data: buildMessageCallbackData(value),
-          },
+        : wrapWithOptionalFiles(
+            {
+              type: InteractionCallbackType.enums.UpdateMessage,
+              data: buildMessageCallbackData(value),
+            },
+            value,
+          ),
   });
 }
 

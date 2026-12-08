@@ -1,9 +1,17 @@
 import { Effect, Option } from "effect";
 import { describe, expect, test } from "tstyche";
 
-import { InteractionResponse, SlashCommand } from "#interactions";
+import { MessageBuilder } from "#builders";
+import {
+  type ChannelMessageResponseBody,
+  InteractionResponse,
+  type InteractionResponseInput,
+  type MultipartInteractionResponse,
+  SlashCommand,
+} from "#interactions";
 import type { GuildId } from "#model/guild";
 import type { UserId } from "#model/user";
+import type { UploadFile } from "#rest";
 
 describe("SlashCommand type-level inference", () => {
   test("infers required vs optional option types and narrows guild scope", () => {
@@ -27,5 +35,35 @@ describe("SlashCommand type-level inference", () => {
 
       return Effect.succeed(InteractionResponse.reply({ content: "Pong!" }));
     });
+  });
+});
+
+describe("InteractionResponse files and builder overloads", () => {
+  test("preserves narrowed JSON return types when files are omitted and widens when files or MessageBuilder are passed", () => {
+    const file: UploadFile = {
+      filename: "report.txt",
+      data: new Blob(["ok"]),
+    };
+
+    expect(InteractionResponse.reply("Pong!")).type.toBe<ChannelMessageResponseBody>();
+    expect(InteractionResponse.reply({ content: "Pong!" })).type.toBe<ChannelMessageResponseBody>();
+    expect(
+      InteractionResponse.ephemeral({ content: "Hidden" }),
+    ).type.toBe<ChannelMessageResponseBody>();
+
+    expect(InteractionResponse.reply({ content: "With file", files: [file] })).type.toBe<
+      ChannelMessageResponseBody | MultipartInteractionResponse
+    >();
+    expect(InteractionResponse.ephemeral({ content: "Secret file", files: [file] })).type.toBe<
+      ChannelMessageResponseBody | MultipartInteractionResponse
+    >();
+    expect(InteractionResponse.reply(MessageBuilder.content("From builder"))).type.toBe<
+      ChannelMessageResponseBody | MultipartInteractionResponse
+    >();
+
+    const dynamicInput: InteractionResponseInput = MessageBuilder.content("Dynamic");
+    expect(InteractionResponse.reply(dynamicInput)).type.toBe<
+      ChannelMessageResponseBody | MultipartInteractionResponse
+    >();
   });
 });
