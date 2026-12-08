@@ -1,4 +1,4 @@
-import { Predicate, Schema } from "effect";
+import { Predicate, Schema, SchemaTransformation } from "effect";
 import {
   ButtonComponent,
   ChannelSelectComponent,
@@ -175,16 +175,58 @@ export const UnknownComponentType = Schema.Int.check(
 
 export type UnknownComponentType = typeof UnknownComponentType.Type;
 
-/**
- * Catch-all inbound message component preserving raw wire fields for future Discord component types.
- */
-export const UnknownComponent = Schema.StructWithRest(
+const UnknownComponentRaw = Schema.Record(Schema.String, Schema.Unknown);
+
+type UnknownComponentRaw = typeof UnknownComponentRaw.Type;
+
+const UnknownComponentWire = Schema.StructWithRest(
   Schema.Struct({
-    _tag: Schema.tagDefaultOmit("Unknown"),
-    type: UnknownComponentType,
+    type: Schema.Int,
     id: Schema.optionalKey(Schema.Int),
   }),
-  [Schema.Record(Schema.String, Schema.Unknown)],
+  [UnknownComponentRaw],
+);
+
+const UnknownComponentDecoded = Schema.TaggedStruct("Unknown", {
+  type: Schema.Literal("unknown"),
+  rawType: UnknownComponentType,
+  id: Schema.optionalKey(Schema.Int),
+  raw: UnknownComponentRaw,
+});
+
+/**
+ * Catch-all inbound message component preserving raw wire fields for future Discord component types.
+ * Uses literal `type: "unknown"` so `ReceivedMessageComponent` keeps discriminated-union narrowing on `type`.
+ */
+export const UnknownComponent = UnknownComponentWire.pipe(
+  Schema.decodeTo(
+    UnknownComponentDecoded,
+    SchemaTransformation.transform<
+      typeof UnknownComponentDecoded.Encoded,
+      typeof UnknownComponentWire.Type
+    >({
+      decode: (wire) => {
+        const raw: UnknownComponentRaw = wire;
+
+        const base = {
+          _tag: "Unknown" as const,
+          type: "unknown" as const,
+          rawType: wire.type,
+          raw,
+        };
+
+        return wire.id !== undefined ? { ...base, id: wire.id } : base;
+      },
+      encode: (decoded) => {
+        const base = {
+          ...decoded.raw,
+          type: decoded.rawType,
+        };
+
+        return decoded.id !== undefined ? { ...base, id: decoded.id } : base;
+      },
+    }),
+  ),
 );
 
 export type UnknownComponent = typeof UnknownComponent.Type;

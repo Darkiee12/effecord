@@ -341,7 +341,7 @@ describe("message component unions", () => {
 
     const checkpoint = Schema.decodeSync(ReceivedMessageComponent)(checkpointWire);
 
-    if (!isUnknownComponent(checkpoint) && checkpoint.type === 20) {
+    if (checkpoint.type === 20) {
       expectTypeOf(checkpoint).toEqualTypeOf<CheckpointCardComponent>();
       expect(checkpoint.id).toBe(1);
       expect(checkpoint.checkpointData?.["version"]).toBe(1);
@@ -356,14 +356,50 @@ describe("message component unions", () => {
 
     expect(Predicate.isTagged(decodedFuture, "Unknown")).toBe(true);
 
-    if (isUnknownComponent(decodedFuture)) {
+    if (decodedFuture.type === "unknown") {
       expectTypeOf(decodedFuture).toEqualTypeOf<UnknownComponent>();
-      expect(Number(decodedFuture.type)).toBe(24);
+      expect(Number(decodedFuture.rawType)).toBe(24);
       expect(decodedFuture.id).toBe(7);
-      expect(decodedFuture["future_payload"]).toEqual({ nested: true });
+      expect(decodedFuture.raw["future_payload"]).toEqual({ nested: true });
+    } else {
+      throw new Error("Expected UnknownComponent");
     }
 
+    expect(isUnknownComponent(decodedFuture)).toBe(true);
     expect(Schema.encodeSync(ReceivedMessageComponent)(decodedFuture)).toEqual(futureWire);
+
+    const overflowMenuSectionWire = {
+      type: 9,
+      components: [{ type: 10, content: "**Deploy #4821 failed**" }],
+      accessory: {
+        type: 25,
+        groups: [
+          {
+            label: "Actions",
+            components: [
+              { type: 26, id: 3, label: "Redeploy", style: 1, custom_id: "deploy:4821:retry" },
+              { type: 26, id: 4, label: "View logs", style: 3, url: "https://example.com/logs" },
+            ],
+          },
+        ],
+      },
+    } as const;
+
+    const decodedOverflowSection =
+      Schema.decodeSync(ReceivedMessageComponent)(overflowMenuSectionWire);
+
+    if (decodedOverflowSection.type === 9 && decodedOverflowSection.accessory.type === "unknown") {
+      expect(Number(decodedOverflowSection.accessory.rawType)).toBe(25);
+      expect(decodedOverflowSection.accessory.raw["groups"]).toEqual(
+        overflowMenuSectionWire.accessory.groups,
+      );
+    } else {
+      throw new Error("Expected Section with UnknownComponent overflow menu accessory");
+    }
+
+    expect(Schema.encodeSync(ReceivedMessageComponent)(decodedOverflowSection)).toEqual(
+      overflowMenuSectionWire,
+    );
 
     const containerWithUnknown = Schema.decodeSync(ReceivedMessageComponent)({
       type: 17,

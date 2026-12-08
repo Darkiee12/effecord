@@ -411,7 +411,15 @@ describe("message object", () => {
     expect(Number(restMsg.type)).toBe(47);
     expect(restMsg.components).toHaveLength(2);
     expect(restMsg.components?.[0]?.type).toBe(20);
-    expect(Number(restMsg.components?.[1]?.type)).toBe(24);
+
+    const unknownComp = restMsg.components?.[1];
+
+    if (unknownComp?.type !== "unknown") {
+      throw new Error("Expected UnknownComponent");
+    }
+
+    expect(Number(unknownComp.rawType)).toBe(24);
+    expect(unknownComp.raw["experimental_flag"]).toBe(true);
     expect(Schema.encodeSync(Message)(restMsg)).toEqual(checkpointMessageWire);
 
     const gwMsg = Schema.decodeSync(GatewayMessage)(checkpointMessageWire);

@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Predicate, Schema, SchemaTransformation } from "effect";
 
 import { ApplicationId } from "#model/application";
 import {
@@ -381,6 +381,73 @@ export const ChannelSelectComponentInteractionData = Schema.Struct({
 export type ChannelSelectComponentInteractionData =
   typeof ChannelSelectComponentInteractionData.Type;
 
+const knownMessageComponentInteractionTypes = new Set<number>([2, 3, 5, 6, 7, 8]);
+
+/**
+ * Forward-compatible discriminator for unrecognized `MESSAGE_COMPONENT` interaction `component_type` integers.
+ * Rejects known component interaction types so malformed button or select payloads still fail validation.
+ */
+export const UnknownMessageComponentType = Schema.Int.check(
+  Schema.makeFilter(
+    (type) =>
+      !knownMessageComponentInteractionTypes.has(type) ||
+      "Expected an unknown message component interaction type",
+  ),
+).pipe(Schema.brand("UnknownMessageComponentType"));
+
+export type UnknownMessageComponentType = typeof UnknownMessageComponentType.Type;
+
+const UnknownInteractionRaw = Schema.Record(Schema.String, Schema.Unknown);
+
+type UnknownInteractionRaw = typeof UnknownInteractionRaw.Type;
+
+const UnknownMessageComponentInteractionDataWire = Schema.StructWithRest(
+  Schema.Struct({
+    custom_id: Schema.String,
+    component_type: Schema.Int,
+  }),
+  [UnknownInteractionRaw],
+);
+
+const UnknownMessageComponentInteractionDataDecoded = Schema.TaggedStruct("Unknown", {
+  componentType: Schema.Literal("unknown"),
+  rawComponentType: UnknownMessageComponentType,
+  customId: Schema.String,
+  raw: UnknownInteractionRaw,
+});
+
+/**
+ * Catch-all inbound `MESSAGE_COMPONENT` interaction payload preserving raw wire fields for future component types.
+ * Uses literal `componentType: "unknown"` so `MessageComponentInteractionData` keeps discriminated-union narrowing.
+ */
+export const UnknownMessageComponentInteractionData =
+  UnknownMessageComponentInteractionDataWire.pipe(
+    Schema.decodeTo(
+      UnknownMessageComponentInteractionDataDecoded,
+      SchemaTransformation.transform({
+        decode: (wire) => {
+          const raw: UnknownInteractionRaw = wire;
+
+          return {
+            _tag: "Unknown" as const,
+            componentType: "unknown" as const,
+            rawComponentType: wire.component_type,
+            customId: wire.custom_id,
+            raw,
+          };
+        },
+        encode: (decoded) => ({
+          ...decoded.raw,
+          custom_id: decoded.customId,
+          component_type: decoded.rawComponentType,
+        }),
+      }),
+    ),
+  );
+
+export type UnknownMessageComponentInteractionData =
+  typeof UnknownMessageComponentInteractionData.Type;
+
 export const MessageComponentInteractionData = Schema.Union([
   ButtonComponentInteractionData,
   StringSelectComponentInteractionData,
@@ -388,9 +455,18 @@ export const MessageComponentInteractionData = Schema.Union([
   RoleSelectComponentInteractionData,
   MentionableSelectComponentInteractionData,
   ChannelSelectComponentInteractionData,
+  UnknownMessageComponentInteractionData,
 ]);
 
 export type MessageComponentInteractionData = typeof MessageComponentInteractionData.Type;
+
+/**
+ * Refine an inbound `MessageComponentInteractionData` to `UnknownMessageComponentInteractionData`.
+ */
+export const isUnknownMessageComponentInteractionData: Predicate.Refinement<
+  MessageComponentInteractionData,
+  UnknownMessageComponentInteractionData
+> = (data): data is UnknownMessageComponentInteractionData => Predicate.isTagged(data, "Unknown");
 
 const customIdKey = { customId: "custom_id" } as const;
 
@@ -485,6 +561,81 @@ export const ModalSubmitCheckboxComponent = Schema.Struct({
 
 export type ModalSubmitCheckboxComponent = typeof ModalSubmitCheckboxComponent.Type;
 
+const knownModalSubmitLabelChildTypes = new Set<number>([3, 4, 5, 6, 7, 8, 19, 21, 22, 23]);
+
+/**
+ * Forward-compatible discriminator for unrecognized modal submit child component `type` integers.
+ * Rejects known modal child types so malformed inputs still fail validation.
+ */
+export const UnknownModalSubmitLabelChildType = Schema.Int.check(
+  Schema.makeFilter(
+    (type) =>
+      !knownModalSubmitLabelChildTypes.has(type) ||
+      "Expected an unknown modal submit child component type",
+  ),
+).pipe(Schema.brand("UnknownModalSubmitLabelChildType"));
+
+export type UnknownModalSubmitLabelChildType = typeof UnknownModalSubmitLabelChildType.Type;
+
+const UnknownModalSubmitLabelChildComponentWire = Schema.StructWithRest(
+  Schema.Struct({
+    type: Schema.Int,
+    id: Schema.optionalKey(Schema.Int),
+    custom_id: Schema.optionalKey(Schema.String),
+  }),
+  [UnknownInteractionRaw],
+);
+
+const UnknownModalSubmitLabelChildComponentDecoded = Schema.TaggedStruct("Unknown", {
+  type: Schema.Literal("unknown"),
+  rawType: UnknownModalSubmitLabelChildType,
+  id: Schema.optionalKey(Schema.Int),
+  customId: Schema.optionalKey(Schema.String),
+  raw: UnknownInteractionRaw,
+});
+
+/**
+ * Catch-all inbound modal submit child component preserving raw wire fields for future Discord modal inputs.
+ * Uses literal `type: "unknown"` so `ModalSubmitLabelChildComponent` keeps discriminated-union narrowing on `type`.
+ */
+export const UnknownModalSubmitLabelChildComponent = UnknownModalSubmitLabelChildComponentWire.pipe(
+  Schema.decodeTo(
+    UnknownModalSubmitLabelChildComponentDecoded,
+    SchemaTransformation.transform<
+      typeof UnknownModalSubmitLabelChildComponentDecoded.Encoded,
+      typeof UnknownModalSubmitLabelChildComponentWire.Type
+    >({
+      decode: (wire) => {
+        const raw: UnknownInteractionRaw = wire;
+
+        const base = {
+          _tag: "Unknown" as const,
+          type: "unknown" as const,
+          rawType: wire.type,
+          raw,
+        };
+
+        const withId = wire.id !== undefined ? { ...base, id: wire.id } : base;
+
+        return wire.custom_id !== undefined ? { ...withId, customId: wire.custom_id } : withId;
+      },
+      encode: (decoded) => {
+        const base = {
+          ...decoded.raw,
+          type: decoded.rawType,
+        };
+
+        const withId = decoded.id !== undefined ? { ...base, id: decoded.id } : base;
+
+        return decoded.customId !== undefined ? { ...withId, custom_id: decoded.customId } : withId;
+      },
+    }),
+  ),
+);
+
+export type UnknownModalSubmitLabelChildComponent =
+  typeof UnknownModalSubmitLabelChildComponent.Type;
+
 export const ModalSubmitLabelChildComponent = Schema.Union([
   ModalSubmitTextInputComponent,
   ModalSubmitStringSelectComponent,
@@ -496,14 +647,26 @@ export const ModalSubmitLabelChildComponent = Schema.Union([
   ModalSubmitRadioGroupComponent,
   ModalSubmitCheckboxGroupComponent,
   ModalSubmitCheckboxComponent,
+  UnknownModalSubmitLabelChildComponent,
 ]);
 
 export type ModalSubmitLabelChildComponent = typeof ModalSubmitLabelChildComponent.Type;
 
+/**
+ * Refine an inbound `ModalSubmitLabelChildComponent` to `UnknownModalSubmitLabelChildComponent`.
+ */
+export const isUnknownModalSubmitLabelChildComponent: Predicate.Refinement<
+  ModalSubmitLabelChildComponent,
+  UnknownModalSubmitLabelChildComponent
+> = (component): component is UnknownModalSubmitLabelChildComponent =>
+  Predicate.isTagged(component, "Unknown");
+
 export const ModalSubmitActionRowComponent = Schema.Struct({
   type: Schema.Literal(1),
   id: Schema.optionalKey(Schema.Int),
-  components: Schema.Array(ModalSubmitTextInputComponent),
+  components: Schema.Array(
+    Schema.Union([ModalSubmitTextInputComponent, UnknownModalSubmitLabelChildComponent]),
+  ),
 });
 
 export type ModalSubmitActionRowComponent = typeof ModalSubmitActionRowComponent.Type;
@@ -524,13 +687,91 @@ export const ModalSubmitLabelComponent = Schema.Struct({
 
 export type ModalSubmitLabelComponent = typeof ModalSubmitLabelComponent.Type;
 
+const knownModalSubmitComponentTypes = new Set<number>([1, 10, 18]);
+
+/**
+ * Forward-compatible discriminator for unrecognized top-level modal submit component `type` integers.
+ * Rejects known top-level modal component types so malformed rows or labels still fail validation.
+ */
+export const UnknownModalSubmitComponentType = Schema.Int.check(
+  Schema.makeFilter(
+    (type) =>
+      !knownModalSubmitComponentTypes.has(type) ||
+      "Expected an unknown top-level modal submit component type",
+  ),
+).pipe(Schema.brand("UnknownModalSubmitComponentType"));
+
+export type UnknownModalSubmitComponentType = typeof UnknownModalSubmitComponentType.Type;
+
+const UnknownModalSubmitComponentWire = Schema.StructWithRest(
+  Schema.Struct({
+    type: Schema.Int,
+    id: Schema.optionalKey(Schema.Int),
+  }),
+  [UnknownInteractionRaw],
+);
+
+const UnknownModalSubmitComponentDecoded = Schema.TaggedStruct("Unknown", {
+  type: Schema.Literal("unknown"),
+  rawType: UnknownModalSubmitComponentType,
+  id: Schema.optionalKey(Schema.Int),
+  raw: UnknownInteractionRaw,
+});
+
+/**
+ * Catch-all top-level inbound modal submit component preserving raw wire fields for future modal components.
+ * Uses literal `type: "unknown"` so `ModalSubmitComponent` keeps discriminated-union narrowing on `type`.
+ */
+export const UnknownModalSubmitComponent = UnknownModalSubmitComponentWire.pipe(
+  Schema.decodeTo(
+    UnknownModalSubmitComponentDecoded,
+    SchemaTransformation.transform<
+      typeof UnknownModalSubmitComponentDecoded.Encoded,
+      typeof UnknownModalSubmitComponentWire.Type
+    >({
+      decode: (wire) => {
+        const raw: UnknownInteractionRaw = wire;
+
+        const base = {
+          _tag: "Unknown" as const,
+          type: "unknown" as const,
+          rawType: wire.type,
+          raw,
+        };
+
+        return wire.id !== undefined ? { ...base, id: wire.id } : base;
+      },
+      encode: (decoded) => {
+        const base = {
+          ...decoded.raw,
+          type: decoded.rawType,
+        };
+
+        return decoded.id !== undefined ? { ...base, id: decoded.id } : base;
+      },
+    }),
+  ),
+);
+
+export type UnknownModalSubmitComponent = typeof UnknownModalSubmitComponent.Type;
+
 export const ModalSubmitComponent = Schema.Union([
   ModalSubmitActionRowComponent,
   ModalSubmitTextDisplayComponent,
   ModalSubmitLabelComponent,
+  UnknownModalSubmitComponent,
 ]);
 
 export type ModalSubmitComponent = typeof ModalSubmitComponent.Type;
+
+/**
+ * Refine an inbound `ModalSubmitComponent` to `UnknownModalSubmitComponent`.
+ */
+export const isUnknownModalSubmitComponent: Predicate.Refinement<
+  ModalSubmitComponent,
+  UnknownModalSubmitComponent
+> = (component): component is UnknownModalSubmitComponent =>
+  Predicate.isTagged(component, "Unknown");
 
 export const ModalSubmitInteractionData = Schema.Struct({
   customId: Schema.String,
