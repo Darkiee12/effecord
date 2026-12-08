@@ -189,10 +189,57 @@ export const UnknownComponent = Schema.StructWithRest(
 
 export type UnknownComponent = typeof UnknownComponent.Type;
 
+export const ReceivedActionRowChildComponent = Schema.Union([
+  ButtonComponent,
+  StringSelectComponent,
+  UserSelectComponent,
+  RoleSelectComponent,
+  MentionableSelectComponent,
+  ChannelSelectComponent,
+  UnknownComponent,
+]);
+
+export type ReceivedActionRowChildComponent = typeof ReceivedActionRowChildComponent.Type;
+
+export const ReceivedActionRowComponent = Schema.Struct({
+  type: Schema.Literal(1),
+  id: Schema.optionalKey(Schema.Int),
+  components: Schema.Array(ReceivedActionRowChildComponent).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(5),
+  ),
+});
+
+export type ReceivedActionRowComponent = typeof ReceivedActionRowComponent.Type;
+
+export const ReceivedSectionChildComponent = Schema.Union([TextDisplayComponent, UnknownComponent]);
+
+export type ReceivedSectionChildComponent = typeof ReceivedSectionChildComponent.Type;
+
+export const ReceivedSectionAccessoryComponent = Schema.Union([
+  ButtonComponent,
+  ThumbnailComponent,
+  UnknownComponent,
+]);
+
+export type ReceivedSectionAccessoryComponent = typeof ReceivedSectionAccessoryComponent.Type;
+
+export const ReceivedSectionComponent = Schema.Struct({
+  type: Schema.Literal(9),
+  id: Schema.optionalKey(Schema.Int),
+  components: Schema.Array(ReceivedSectionChildComponent).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(3),
+  ),
+  accessory: ReceivedSectionAccessoryComponent,
+});
+
+export type ReceivedSectionComponent = typeof ReceivedSectionComponent.Type;
+
 export const ReceivedContainerChildComponent = Schema.Union([
-  ActionRowComponent,
+  ReceivedActionRowComponent,
   TextDisplayComponent,
-  SectionComponent,
+  ReceivedSectionComponent,
   MediaGalleryComponent,
   SeparatorComponent,
   FileComponent,
@@ -221,14 +268,14 @@ export type ReceivedContainerComponent = typeof ReceivedContainerComponent.Type;
  * Extends outbound `MessageComponent` with read-only `CheckpointCardComponent` and `UnknownComponent`.
  */
 export const ReceivedMessageComponent = Schema.Union([
-  ActionRowComponent,
+  ReceivedActionRowComponent,
   ButtonComponent,
   StringSelectComponent,
   UserSelectComponent,
   RoleSelectComponent,
   MentionableSelectComponent,
   ChannelSelectComponent,
-  SectionComponent,
+  ReceivedSectionComponent,
   TextDisplayComponent,
   ThumbnailComponent,
   MediaGalleryComponent,

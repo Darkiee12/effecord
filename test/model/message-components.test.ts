@@ -367,11 +367,37 @@ describe("message component unions", () => {
 
     const containerWithUnknown = Schema.decodeSync(ReceivedMessageComponent)({
       type: 17,
-      components: [checkpointWire, futureWire],
+      components: [
+        checkpointWire,
+        futureWire,
+        { type: 1, components: [futureWire] },
+        { type: 9, components: [{ type: 10, content: "hi" }], accessory: futureWire },
+      ],
     });
 
     expect(containerWithUnknown.type).toBe(17);
 
+    const rowWithUnknown = Schema.decodeSync(ReceivedMessageComponent)({
+      type: 1,
+      components: [futureWire],
+    });
+
+    expect(rowWithUnknown.type).toBe(1);
+
+    const sectionWithUnknown = Schema.decodeSync(ReceivedMessageComponent)({
+      type: 9,
+      components: [futureWire],
+      accessory: futureWire,
+    });
+
+    expect(sectionWithUnknown.type).toBe(9);
+
+    expect(() =>
+      Schema.decodeSync(ReceivedMessageComponent)({
+        type: 1,
+        components: [{ type: 2, style: 99 }],
+      }),
+    ).toThrow();
     expect(() => Schema.decodeSync(ReceivedMessageComponent)({ type: 2, style: 99 })).toThrow();
     expect(() =>
       Schema.decodeSync(ReceivedMessageComponent)({ type: 10, custom_id: "x" }),
