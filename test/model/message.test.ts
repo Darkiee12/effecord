@@ -9,6 +9,7 @@ import {
   AttachmentFlags,
   Embed,
   EmbedType,
+  GatewayMessage,
   Message,
   MessageActivity,
   MessageCall,
@@ -19,6 +20,8 @@ import {
   MessageType,
   MentionChannel,
   Poll,
+  type ReceivedEmbedType,
+  type ReceivedMessageType,
   RoleSubscriptionData,
 } from "#model/message";
 
@@ -241,12 +244,18 @@ describe("embeds", () => {
     expect(embed.fields?.length).toBe(2);
     expect(embed.flags?.has("ContainsExplicitContent")).toBe(true);
     expect(Schema.encodeSync(Embed)(embed)).toEqual(wire);
-    expectTypeOf<Embed["type"]>().toEqualTypeOf<EmbedType | undefined>();
+    expectTypeOf<Embed["type"]>().toEqualTypeOf<ReceivedEmbedType | undefined>();
     expectTypeOf<Embed["timestamp"]>().toEqualTypeOf<DateTime.Utc | undefined>();
   });
 
-  test("rejects unknown embed types and oversized field lists", () => {
-    expect(() => Schema.decodeUnknownSync(Embed)({ type: "future" })).toThrow();
+  test("preserves unknown future embed types while keeping EmbedType strict and capping field lists", () => {
+    expect(() => Schema.decodeUnknownSync(EmbedType)("future")).toThrow();
+    expect(() => Schema.decodeSync(Embed)({ type: "" })).toThrow();
+
+    const futureEmbed = Schema.decodeSync(Embed)({ type: "auto_moderation_message" });
+    expect(String(futureEmbed.type)).toBe("auto_moderation_message");
+    expect(Schema.encodeSync(Embed)(futureEmbed)).toEqual({ type: "auto_moderation_message" });
+
     const fields = Array.from({ length: 26 }, (_, i) => ({ name: `n${i}`, value: "v" }));
     expect(() => Schema.decodeSync(Embed)({ fields })).toThrow();
     expect(() =>
@@ -374,7 +383,48 @@ describe("message object", () => {
     expect(DateTime.isUtc(message.timestamp)).toBe(true);
     expect(message.mentionEveryone).toBe(false);
     expect(Schema.encodeSync(Message)(message)).toEqual(minimalMessageWire);
-    expectTypeOf(message.type).toEqualTypeOf<MessageType>();
+    expectTypeOf(message.type).toEqualTypeOf<ReceivedMessageType>();
+  });
+
+  test("decodes CheckpointCard (type 20), unknown components, and future MessageType on REST and Gateway messages", () => {
+    const checkpointMessageWire = {
+      ...minimalMessageWire,
+      type: 47,
+      components: [
+        {
+          type: 20,
+          id: 1,
+          checkpoint_data: {
+            version: 1,
+            card_color_palette: 1,
+          },
+        },
+        {
+          type: 24,
+          id: 2,
+          experimental_flag: true,
+        },
+      ],
+    };
+
+    const restMsg = Schema.decodeSync(Message)(checkpointMessageWire);
+    expect(Number(restMsg.type)).toBe(47);
+    expect(restMsg.components).toHaveLength(2);
+    expect(restMsg.components?.[0]?.type).toBe(20);
+
+    const unknownComp = restMsg.components?.[1];
+
+    if (unknownComp?.type !== "unknown") {
+      throw new Error("Expected UnknownComponent");
+    }
+
+    expect(Number(unknownComp.rawType)).toBe(24);
+    expect(unknownComp.raw["experimental_flag"]).toBe(true);
+    expect(Schema.encodeSync(Message)(restMsg)).toEqual(checkpointMessageWire);
+
+    const gwMsg = Schema.decodeSync(GatewayMessage)(checkpointMessageWire);
+    expect(gwMsg.components).toHaveLength(2);
+    expect(() => Schema.decodeSync(Message)({ ...minimalMessageWire, type: -1 })).toThrow();
   });
 
   test("distinguishes absent, null, and present referenced messages", () => {
@@ -428,8 +478,9 @@ describe("message object", () => {
     >().toEqualTypeOf<RoleSubscriptionData>();
   });
 
-  test("rejects unknown message types and malformed payloads", () => {
-    expect(() => Schema.decodeUnknownSync(Message)({ ...minimalMessageWire, type: 13 })).toThrow();
+  test("rejects negative message types and malformed payloads", () => {
+    expect(() => Schema.decodeSync(Message)({ ...minimalMessageWire, type: -1 })).toThrow();
+    expect(() => Schema.decodeSync(Message)({ ...minimalMessageWire, type: 1.5 })).toThrow();
     expect(() =>
       Schema.decodeSync(Message)({ ...minimalMessageWire, edited_timestamp: "nope" }),
     ).toThrow();

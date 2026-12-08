@@ -44,3 +44,19 @@ export const MessageType = Schema.Enum({
 });
 
 export type MessageType = typeof MessageType.Type;
+
+const isKnownMessageType = Schema.is(MessageType);
+
+/**
+ * Forward-compatible discriminator for future non-negative Discord `MessageType` integers.
+ */
+export const UnknownMessageType = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(0),
+  Schema.makeFilter((type) => !isKnownMessageType(type) || "Expected an unknown message type"),
+).pipe(Schema.brand("UnknownMessageType"));
+
+export type UnknownMessageType = typeof UnknownMessageType.Type;
+
+export const ReceivedMessageType = Schema.Union([MessageType, UnknownMessageType]);
+
+export type ReceivedMessageType = typeof ReceivedMessageType.Type;

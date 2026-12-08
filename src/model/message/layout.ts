@@ -1,7 +1,8 @@
-import { Schema } from "effect";
+import { Predicate, Schema, SchemaTransformation } from "effect";
 import {
   ButtonComponent,
   ChannelSelectComponent,
+  CheckpointCardComponent,
   MentionableSelectComponent,
   RoleSelectComponent,
   SeparatorSpacing,
@@ -138,9 +139,6 @@ export const ContainerComponent = Schema.Struct({
 
 export type ContainerComponent = typeof ContainerComponent.Type;
 
-// Every component allowed in a message (top level or nested). Modal-only
-// components (Label, TextInput, FileUpload, RadioGroup, CheckboxGroup,
-// Checkbox) are excluded; see ModalComponent in ./components.
 export const MessageComponent = Schema.Union([
   ActionRowComponent,
   ButtonComponent,
@@ -159,3 +157,179 @@ export const MessageComponent = Schema.Union([
 ]);
 
 export type MessageComponent = typeof MessageComponent.Type;
+
+const knownReceivedComponentTypes = new Set<number>([
+  1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17, 20,
+]);
+
+/**
+ * Forward-compatible discriminator for unrecognized inbound component type integers.
+ * Rejects known component types so malformed known payloads never bypass strict validation.
+ */
+export const UnknownComponentType = Schema.Int.check(
+  Schema.makeFilter(
+    (type) =>
+      !knownReceivedComponentTypes.has(type) || "Expected an unknown message component type",
+  ),
+).pipe(Schema.brand("UnknownComponentType"));
+
+export type UnknownComponentType = typeof UnknownComponentType.Type;
+
+const UnknownComponentRaw = Schema.Record(Schema.String, Schema.Unknown);
+
+type UnknownComponentRaw = typeof UnknownComponentRaw.Type;
+
+const UnknownComponentWire = Schema.StructWithRest(
+  Schema.Struct({
+    type: Schema.Int,
+    id: Schema.optionalKey(Schema.Int),
+  }),
+  [UnknownComponentRaw],
+);
+
+const UnknownComponentDecoded = Schema.TaggedStruct("Unknown", {
+  type: Schema.Literal("unknown"),
+  rawType: UnknownComponentType,
+  id: Schema.optionalKey(Schema.Int),
+  raw: UnknownComponentRaw,
+});
+
+/**
+ * Catch-all inbound message component preserving raw wire fields for future Discord component types.
+ * Uses literal `type: "unknown"` so `ReceivedMessageComponent` keeps discriminated-union narrowing on `type`.
+ */
+export const UnknownComponent = UnknownComponentWire.pipe(
+  Schema.decodeTo(
+    UnknownComponentDecoded,
+    SchemaTransformation.transform<
+      typeof UnknownComponentDecoded.Encoded,
+      typeof UnknownComponentWire.Type
+    >({
+      decode: (wire) => {
+        const raw: UnknownComponentRaw = wire;
+
+        const base = {
+          _tag: "Unknown" as const,
+          type: "unknown" as const,
+          rawType: wire.type,
+          raw,
+        };
+
+        return wire.id !== undefined ? { ...base, id: wire.id } : base;
+      },
+      encode: (decoded) => {
+        const base = {
+          ...decoded.raw,
+          type: decoded.rawType,
+        };
+
+        return decoded.id !== undefined ? { ...base, id: decoded.id } : base;
+      },
+    }),
+  ),
+);
+
+export type UnknownComponent = typeof UnknownComponent.Type;
+
+export const ReceivedActionRowChildComponent = Schema.Union([
+  ButtonComponent,
+  StringSelectComponent,
+  UserSelectComponent,
+  RoleSelectComponent,
+  MentionableSelectComponent,
+  ChannelSelectComponent,
+  UnknownComponent,
+]);
+
+export type ReceivedActionRowChildComponent = typeof ReceivedActionRowChildComponent.Type;
+
+export const ReceivedActionRowComponent = Schema.Struct({
+  type: Schema.Literal(1),
+  id: Schema.optionalKey(Schema.Int),
+  components: Schema.Array(ReceivedActionRowChildComponent).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(5),
+  ),
+});
+
+export type ReceivedActionRowComponent = typeof ReceivedActionRowComponent.Type;
+
+export const ReceivedSectionChildComponent = Schema.Union([TextDisplayComponent, UnknownComponent]);
+
+export type ReceivedSectionChildComponent = typeof ReceivedSectionChildComponent.Type;
+
+export const ReceivedSectionAccessoryComponent = Schema.Union([
+  ButtonComponent,
+  ThumbnailComponent,
+  UnknownComponent,
+]);
+
+export type ReceivedSectionAccessoryComponent = typeof ReceivedSectionAccessoryComponent.Type;
+
+export const ReceivedSectionComponent = Schema.Struct({
+  type: Schema.Literal(9),
+  id: Schema.optionalKey(Schema.Int),
+  components: Schema.Array(ReceivedSectionChildComponent).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(3),
+  ),
+  accessory: ReceivedSectionAccessoryComponent,
+});
+
+export type ReceivedSectionComponent = typeof ReceivedSectionComponent.Type;
+
+export const ReceivedContainerChildComponent = Schema.Union([
+  ReceivedActionRowComponent,
+  TextDisplayComponent,
+  ReceivedSectionComponent,
+  MediaGalleryComponent,
+  SeparatorComponent,
+  FileComponent,
+  CheckpointCardComponent,
+  UnknownComponent,
+]);
+
+export type ReceivedContainerChildComponent = typeof ReceivedContainerChildComponent.Type;
+
+export const ReceivedContainerComponent = Schema.Struct({
+  type: Schema.Literal(17),
+  id: Schema.optionalKey(Schema.Int),
+  components: Schema.Array(ReceivedContainerChildComponent),
+  accentColor: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+  spoiler: Schema.optionalKey(Schema.Boolean),
+}).pipe(
+  Schema.encodeKeys({
+    accentColor: "accent_color",
+  }),
+);
+
+export type ReceivedContainerComponent = typeof ReceivedContainerComponent.Type;
+
+/**
+ * Inbound message component union decoded on received `Message` and `SnapshotMessage` payloads.
+ * Extends outbound `MessageComponent` with read-only `CheckpointCardComponent` and `UnknownComponent`.
+ */
+export const ReceivedMessageComponent = Schema.Union([
+  ReceivedActionRowComponent,
+  ButtonComponent,
+  StringSelectComponent,
+  UserSelectComponent,
+  RoleSelectComponent,
+  MentionableSelectComponent,
+  ChannelSelectComponent,
+  ReceivedSectionComponent,
+  TextDisplayComponent,
+  ThumbnailComponent,
+  MediaGalleryComponent,
+  FileComponent,
+  SeparatorComponent,
+  ReceivedContainerComponent,
+  CheckpointCardComponent,
+  UnknownComponent,
+]);
+
+export type ReceivedMessageComponent = typeof ReceivedMessageComponent.Type;
+
+export const isUnknownComponent = (
+  component: ReceivedMessageComponent,
+): component is UnknownComponent => Predicate.isTagged(component, "Unknown");

@@ -417,4 +417,54 @@ describe("ModalFields", () => {
     expect(fromEmpty.raw).toEqual([]);
     expect(fromEmpty.get("summary")).toEqual(Option.none());
   });
+
+  test("preserves unknown top-level and label-child modal components without breaking typed getters", () => {
+    const interaction = decodeModalInteraction(
+      makeModalWire([
+        {
+          type: ComponentType.enums.Label,
+          component: {
+            type: ComponentType.enums.TextInput,
+            custom_id: "title",
+            value: "Theme",
+          },
+        },
+        {
+          type: ComponentType.enums.Label,
+          component: {
+            type: 24,
+            custom_id: "accent_color",
+            value: "#ff00aa",
+          },
+        },
+        {
+          type: ComponentType.enums.Label,
+          component: {
+            type: 27,
+            readonly_preview: true,
+          },
+        },
+        {
+          type: 99,
+          id: 5,
+          extra: "banner",
+        },
+      ]),
+    );
+
+    const fields = ModalFields.from(interaction);
+
+    expect(fields.raw).toHaveLength(4);
+    expect(fields.getText("title")).toEqual(Option.some("Theme"));
+    expect(fields.getText("accent_color")).toEqual(Option.none());
+
+    const rawAccent = fields.get("accent_color");
+
+    if (Option.isNone(rawAccent) || rawAccent.value.type !== "unknown") {
+      throw new Error("Expected unknown modal label child");
+    }
+
+    expect(Number(rawAccent.value.rawType)).toBe(24);
+    expect(rawAccent.value.raw["value"]).toBe("#ff00aa");
+  });
 });

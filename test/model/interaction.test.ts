@@ -30,6 +30,9 @@ import {
   InteractionId,
   InteractionToken,
   InteractionType,
+  isUnknownMessageComponentInteractionData,
+  isUnknownModalSubmitComponent,
+  isUnknownModalSubmitLabelChildComponent,
   Locale,
   LocalizationMap,
   type MessageComponentInteraction,
@@ -805,6 +808,116 @@ describe("interaction schemas", () => {
 
     expectTypeOf(uploadLabel.component.values).toEqualTypeOf<ReadonlyArray<AttachmentId>>();
     expect(Schema.encodeSync(Interaction)(decodedV2)).toEqual(v2ModalWire);
+  });
+
+  test("decodes unknown message component and modal submit component types while rejecting malformed known payloads", () => {
+    const overflowClickWire = {
+      id: "900",
+      application_id: "800",
+      type: 3,
+      token: "overflow-token",
+      version: 1,
+      message: messageWire,
+      data: {
+        custom_id: "deploy:4821:retry",
+        component_type: 26,
+        group_index: 0,
+      },
+    } as const;
+
+    const decodedOverflow = Schema.decodeSync(Interaction)(overflowClickWire);
+
+    if (decodedOverflow.type !== 3 || decodedOverflow.data.componentType !== "unknown") {
+      throw new Error("Expected unknown message component interaction data");
+    }
+
+    expect(isUnknownMessageComponentInteractionData(decodedOverflow.data)).toBe(true);
+    expect(decodedOverflow.data.customId).toBe("deploy:4821:retry");
+    expect(Number(decodedOverflow.data.rawComponentType)).toBe(26);
+    expect(decodedOverflow.data.raw["group_index"]).toBe(0);
+    expect(Schema.encodeSync(Interaction)(decodedOverflow)).toEqual(overflowClickWire);
+
+    const futureModalWire = {
+      id: "901",
+      application_id: "800",
+      type: 5,
+      token: "modal-token",
+      version: 1,
+      data: {
+        custom_id: "theme_modal",
+        components: [
+          {
+            type: 18,
+            id: 1,
+            component: { type: 24, id: 2, custom_id: "accent", color: 0xff00aa },
+          },
+          {
+            type: 1,
+            components: [{ type: 24, custom_id: "legacy_color", color: 0x00ffaa }],
+          },
+          {
+            type: 99,
+            id: 9,
+            banner: "preview",
+          },
+        ],
+      },
+    } as const;
+
+    const decodedModal = Schema.decodeSync(Interaction)(futureModalWire);
+
+    if (decodedModal.type !== 5) {
+      throw new Error("Expected ModalSubmitInteraction");
+    }
+
+    const colorLabel = decodedModal.data.components[0];
+
+    if (colorLabel?.type !== 18 || colorLabel.component.type !== "unknown") {
+      throw new Error("Expected unknown modal label child");
+    }
+
+    expect(isUnknownModalSubmitLabelChildComponent(colorLabel.component)).toBe(true);
+    expect(Number(colorLabel.component.rawType)).toBe(24);
+    expect(colorLabel.component.customId).toBe("accent");
+    expect(colorLabel.component.raw["color"]).toBe(0xff00aa);
+
+    const topLevelUnknown = decodedModal.data.components[2];
+
+    if (topLevelUnknown?.type !== "unknown") {
+      throw new Error("Expected unknown top-level modal submit component");
+    }
+
+    expect(isUnknownModalSubmitComponent(topLevelUnknown)).toBe(true);
+    expect(Number(topLevelUnknown.rawType)).toBe(99);
+    expect(topLevelUnknown.raw["banner"]).toBe("preview");
+    expect(Schema.encodeSync(Interaction)(decodedModal)).toEqual(futureModalWire);
+
+    expect(() =>
+      Schema.decodeSync(Interaction)({
+        id: "902",
+        application_id: "800",
+        type: 5,
+        token: "bad-modal",
+        version: 1,
+        data: {
+          custom_id: "bad",
+          components: [{ type: 18, component: { type: 4, custom_id: "bio" } }],
+        },
+      }),
+    ).toThrow();
+    expect(() =>
+      Schema.decodeSync(Interaction)({
+        id: "903",
+        application_id: "800",
+        type: 5,
+        token: "bad-label",
+        version: 1,
+        data: {
+          custom_id: "bad",
+          components: [{ type: 18 }],
+        },
+      }),
+    ).toThrow();
   });
 
   test("rejects malformed interaction payloads", () => {

@@ -647,6 +647,17 @@ describe("Command context narrowing and router dispatch", () => {
         .pipe(Effect.flip),
     );
 
+    const unmatchedUnknownComponent = await Effect.runPromise(
+      router
+        .dispatch(
+          decodeInteraction({
+            ...buttonWire("role:should-not-match-select"),
+            data: { custom_id: "role:should-not-match-select", component_type: 26 },
+          }),
+        )
+        .pipe(Effect.flip),
+    );
+
     expect(btnRes).toEqual({
       type: InteractionCallbackType.enums.UpdateMessage,
       data: { content: "clicked:confirm" },
@@ -664,6 +675,7 @@ describe("Command context narrowing and router dispatch", () => {
       data: { choices: [{ name: "Result for eff", value: "eff" }] },
     });
     expect(unmatchedBtn).toBeInstanceOf(InteractionNotFoundError);
+    expect(unmatchedUnknownComponent).toBeInstanceOf(InteractionNotFoundError);
   });
 
   test("syncGlobal and syncGuild overwrite commands via DiscordRest", async () => {

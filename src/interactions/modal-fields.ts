@@ -1,11 +1,14 @@
 import { Array as Arr, HashMap, Match, Option } from "effect";
 
 import type { ChannelId } from "#model/channel";
-import type {
-  ModalSubmitComponent,
-  ModalSubmitInteraction,
-  ModalSubmitInteractionData,
-  ModalSubmitLabelChildComponent,
+import {
+  isUnknownModalSubmitComponent,
+  isUnknownModalSubmitLabelChildComponent,
+  type ModalSubmitComponent,
+  type ModalSubmitInteraction,
+  type ModalSubmitInteractionData,
+  type ModalSubmitLabelChildComponent,
+  type UnknownModalSubmitLabelChildComponent,
 } from "#model/interaction";
 import { type AttachmentId, ComponentType } from "#model/message";
 import type { RoleId } from "#model/role";
@@ -47,10 +50,16 @@ const isComponentList = (
 const extractRaw = (source: ModalFieldsSource): ReadonlyArray<ModalSubmitComponent> =>
   isComponentList(source) ? source : "data" in source ? source.data.components : source.components;
 
+type KnownModalSubmitLabelChildComponent = Exclude<
+  ModalSubmitLabelChildComponent,
+  UnknownModalSubmitLabelChildComponent
+>;
+
 const flattenModalComponent = (
   component: ModalSubmitComponent,
 ): ReadonlyArray<ModalSubmitLabelChildComponent> =>
   Match.value(component).pipe(
+    Match.when(isUnknownModalSubmitComponent, () => []),
     Match.when({ type: ComponentType.enums.Label }, (label) => [label.component]),
     Match.when({ type: ComponentType.enums.ActionRow }, (row) => row.components),
     Match.when({ type: ComponentType.enums.TextDisplay }, () => []),
@@ -59,60 +68,66 @@ const flattenModalComponent = (
 
 const indexByCustomId = (
   raw: ReadonlyArray<ModalSubmitComponent>,
-): HashMap.HashMap<string, ModalSubmitLabelChildComponent> =>
-  HashMap.fromIterable(
-    Arr.map(
-      Arr.flatMap(raw, flattenModalComponent),
-      (child): readonly [string, ModalSubmitLabelChildComponent] => [child.customId, child],
+): HashMap.HashMap<string, ModalSubmitLabelChildComponent> => {
+  const children = Arr.flatMap(raw, flattenModalComponent);
+
+  return HashMap.fromIterable(
+    Arr.flatMap(
+      children,
+      (
+        child: ModalSubmitLabelChildComponent,
+      ): ReadonlyArray<readonly [string, ModalSubmitLabelChildComponent]> =>
+        child.customId !== undefined ? [[child.customId, child]] : [],
     ),
   );
+};
 
-const matchText = Match.type<ModalSubmitLabelChildComponent>().pipe(
+const matchText = Match.type<KnownModalSubmitLabelChildComponent>().pipe(
   Match.when({ type: ComponentType.enums.TextInput }, (c) => Option.some(c.value)),
   Match.orElse(() => Option.none()),
 );
 
-const matchStringSelect = Match.type<ModalSubmitLabelChildComponent>().pipe(
+const matchStringSelect = Match.type<KnownModalSubmitLabelChildComponent>().pipe(
   Match.when({ type: ComponentType.enums.StringSelect }, (c) => Option.some(c.values)),
   Match.orElse(() => Option.none()),
 );
 
-const matchUsers = Match.type<ModalSubmitLabelChildComponent>().pipe(
+const matchUsers = Match.type<KnownModalSubmitLabelChildComponent>().pipe(
   Match.when({ type: ComponentType.enums.UserSelect }, (c) => Option.some(c.values)),
   Match.orElse(() => Option.none()),
 );
 
-const matchRoles = Match.type<ModalSubmitLabelChildComponent>().pipe(
+const matchRoles = Match.type<KnownModalSubmitLabelChildComponent>().pipe(
   Match.when({ type: ComponentType.enums.RoleSelect }, (c) => Option.some(c.values)),
   Match.orElse(() => Option.none()),
 );
 
-const matchMentionables = Match.type<ModalSubmitLabelChildComponent>().pipe(
+const matchMentionables = Match.type<KnownModalSubmitLabelChildComponent>().pipe(
   Match.when({ type: ComponentType.enums.MentionableSelect }, (c) => Option.some(c.values)),
   Match.orElse(() => Option.none()),
 );
 
-const matchChannels = Match.type<ModalSubmitLabelChildComponent>().pipe(
+const matchChannels = Match.type<KnownModalSubmitLabelChildComponent>().pipe(
   Match.when({ type: ComponentType.enums.ChannelSelect }, (c) => Option.some(c.values)),
   Match.orElse(() => Option.none()),
 );
 
-const matchFiles = Match.type<ModalSubmitLabelChildComponent>().pipe(
+const matchFiles = Match.type<KnownModalSubmitLabelChildComponent>().pipe(
   Match.when({ type: ComponentType.enums.FileUpload }, (c) => Option.some(c.values)),
   Match.orElse(() => Option.none()),
 );
 
-const matchRadio = Match.type<ModalSubmitLabelChildComponent>().pipe(
+const matchRadio = Match.type<KnownModalSubmitLabelChildComponent>().pipe(
   Match.when({ type: ComponentType.enums.RadioGroup }, (c) => Option.fromNullOr(c.value)),
   Match.orElse(() => Option.none()),
 );
 
-const matchCheckboxGroup = Match.type<ModalSubmitLabelChildComponent>().pipe(
+const matchCheckboxGroup = Match.type<KnownModalSubmitLabelChildComponent>().pipe(
   Match.when({ type: ComponentType.enums.CheckboxGroup }, (c) => Option.some(c.values)),
   Match.orElse(() => Option.none()),
 );
 
-const matchCheckbox = Match.type<ModalSubmitLabelChildComponent>().pipe(
+const matchCheckbox = Match.type<KnownModalSubmitLabelChildComponent>().pipe(
   Match.when({ type: ComponentType.enums.Checkbox }, (c) => Option.some(c.value)),
   Match.orElse(() => Option.none()),
 );
@@ -120,10 +135,12 @@ const matchCheckbox = Match.type<ModalSubmitLabelChildComponent>().pipe(
 const makeExtractor =
   <A>(
     byId: HashMap.HashMap<string, ModalSubmitLabelChildComponent>,
-    matcher: (component: ModalSubmitLabelChildComponent) => Option.Option<A>,
+    matcher: (component: KnownModalSubmitLabelChildComponent) => Option.Option<A>,
   ) =>
   (customId: string): Option.Option<A> =>
-    Option.flatMap(HashMap.get(byId, customId), matcher);
+    Option.flatMap(HashMap.get(byId, customId), (component) =>
+      isUnknownModalSubmitLabelChildComponent(component) ? Option.none() : matcher(component),
+    );
 
 const from = (source: ModalFieldsSource): ModalFields => {
   const raw = extractRaw(source);

@@ -28,12 +28,14 @@ import {
   InteractionType,
   interactionUser,
   isPrivateContext,
+  isUnknownMessageComponentInteractionData,
   type MessageComponentInteraction,
   type MessageComponentInteractionData,
   type ModalSubmitInteraction,
   type ModalSubmitInteractionData,
   type NumberCommandInteractionOption,
   type StringCommandInteractionOption,
+  type UnknownMessageComponentInteractionData,
 } from "#model/interaction";
 import { type AttachmentId, ComponentType, type Message } from "#model/message";
 import type { PermissionFlag, PermissionFlags } from "#model/permission";
@@ -69,11 +71,11 @@ export type CommandOptionSource =
   | ReadonlyArray<ApplicationCommandInteractionDataOption>;
 
 /**
- * Select component payload narrowed by excluding button interactions from `MessageComponentInteractionData`.
+ * Select component payload narrowed by excluding button and unknown component interactions from `MessageComponentInteractionData`.
  */
 export type SelectComponentInteractionData = Exclude<
   MessageComponentInteractionData,
-  ButtonComponentInteractionData
+  ButtonComponentInteractionData | UnknownMessageComponentInteractionData
 >;
 
 /**
@@ -650,10 +652,14 @@ export const Component = {
     ) => Effect.Effect<InteractionHandlerOutput<E, R>, E, R>,
   ): ComponentRoute<E, R> => ({
     matches: (interaction) =>
+      !isUnknownMessageComponentInteractionData(interaction.data) &&
       interaction.data.componentType === ComponentType.enums.Button &&
       matchesString(match, interaction.data.customId),
     handle: (interaction) =>
       Match.value(interaction.data).pipe(
+        Match.when(isUnknownMessageComponentInteractionData, () =>
+          Effect.die("Button component route invoked with unknown component interaction data"),
+        ),
         Match.when({ componentType: ComponentType.enums.Button }, (data) =>
           handler(buildMessageComponentContext(interaction, data)),
         ),
@@ -670,10 +676,14 @@ export const Component = {
     ) => Effect.Effect<InteractionHandlerOutput<E, R>, E, R>,
   ): ComponentRoute<E, R> => ({
     matches: (interaction) =>
+      !isUnknownMessageComponentInteractionData(interaction.data) &&
       interaction.data.componentType !== ComponentType.enums.Button &&
       matchesString(match, interaction.data.customId),
     handle: (interaction) =>
       Match.value(interaction.data).pipe(
+        Match.when(isUnknownMessageComponentInteractionData, () =>
+          Effect.die("Select component route invoked with unknown component interaction data"),
+        ),
         Match.when({ componentType: ComponentType.enums.Button }, () =>
           Effect.die("Select component route invoked with button interaction data"),
         ),

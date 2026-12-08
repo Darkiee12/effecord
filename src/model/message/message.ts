@@ -14,11 +14,11 @@ import { Attachment } from "./attachment";
 import { MessageApplication } from "./application";
 import { Embed } from "./embed";
 import { MessageFlags } from "./flags";
-import { MessageComponent } from "./layout";
+import { ReceivedMessageComponent } from "./layout";
 import { MessageId } from "./id";
 import { Poll } from "./poll";
 import { MentionChannel, MessageActivity, MessageReference, MessageSnapshot } from "./reference";
-import { MessageType } from "./type";
+import { ReceivedMessageType } from "./type";
 
 export { WebhookId };
 
@@ -98,7 +98,7 @@ const messageBaseFields = {
   nonce: Schema.optionalKey(Schema.Union([Schema.Int, Schema.String])),
   pinned: Schema.Boolean,
   webhookId: Schema.optionalKey(WebhookId),
-  type: MessageType,
+  type: ReceivedMessageType,
   activity: Schema.optionalKey(MessageActivity),
   // Partial application: Rich Presence embeds carry only the display subset
   // (see ./application.ts). Full application payloads also decode.
@@ -116,7 +116,7 @@ const messageBaseFields = {
   // the channel thread schemas have no member field, so decoding through
   // them would strip it; Unknown preserves the wire value.
   thread: Schema.optionalKey(Schema.Unknown),
-  components: Schema.optionalKey(Schema.Array(MessageComponent)),
+  components: Schema.optionalKey(Schema.Array(ReceivedMessageComponent)),
   stickerItems: Schema.optionalKey(Schema.Array(StickerItem)),
   // Deprecated sticker array.
   stickers: Schema.optionalKey(Schema.Array(Sticker)),
