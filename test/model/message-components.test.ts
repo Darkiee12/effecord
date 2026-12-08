@@ -1,16 +1,18 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
-import { Schema } from "effect";
+import { Predicate, Schema } from "effect";
 import {
   ActionRowComponent,
   ButtonComponent,
   CheckboxComponent,
   CheckboxGroupComponent,
+  CheckpointCardComponent,
   ChannelSelectComponent,
   ComponentType,
   ContainerComponent,
   FileComponent,
   FileUploadComponent,
   InteractiveButtonComponent,
+  isUnknownComponent,
   LabelComponent,
   LinkButtonComponent,
   MediaGalleryComponent,
@@ -19,6 +21,7 @@ import {
   ModalComponent,
   PremiumButtonComponent,
   RadioGroupComponent,
+  ReceivedMessageComponent,
   RoleSelectComponent,
   SectionComponent,
   SeparatorComponent,
@@ -27,6 +30,7 @@ import {
   TextDisplayComponent,
   TextInputComponent,
   ThumbnailComponent,
+  UnknownComponent,
   UserSelectComponent,
 } from "#model/message";
 
@@ -38,11 +42,12 @@ describe("component types", () => {
     expect(ComponentType.enums.Container).toBe(17);
     expect(ComponentType.enums.Label).toBe(18);
     expect(ComponentType.enums.FileUpload).toBe(19);
+    expect(ComponentType.enums.CheckpointCard).toBe(20);
     expect(ComponentType.enums.RadioGroup).toBe(21);
     expect(ComponentType.enums.CheckboxGroup).toBe(22);
     expect(ComponentType.enums.Checkbox).toBe(23);
 
-    for (const wire of [0, 15, 16, 20, 24, -1, 1.5, "1", null]) {
+    for (const wire of [0, 15, 16, 24, -1, 1.5, "1", null]) {
       expect(() => Schema.decodeUnknownSync(ComponentType)(wire)).toThrow();
     }
   });
@@ -318,5 +323,61 @@ describe("message component unions", () => {
     expect(Schema.encodeSync(ModalComponent)(Schema.decodeSync(ModalComponent)(label))).toEqual(
       label,
     );
+  });
+
+  test("decodes CheckpointCard (type 20) and preserves future UnknownComponent variants on ReceivedMessageComponent", () => {
+    const checkpointWire = {
+      type: 20,
+      id: 1,
+      checkpoint_data: {
+        version: 1,
+        character: { base: 1, outfit: 2 },
+        stats: { total_voice_minutes: 31082.4, power_level_percentile: 99.33 },
+        card_color_palette: 1,
+      },
+    } as const;
+
+    expect(() => Schema.decodeUnknownSync(MessageComponent)(checkpointWire)).toThrow();
+
+    const checkpoint = Schema.decodeSync(ReceivedMessageComponent)(checkpointWire);
+
+    if (!isUnknownComponent(checkpoint) && checkpoint.type === 20) {
+      expectTypeOf(checkpoint).toEqualTypeOf<CheckpointCardComponent>();
+      expect(checkpoint.id).toBe(1);
+      expect(checkpoint.checkpointData?.["version"]).toBe(1);
+    } else {
+      throw new Error("Expected CheckpointCardComponent");
+    }
+
+    expect(Schema.encodeSync(ReceivedMessageComponent)(checkpoint)).toEqual(checkpointWire);
+
+    const futureWire = { type: 24, id: 7, future_payload: { nested: true } };
+    const decodedFuture = Schema.decodeSync(ReceivedMessageComponent)(futureWire);
+
+    expect(Predicate.isTagged(decodedFuture, "Unknown")).toBe(true);
+
+    if (isUnknownComponent(decodedFuture)) {
+      expectTypeOf(decodedFuture).toEqualTypeOf<UnknownComponent>();
+      expect(Number(decodedFuture.type)).toBe(24);
+      expect(decodedFuture.id).toBe(7);
+      expect(decodedFuture["future_payload"]).toEqual({ nested: true });
+    }
+
+    expect(Schema.encodeSync(ReceivedMessageComponent)(decodedFuture)).toEqual(futureWire);
+
+    const containerWithUnknown = Schema.decodeSync(ReceivedMessageComponent)({
+      type: 17,
+      components: [checkpointWire, futureWire],
+    });
+
+    expect(containerWithUnknown.type).toBe(17);
+
+    expect(() => Schema.decodeSync(ReceivedMessageComponent)({ type: 2, style: 99 })).toThrow();
+    expect(() =>
+      Schema.decodeSync(ReceivedMessageComponent)({ type: 10, custom_id: "x" }),
+    ).toThrow();
+    expect(() =>
+      Schema.decodeUnknownSync(ReceivedMessageComponent)({ type: 20, id: "not-int" }),
+    ).toThrow();
   });
 });

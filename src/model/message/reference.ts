@@ -8,8 +8,8 @@ import { User } from "#model/user";
 import { Attachment } from "./attachment";
 import { Embed } from "./embed";
 import { MessageFlags } from "./flags";
-import { MessageComponent } from "./layout";
-import { MessageType } from "./type";
+import { ReceivedMessageComponent } from "./layout";
+import { ReceivedMessageType } from "./type";
 
 // https://docs.discord.com/developers/resources/message#message-reference-types
 export const MessageReferenceType = Schema.Enum({
@@ -80,7 +80,7 @@ export type MentionChannel = typeof MentionChannel.Type;
 // excluded. Nested snapshots are supported by Discord up to depth 1, so the
 // subset genuinely recurses through message_snapshots.
 const snapshotMessageBaseFields = {
-  type: MessageType,
+  type: ReceivedMessageType,
   content: Schema.String,
   embeds: Schema.optionalKey(Schema.Array(Embed)),
   attachments: Schema.optionalKey(Schema.Array(Attachment)),
@@ -91,7 +91,7 @@ const snapshotMessageBaseFields = {
   mentionRoles: Schema.optionalKey(Schema.Array(RoleId)),
   stickers: Schema.optionalKey(Schema.Array(Sticker)),
   stickerItems: Schema.optionalKey(Schema.Array(StickerItem)),
-  components: Schema.optionalKey(Schema.Array(MessageComponent)),
+  components: Schema.optionalKey(Schema.Array(ReceivedMessageComponent)),
 };
 
 const snapshotMessageKeys = {

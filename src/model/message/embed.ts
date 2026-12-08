@@ -17,6 +17,22 @@ export const EmbedType = Schema.Enum({
 
 export type EmbedType = typeof EmbedType.Type;
 
+const isKnownEmbedType = Schema.is(EmbedType);
+
+/**
+ * Forward-compatible discriminator for unrecognized Discord embed type strings.
+ */
+export const UnknownEmbedType = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.makeFilter((type) => !isKnownEmbedType(type) || "Expected an unknown embed type"),
+).pipe(Schema.brand("UnknownEmbedType"));
+
+export type UnknownEmbedType = typeof UnknownEmbedType.Type;
+
+export const ReceivedEmbedType = Schema.Union([EmbedType, UnknownEmbedType]);
+
+export type ReceivedEmbedType = typeof ReceivedEmbedType.Type;
+
 // https://docs.discord.com/developers/resources/message#embed-object-embed-flags
 export const EmbedFlag = HashMap.fromIterable([
   ["ContainsExplicitContent", 1 << 4],
@@ -144,7 +160,7 @@ export type EmbedField = typeof EmbedField.Type;
 // https://docs.discord.com/developers/resources/message#embed-object-embed-structure
 export const Embed = Schema.Struct({
   title: Schema.optionalKey(Schema.String),
-  type: Schema.optionalKey(EmbedType),
+  type: Schema.optionalKey(ReceivedEmbedType),
   description: Schema.optionalKey(Schema.String),
   url: Schema.optionalKey(Schema.String),
   timestamp: Schema.optionalKey(Schema.DateTimeUtcFromString),

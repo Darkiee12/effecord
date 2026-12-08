@@ -5,9 +5,6 @@ import { SkuId } from "#model/user";
 import { AttachmentId } from "./attachment";
 import * as BitSet from "#util/bitset";
 
-// https://docs.discord.com/developers/components/reference#component-object-component-types
-// Values 15, 16, 20 are unassigned in current docs. Strict: unknown integers
-// are rejected; extend this enum when Discord assigns them.
 export const ComponentType = Schema.Enum({
   ActionRow: 1,
   Button: 2,
@@ -26,6 +23,7 @@ export const ComponentType = Schema.Enum({
   Container: 17,
   Label: 18,
   FileUpload: 19,
+  CheckpointCard: 20,
   RadioGroup: 21,
   CheckboxGroup: 22,
   Checkbox: 23,
@@ -418,7 +416,18 @@ export const UnfurledMediaItem = Schema.Struct({
 
 export type UnfurledMediaItem = typeof UnfurledMediaItem.Type;
 
-// Modal-only components: Label plus everything it can wrap.
 export const ModalComponent = Schema.Union([LabelComponent, LabelChildComponent]);
 
 export type ModalComponent = typeof ModalComponent.Type;
+
+/**
+ * Discord first-party Checkpoint card component (`type: 20`), read-only on received messages.
+ * Keeps `checkpointData` open so seasonal schema revisions do not break message decoding.
+ */
+export const CheckpointCardComponent = Schema.Struct({
+  type: Schema.Literal(20),
+  id: Schema.optionalKey(Schema.Int),
+  checkpointData: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+}).pipe(Schema.encodeKeys({ checkpointData: "checkpoint_data" }));
+
+export type CheckpointCardComponent = typeof CheckpointCardComponent.Type;
