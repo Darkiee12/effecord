@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Option, Predicate, type Struct } from "effect";
+import { Array as Arr, Effect, Option, Predicate, Struct } from "effect";
 
 import {
   isMessageBuilder,
@@ -43,7 +43,7 @@ export interface BuildableModal {
 export type ModalInput = InteractionModalCallbackData | ModalBuilder | BuildableModal;
 
 /**
- * Options accepted by `InteractionResponse.reply`, `InteractionResponse.ephemeral`, and `InteractionResponse.update`.
+ * Options accepted by `InteractionResponse.reply` and `InteractionResponse.ephemeral`.
  */
 export interface InteractionResponseMessageOptions {
   readonly content?: string;
@@ -70,10 +70,37 @@ export type InteractionResponseMessageOptionsWithoutFiles = Omit<
 };
 
 /**
+ * Options accepted by `InteractionResponse.update` (excludes create-only `poll` payloads).
+ */
+export type InteractionResponseUpdateOptions = Omit<InteractionResponseMessageOptions, "poll"> & {
+  readonly poll?: never;
+};
+
+/**
+ * Update options without file uploads, guaranteeing a non-multipart JSON callback payload.
+ */
+export type InteractionResponseUpdateOptionsWithoutFiles = Omit<
+  InteractionResponseMessageOptions,
+  "files" | "poll"
+> & {
+  readonly files?: never;
+  readonly poll?: never;
+};
+
+/**
  * Shorthand string content, structured message options (optionally with files), or `MessageBuilder`
- * accepted by `InteractionResponse.reply`, `InteractionResponse.ephemeral`, and `InteractionResponse.update`.
+ * accepted by `InteractionResponse.reply` and `InteractionResponse.ephemeral`.
  */
 export type InteractionResponseInput = string | InteractionResponseMessageOptions | MessageBuilder;
+
+/**
+ * Shorthand string content, structured update options (optionally with files, excluding `poll`),
+ * or `MessageBuilder` accepted by `InteractionResponse.update`.
+ */
+export type InteractionResponseUpdateInput =
+  | string
+  | InteractionResponseUpdateOptions
+  | MessageBuilder;
 
 /**
  * Options accepted by `InteractionResponse.defer`.
@@ -213,6 +240,7 @@ const resolveModalData = (input: ModalInput): InteractionModalCallbackData => {
 const assignMessageCommonFields = (
   target: Struct.Mutable<InteractionMessageCallbackData>,
   options: InteractionResponseMessageOptions,
+  includePoll: boolean,
 ): void => {
   const content = Option.fromUndefinedOr(options.content);
 
@@ -250,16 +278,19 @@ const assignMessageCommonFields = (
     target.attachments = [...attachments.value];
   }
 
-  const poll = Option.fromUndefinedOr(options.poll);
+  if (includePoll) {
+    const poll = Option.fromUndefinedOr(options.poll);
 
-  if (Option.isSome(poll)) {
-    target.poll = poll.value;
+    if (Option.isSome(poll)) {
+      target.poll = poll.value;
+    }
   }
 };
 
 const buildMessageCallbackData = (
   input: string | InteractionResponseMessageOptions,
   forceEphemeral = false,
+  includePoll = true,
 ): InteractionMessageCallbackData => {
   if (Predicate.isString(input)) {
     const flags = composeFlags(Option.none(), forceEphemeral, false);
@@ -271,7 +302,7 @@ const buildMessageCallbackData = (
   }
 
   const data: Struct.Mutable<InteractionMessageCallbackData> = {};
-  assignMessageCommonFields(data, input);
+  assignMessageCommonFields(data, input, includePoll);
 
   const flags = composeFlags(
     Option.fromUndefinedOr(input.flags),
@@ -326,7 +357,7 @@ const buildUpdateBuilderResponse = (
 
   const body = {
     type: InteractionCallbackType.enums.UpdateMessage,
-    data: builder.toInteractionData(),
+    data: Struct.omit(builder.toInteractionData(), ["poll"]),
   };
 
   return built.files.length > 0 ? withFiles(body, built.files) : body;
@@ -396,11 +427,11 @@ const deferUpdate = (): DeferredUpdateResponseBody => ({
   type: InteractionCallbackType.enums.DeferredUpdateMessage,
 });
 
-function update(input: string | InteractionResponseMessageOptionsWithoutFiles): {
+function update(input: string | InteractionResponseUpdateOptionsWithoutFiles): {
   readonly type: typeof InteractionCallbackType.enums.UpdateMessage;
   readonly data: InteractionMessageCallbackData;
 };
-function update(input: InteractionResponseInput):
+function update(input: InteractionResponseUpdateInput):
   | {
       readonly type: typeof InteractionCallbackType.enums.UpdateMessage;
       readonly data: InteractionMessageCallbackData;
@@ -408,7 +439,7 @@ function update(input: InteractionResponseInput):
   | MultipartInteractionResponse;
 function update(): UpdateMessageResponseBody;
 function update(
-  input?: InteractionResponseInput,
+  input?: InteractionResponseUpdateInput,
 ): UpdateMessageResponseBody | MultipartInteractionResponse {
   return Option.match(Option.fromUndefinedOr(input), {
     onNone: () => ({ type: InteractionCallbackType.enums.UpdateMessage }),
@@ -418,7 +449,7 @@ function update(
         : wrapWithOptionalFiles(
             {
               type: InteractionCallbackType.enums.UpdateMessage,
-              data: buildMessageCallbackData(value),
+              data: buildMessageCallbackData(value, false, false),
             },
             value,
           ),

@@ -125,5 +125,13 @@ describe("MessageBuilder", () => {
       expect(reply.type).toBe(4);
       expect(reply.data.poll).toEqual(poll);
     }
+
+    const updated = InteractionResponse.update(builder.content("Updated text"));
+    expect(isMultipartInteractionResponse(updated)).toBe(false);
+
+    if (!isMultipartInteractionResponse(updated)) {
+      expect(updated.type).toBe(7);
+      expect(updated.data).toEqual({ content: "Updated text" });
+    }
   });
 });
