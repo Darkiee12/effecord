@@ -443,6 +443,82 @@ describe("InteractionResponse pure callback builders", () => {
     expect(multipartAndFollowup.files).toEqual([upload]);
   });
 
+  test("reply, ephemeral, and update accept inline files options and return multipart only when non-empty", () => {
+    const upload = {
+      data: new Blob(["report"], { type: "text/plain" }),
+      filename: "report.txt",
+    };
+
+    const replyWithFile = InteractionResponse.reply({
+      content: "Here is your report",
+      files: [upload],
+    });
+
+    expect(isMultipartInteractionResponse(replyWithFile)).toBe(true);
+
+    if (isMultipartInteractionResponse(replyWithFile)) {
+      expect(encodeResponse(replyWithFile.body)).toEqual({
+        type: InteractionCallbackType.enums.ChannelMessageWithSource,
+        data: { content: "Here is your report" },
+      });
+      expect(replyWithFile.files).toEqual([upload]);
+    }
+
+    const ephemeralWithFile = InteractionResponse.ephemeral({
+      content: "Secret report",
+      files: [upload],
+    });
+
+    expect(isMultipartInteractionResponse(ephemeralWithFile)).toBe(true);
+
+    if (isMultipartInteractionResponse(ephemeralWithFile)) {
+      expect(encodeResponse(ephemeralWithFile.body)).toEqual({
+        type: InteractionCallbackType.enums.ChannelMessageWithSource,
+        data: {
+          content: "Secret report",
+          flags: 1 << 6,
+        },
+      });
+      expect(ephemeralWithFile.files).toEqual([upload]);
+    }
+
+    const updateWithFile = InteractionResponse.update({
+      content: "Updated with attachment",
+      files: [upload],
+    });
+
+    expect(isMultipartInteractionResponse(updateWithFile)).toBe(true);
+
+    if (isMultipartInteractionResponse(updateWithFile)) {
+      expect(encodeResponse(updateWithFile.body)).toEqual({
+        type: InteractionCallbackType.enums.UpdateMessage,
+        data: { content: "Updated with attachment" },
+      });
+      expect(updateWithFile.files).toEqual([upload]);
+    }
+
+    const replyEmptyFiles = InteractionResponse.reply({
+      content: "No files attached",
+      files: [],
+    });
+
+    expect(isMultipartInteractionResponse(replyEmptyFiles)).toBe(false);
+
+    if (!isMultipartInteractionResponse(replyEmptyFiles)) {
+      expect(encodeResponse(replyEmptyFiles)).toEqual({
+        type: InteractionCallbackType.enums.ChannelMessageWithSource,
+        data: { content: "No files attached" },
+      });
+    }
+
+    const updateEmptyFiles = InteractionResponse.update({
+      content: "Updated without files",
+      files: [],
+    });
+
+    expect(isMultipartInteractionResponse(updateEmptyFiles)).toBe(false);
+  });
+
   test("integrates seamlessly with InteractionRouter and createInteractionHttpHandler", async () => {
     const keypair = await generateTestKeypair();
 
