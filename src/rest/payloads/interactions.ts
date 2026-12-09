@@ -8,6 +8,7 @@ import {
   LabelComponent,
   MessageComponent,
   MessageFlags,
+  PollCreateRequest,
   TextDisplayComponent,
   TextInputComponent,
 } from "#model/message";
@@ -41,6 +42,7 @@ const interactionMessageCallbackFields = {
   allowedMentions: Schema.optionalKey(AllowedMentions),
   flags: Schema.optionalKey(MessageFlags),
   components: Schema.optionalKey(Schema.Array(MessageComponent)),
+  poll: Schema.optionalKey(PollCreateRequest),
 };
 
 const interactionMessageCallbackKeys = {

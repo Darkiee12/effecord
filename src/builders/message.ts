@@ -14,6 +14,7 @@ import {
   type MessageFlags,
   type MessageId,
   type MessageReference,
+  type PollCreateRequest,
   type RoleSelectComponent,
   type StringSelectComponent,
   type UserSelectComponent,
@@ -55,6 +56,7 @@ export interface MessageBuilderInit {
   readonly stickerIds?: ReadonlyArray<StickerId>;
   readonly flags?: MessageFlags;
   readonly files?: ReadonlyArray<MessageFileInput>;
+  readonly poll?: PollCreateRequest;
   readonly ephemeral?: boolean;
   readonly componentsV2?: boolean;
 }
@@ -69,6 +71,7 @@ export interface BuiltMessage {
   readonly stickerIds?: ReadonlyArray<StickerId>;
   readonly flags?: MessageFlags;
   readonly files: ReadonlyArray<UploadFile>;
+  readonly poll?: PollCreateRequest;
   readonly ephemeral: boolean;
   readonly componentsV2: boolean;
 }
@@ -83,6 +86,7 @@ interface MessageBuilderState {
   readonly stickerIds: ReadonlyArray<StickerId>;
   readonly flags: Option.Option<MessageFlags>;
   readonly files: ReadonlyArray<UploadFile>;
+  readonly poll: Option.Option<PollCreateRequest>;
   readonly ephemeral: boolean;
   readonly componentsV2: boolean;
 }
@@ -97,6 +101,7 @@ const emptyState: MessageBuilderState = {
   stickerIds: [],
   flags: Option.none(),
   files: [],
+  poll: Option.none(),
   ephemeral: false,
   componentsV2: false,
 };
@@ -214,6 +219,10 @@ const buildState = (state: MessageBuilderState): BuiltMessage => {
     result.flags = resolvedFlags.value;
   }
 
+  if (Option.isSome(state.poll)) {
+    result.poll = state.poll.value;
+  }
+
   return result;
 };
 
@@ -258,6 +267,7 @@ export class MessageBuilder extends Pipeable.Class {
         onNone: () => [],
         onSome: (files) => Arr.map(files, toUploadFile),
       }),
+      poll: Option.fromUndefinedOr(initial.poll),
       ephemeral: initial.ephemeral ?? false,
       componentsV2: initial.componentsV2 ?? false,
     });
@@ -384,6 +394,13 @@ export class MessageBuilder extends Pipeable.Class {
     });
   }
 
+  poll(poll: PollCreateRequest): MessageBuilder {
+    return new MessageBuilder({
+      ...this.#state,
+      poll: Option.some(poll),
+    });
+  }
+
   ephemeral(enabled = true): MessageBuilder {
     return new MessageBuilder({
       ...this.#state,
@@ -478,6 +495,12 @@ export class MessageBuilder extends Pipeable.Class {
       body.flags = flags.value;
     }
 
+    const poll = Option.fromUndefinedOr(built.poll);
+
+    if (Option.isSome(poll)) {
+      body.poll = poll.value;
+    }
+
     return body;
   }
 
@@ -519,6 +542,12 @@ export class MessageBuilder extends Pipeable.Class {
 
     if (Option.isSome(flags)) {
       data.flags = flags.value;
+    }
+
+    const poll = Option.fromUndefinedOr(built.poll);
+
+    if (Option.isSome(poll)) {
+      data.poll = poll.value;
     }
 
     return data;

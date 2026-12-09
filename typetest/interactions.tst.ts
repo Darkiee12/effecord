@@ -65,5 +65,13 @@ describe("InteractionResponse files and builder overloads", () => {
     expect(InteractionResponse.reply(dynamicInput)).type.toBe<
       ChannelMessageResponseBody | MultipartInteractionResponse
     >();
+
+    expect(InteractionResponse.update).type.not.toBeCallableWith({
+      content: "Cannot attach poll on update",
+      poll: {
+        question: { text: "Nope?" },
+        answers: [{ pollMedia: { text: "A" } }],
+      },
+    });
   });
 });

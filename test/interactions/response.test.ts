@@ -956,4 +956,52 @@ describe("InteractionFollowup stateless REST helper", () => {
     );
     expect(env.seenHttp[1]?.formKeys).toEqual(Option.some(["payload_json", "files[0]"]));
   });
+
+  test("reply, ephemeral, and followup send preserve outbound poll payloads on the wire", async () => {
+    const poll = {
+      question: { text: "Pick one" },
+      answers: [
+        { pollMedia: { text: "Alpha", emoji: { name: "🅰️" } } },
+        { pollMedia: { text: "Beta" } },
+      ],
+      duration: 12,
+      allowMultiselect: true,
+    };
+
+    const expectedWirePoll = {
+      question: { text: "Pick one" },
+      answers: [
+        { poll_media: { text: "Alpha", emoji: { name: "🅰️" } } },
+        { poll_media: { text: "Beta" } },
+      ],
+      duration: 12,
+      allow_multiselect: true,
+    };
+
+    expect(encodeResponse(InteractionResponse.reply({ poll }))).toEqual({
+      type: InteractionCallbackType.enums.ChannelMessageWithSource,
+      data: { poll: expectedWirePoll },
+    });
+
+    expect(encodeResponse(InteractionResponse.ephemeral({ poll }))).toEqual({
+      type: InteractionCallbackType.enums.ChannelMessageWithSource,
+      data: { poll: expectedWirePoll, flags: 1 << 6 },
+    });
+
+    const env = makeFollowupSpyEnv();
+
+    const followup = InteractionFollowup.for({
+      applicationId,
+      token: Schema.decodeSync(InteractionToken)("interaction-poll-token"),
+    });
+
+    await Effect.runPromise(followup.send({ poll }).pipe(Effect.provide(env.layer)));
+
+    expect(env.seenHttp).toHaveLength(1);
+    expect(env.seenHttp[0]?.jsonBody).toEqual(
+      Option.some({
+        poll: expectedWirePoll,
+      }),
+    );
+  });
 });

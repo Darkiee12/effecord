@@ -118,6 +118,10 @@ export {
   MessagePagination,
   MessagePin,
   PollAnswerId,
+  PollCreateAnswer,
+  PollCreateAnswerMedia,
+  PollCreateQuestion,
+  PollCreateRequest,
   PollVotersResponse,
   ReactionType,
 } from "./messages";
