@@ -4,9 +4,18 @@ import { HttpBody, HttpClient, HttpClientRequest, HttpClientResponse } from "eff
 import { TestClock } from "effect/testing";
 
 import { ChannelId } from "#model/channel";
-import { AttachmentId, MessageId } from "#model/message";
+import { AttachmentId, MessageId, PollLayoutType } from "#model/message";
 import { UserId } from "#model/user";
-import { DISCORD_API_URL, DiscordRest, ReactionType } from "#rest";
+import {
+  CreateMessageBody,
+  DISCORD_API_URL,
+  DiscordRest,
+  ExecuteWebhookBody,
+  InteractionMessageCallbackData,
+  PollCreateRequest,
+  ReactionType,
+  StartForumThreadMessage,
+} from "#rest";
 
 const userWire = {
   id: "53908099506183680",
@@ -456,4 +465,71 @@ test("messages endpoints isolate major rate-limit buckets by channelId", async (
       expect(hits).toHaveLength(3);
     }),
   );
+});
+
+test("PollCreateRequest encodes snake_case wire payloads and is preserved across all send-side message schemas", () => {
+  const samplePoll = {
+    question: { text: "Favorite runtime?" },
+    answers: [
+      { pollMedia: { text: "Bun", emoji: { name: "🥟" } } },
+      { pollMedia: { emoji: { name: "⚡" } } },
+    ],
+    duration: 48,
+    allowMultiselect: true,
+    layoutType: PollLayoutType.enums.Default,
+  };
+
+  const expectedWirePoll = {
+    question: { text: "Favorite runtime?" },
+    answers: [
+      { poll_media: { text: "Bun", emoji: { name: "🥟" } } },
+      { poll_media: { emoji: { name: "⚡" } } },
+    ],
+    duration: 48,
+    allow_multiselect: true,
+    layout_type: 1,
+  } as const;
+
+  expect(Schema.encodeSync(PollCreateRequest)(samplePoll)).toEqual(expectedWirePoll);
+  expect(Schema.encodeSync(CreateMessageBody)({ poll: samplePoll })).toEqual({
+    poll: expectedWirePoll,
+  });
+  expect(Schema.encodeSync(ExecuteWebhookBody)({ poll: samplePoll })).toEqual({
+    poll: expectedWirePoll,
+  });
+  expect(Schema.encodeSync(InteractionMessageCallbackData)({ poll: samplePoll })).toEqual({
+    poll: expectedWirePoll,
+  });
+  expect(Schema.encodeSync(StartForumThreadMessage)({ poll: samplePoll })).toEqual({
+    poll: expectedWirePoll,
+  });
+
+  expect(() =>
+    Schema.decodeSync(PollCreateRequest)({
+      question: { text: "" },
+      answers: [{ poll_media: { text: "A" } }],
+    }),
+  ).toThrow();
+
+  expect(() =>
+    Schema.decodeSync(PollCreateRequest)({
+      question: { text: "Empty media?" },
+      answers: [{ poll_media: {} }],
+    }),
+  ).toThrow();
+
+  expect(() =>
+    Schema.decodeSync(PollCreateRequest)({
+      question: { text: "No answers?" },
+      answers: [],
+    }),
+  ).toThrow();
+
+  expect(() =>
+    Schema.decodeSync(PollCreateRequest)({
+      question: { text: "Too long?" },
+      answers: [{ poll_media: { text: "A" } }],
+      duration: 769,
+    }),
+  ).toThrow();
 });

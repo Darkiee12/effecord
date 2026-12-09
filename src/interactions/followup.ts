@@ -11,6 +11,7 @@ import {
   type MessageComponent,
   type MessageFlags,
   type MessageId,
+  type PollCreateRequest,
 } from "#model/message";
 import { DiscordRest } from "#rest/client";
 import type { UploadFile } from "#rest/multipart";
@@ -114,6 +115,7 @@ export interface FollowupSendBody {
   readonly flags?: MessageFlags;
   readonly threadName?: string;
   readonly appliedTags?: ReadonlyArray<ForumTagId>;
+  readonly poll?: PollCreateRequest;
   readonly ephemeral?: boolean;
   readonly componentsV2?: boolean;
 }
@@ -306,6 +308,12 @@ const assignSendContentFields = (
 
   if (Option.isSome(components)) {
     target.components = [...components.value];
+  }
+
+  const poll = Option.fromUndefinedOr(input.poll);
+
+  if (Option.isSome(poll)) {
+    target.poll = poll.value;
   }
 };
 

@@ -7,7 +7,12 @@ import {
   type ModalResponseBody,
 } from "#builders";
 import { type ApplicationCommandOptionChoice, InteractionCallbackType } from "#model/interaction";
-import { type AllowedMentions, type MessageComponent, type MessageFlags } from "#model/message";
+import {
+  type AllowedMentions,
+  type MessageComponent,
+  type MessageFlags,
+  type PollCreateRequest,
+} from "#model/message";
 import type { UploadFile } from "#rest/multipart";
 import type { PartialAttachment } from "#rest/payloads/common";
 import type {
@@ -49,6 +54,7 @@ export interface InteractionResponseMessageOptions {
   readonly tts?: boolean;
   readonly attachments?: ReadonlyArray<PartialAttachment>;
   readonly files?: ReadonlyArray<UploadFile>;
+  readonly poll?: PollCreateRequest;
   readonly ephemeral?: boolean;
   readonly componentsV2?: boolean;
 }
@@ -242,6 +248,12 @@ const assignMessageCommonFields = (
 
   if (Option.isSome(attachments)) {
     target.attachments = [...attachments.value];
+  }
+
+  const poll = Option.fromUndefinedOr(options.poll);
+
+  if (Option.isSome(poll)) {
+    target.poll = poll.value;
   }
 };
 

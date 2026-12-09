@@ -8,10 +8,18 @@ import {
   MessageFlags,
   MessageId,
   MessageReference,
+  PollCreateRequest,
 } from "#model/message";
 import { StickerId } from "#model/sticker";
 import { User, UserId } from "#model/user";
 import { Pagination, PartialAttachment, UploadAttachment } from "./common";
+
+export {
+  PollCreateAnswer,
+  PollCreateAnswerMedia,
+  PollCreateQuestion,
+  PollCreateRequest,
+} from "#model/message";
 
 const MessageQueryLimit = Pagination.limit(100);
 
@@ -116,6 +124,7 @@ const createMessageBodyFields = {
   stickerIds: Schema.optionalKey(Schema.Array(StickerId).check(Schema.isMaxLength(3))),
   flags: Schema.optionalKey(MessageFlags),
   enforceNonce: Schema.optionalKey(Schema.Boolean),
+  poll: Schema.optionalKey(PollCreateRequest),
 };
 
 const createMessageBodyKeys = {
@@ -138,7 +147,8 @@ export const CreateMessageBody = Schema.Struct(createMessageBodyFields)
         Option.exists(Option.fromUndefinedOr(body.stickerIds), Arr.isReadonlyArrayNonEmpty) ||
         Option.exists(Option.fromUndefinedOr(body.components), Arr.isReadonlyArrayNonEmpty) ||
         Option.isSome(Option.fromUndefinedOr(body.messageReference)) ||
-        "CreateMessageBody requires at least one of content, embeds, stickerIds, components, or messageReference",
+        Option.isSome(Option.fromUndefinedOr(body.poll)) ||
+        "CreateMessageBody requires at least one of content, embeds, stickerIds, components, messageReference, or poll",
     ),
   );
 

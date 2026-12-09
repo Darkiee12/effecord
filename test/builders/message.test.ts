@@ -103,4 +103,27 @@ describe("MessageBuilder", () => {
       expect(updateResp.files).toHaveLength(1);
     }
   });
+
+  test("preserves outbound poll payloads in toCreateMessageBody, toInteractionData, and InteractionResponse.reply", () => {
+    const poll = {
+      question: { text: "Ship it?" },
+      answers: [{ pollMedia: { text: "Yes" } }, { pollMedia: { text: "Now" } }],
+      duration: 24,
+      allowMultiselect: false,
+    };
+
+    const builder = MessageBuilder.empty().poll(poll);
+
+    expect(builder.build().poll).toEqual(poll);
+    expect(builder.toCreateMessageBody()).toEqual({ poll });
+    expect(builder.toInteractionData()).toEqual({ poll });
+
+    const reply = InteractionResponse.reply(builder);
+    expect(isMultipartInteractionResponse(reply)).toBe(false);
+
+    if (!isMultipartInteractionResponse(reply)) {
+      expect(reply.type).toBe(4);
+      expect(reply.data.poll).toEqual(poll);
+    }
+  });
 });

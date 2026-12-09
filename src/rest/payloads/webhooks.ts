@@ -1,7 +1,13 @@
 import { Array as Arr, Option, Schema } from "effect";
 
 import { ChannelId, ForumTagId } from "#model/channel";
-import { AllowedMentions, Embed, MessageComponent, MessageFlags } from "#model/message";
+import {
+  AllowedMentions,
+  Embed,
+  MessageComponent,
+  MessageFlags,
+  PollCreateRequest,
+} from "#model/message";
 import { DataUri, PartialAttachment, UploadAttachment } from "./common";
 
 export { WebhookToken } from "#model/webhook";
@@ -54,6 +60,7 @@ const executeWebhookFields = {
   flags: Schema.optionalKey(MessageFlags),
   threadName: Schema.optionalKey(Schema.String.check(Schema.isBetweenLength(1, 100))),
   appliedTags: Schema.optionalKey(Schema.Array(ForumTagId).check(Schema.isMaxLength(5))),
+  poll: Schema.optionalKey(PollCreateRequest),
 };
 
 const executeWebhookKeys = {
@@ -74,7 +81,8 @@ export const ExecuteWebhookBody = Schema.Struct(executeWebhookFields)
         Option.exists(Option.fromUndefinedOr(body.content), (value) => value.length > 0) ||
         Option.exists(Option.fromUndefinedOr(body.embeds), Arr.isReadonlyArrayNonEmpty) ||
         Option.exists(Option.fromUndefinedOr(body.components), Arr.isReadonlyArrayNonEmpty) ||
-        "ExecuteWebhookBody requires at least one of content, embeds, or components",
+        Option.isSome(Option.fromUndefinedOr(body.poll)) ||
+        "ExecuteWebhookBody requires at least one of content, embeds, components, or poll",
     ),
   );
 

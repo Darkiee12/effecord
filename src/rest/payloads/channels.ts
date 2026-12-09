@@ -17,7 +17,13 @@ import {
   type EditableChannel,
 } from "#model/channel";
 import { InviteTargetType } from "#model/invite";
-import { AllowedMentions, Embed, MessageComponent, MessageFlags } from "#model/message";
+import {
+  AllowedMentions,
+  Embed,
+  MessageComponent,
+  MessageFlags,
+  PollCreateRequest,
+} from "#model/message";
 import { PermissionFlags, PermissionOverwriteType } from "#model/permission";
 import { RoleId } from "#model/role";
 import { StickerId } from "#model/sticker";
@@ -352,6 +358,7 @@ const forumThreadMessageFields = {
   components: Schema.optionalKey(Schema.Array(MessageComponent)),
   stickerIds: Schema.optionalKey(Schema.Array(StickerId).check(Schema.isMaxLength(3))),
   flags: Schema.optionalKey(MessageFlags),
+  poll: Schema.optionalKey(PollCreateRequest),
 };
 
 const forumThreadMessageKeys = {
@@ -368,7 +375,8 @@ export const StartForumThreadMessage = Schema.Struct(forumThreadMessageFields)
         Option.exists(Option.fromUndefinedOr(message.embeds), Arr.isReadonlyArrayNonEmpty) ||
         Option.exists(Option.fromUndefinedOr(message.stickerIds), Arr.isReadonlyArrayNonEmpty) ||
         Option.exists(Option.fromUndefinedOr(message.components), Arr.isReadonlyArrayNonEmpty) ||
-        "StartForumThreadMessage requires at least one of content, embeds, stickerIds, or components",
+        Option.isSome(Option.fromUndefinedOr(message.poll)) ||
+        "StartForumThreadMessage requires at least one of content, embeds, stickerIds, components, or poll",
     ),
   );
 
