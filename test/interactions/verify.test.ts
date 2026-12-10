@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { Effect, Redacted, Schema } from "effect";
 
 import {
@@ -243,5 +243,109 @@ describe("Ed25519 interaction signature verification", () => {
     );
 
     expect(schemaError).toBeInstanceOf(Schema.SchemaError);
+  });
+
+  test("caches imported Ed25519 CryptoKey across calls with case-insensitive hex normalization", async () => {
+    const { publicKey, privateKey } = await generateTestKeypair();
+    const timestamp = "1733011200";
+    const rawBody = JSON.stringify(pingInteractionWire);
+    const signature = await signPayload(privateKey, timestamp, rawBody);
+
+    const importSpy = spyOn(globalThis.crypto.subtle, "importKey");
+
+    try {
+      const first = await Effect.runPromise(
+        verifyInteractionSignature({
+          publicKey,
+          signature,
+          timestamp,
+          rawBody,
+        }),
+      );
+
+      const second = await Effect.runPromise(
+        verifyInteractionSignature({
+          publicKey: publicKey.toUpperCase(),
+          signature,
+          timestamp,
+          rawBody,
+        }),
+      );
+
+      expect(first).toBe(true);
+      expect(second).toBe(true);
+      expect(importSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      importSpy.mockRestore();
+    }
+  });
+
+  test("evicts rejected importKey promises so transient failures do not poison the cache", async () => {
+    const { publicKey, privateKey } = await generateTestKeypair();
+    const timestamp = "1733011200";
+    const rawBody = JSON.stringify(pingInteractionWire);
+    const signature = await signPayload(privateKey, timestamp, rawBody);
+
+    const importSpy = spyOn(globalThis.crypto.subtle, "importKey").mockRejectedValueOnce(
+      new Error("transient importKey failure"),
+    );
+
+    try {
+      const firstFailure = await Effect.runPromise(
+        verifyInteractionSignature({
+          publicKey,
+          signature,
+          timestamp,
+          rawBody,
+        }).pipe(Effect.flip),
+      );
+
+      expect(firstFailure).toBeInstanceOf(InteractionVerificationError);
+
+      const secondResult = await Effect.runPromise(
+        verifyInteractionSignature({
+          publicKey,
+          signature,
+          timestamp,
+          rawBody,
+        }),
+      );
+
+      expect(secondResult).toBe(true);
+      expect(importSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      importSpy.mockRestore();
+    }
+  });
+
+  test("parseVerifiedInteraction supports fast validation mode", async () => {
+    const { publicKey, privateKey } = await generateTestKeypair();
+    const timestamp = "1733011200";
+    const rawBody = JSON.stringify(commandInteractionWire);
+    const signature = await signPayload(privateKey, timestamp, rawBody);
+
+    const strict = await Effect.runPromise(
+      parseVerifiedInteraction({
+        publicKey,
+        signature,
+        timestamp,
+        rawBody,
+      }),
+    );
+
+    const fast = await Effect.runPromise(
+      parseVerifiedInteraction(
+        {
+          publicKey,
+          signature,
+          timestamp,
+          rawBody: new TextEncoder().encode(rawBody),
+        },
+        { validation: "fast" },
+      ),
+    );
+
+    expect(fast).toEqual(strict);
+    expect(Redacted.value(fast.token)).toBe("cmd-token");
   });
 });

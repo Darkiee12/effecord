@@ -1,13 +1,31 @@
 import { Data, Effect, Option, Predicate, Schema } from "effect";
 
 import { Interaction } from "#model/interaction";
+import { decodeInteractionJsonFast } from "./fast-codec";
 
 const ED25519_PUBLIC_KEY_BYTES = 32;
 const ED25519_SIGNATURE_BYTES = 64;
+const ED25519_KEY_CACHE_MAX_SIZE = 64;
 const HEX_PATTERN = /^[0-9a-fA-F]+$/u;
 
 const utf8Encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
 const decodeInteractionJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Interaction));
+const importedKeyCache = new WeakMap<SubtleCrypto, Map<string, Promise<CryptoKey>>>();
+
+/**
+ * Validation strategy for decoding Discord interaction payloads and encoding responses.
+ * - `"strict"`: full Effect Schema decoding and encoding (default).
+ * - `"fast"`: structural fast-path codec bypassing Effect Schema AST walking.
+ */
+export type InteractionValidationMode = "strict" | "fast";
+
+/**
+ * Optional configuration for `parseVerifiedInteraction`.
+ */
+export interface ParseVerifiedInteractionOptions {
+  readonly validation?: InteractionValidationMode;
+}
 
 /**
  * Failure raised when Ed25519 signature inputs are malformed, Web Crypto is unavailable,
@@ -27,6 +45,19 @@ export interface VerifyInteractionInput {
   readonly timestamp: string;
   readonly rawBody: string | Uint8Array;
 }
+
+const getKeyCache = (subtle: SubtleCrypto): Map<string, Promise<CryptoKey>> => {
+  const existing = importedKeyCache.get(subtle);
+
+  if (existing !== undefined) {
+    return existing;
+  }
+
+  const created = new Map<string, Promise<CryptoKey>>();
+  importedKeyCache.set(subtle, created);
+
+  return created;
+};
 
 const parseHexBytes = (
   hex: string,
@@ -51,6 +82,55 @@ const parseHexBytes = (
 
   return Effect.succeed(bytes);
 };
+
+const importPublicKey = (
+  subtle: SubtleCrypto,
+  publicKey: string,
+): Effect.Effect<CryptoKey, InteractionVerificationError> =>
+  Effect.gen(function* () {
+    const cache = getKeyCache(subtle);
+    const normalizedKey = publicKey.toLowerCase();
+    const cached = cache.get(normalizedKey);
+
+    if (cached !== undefined) {
+      return yield* Effect.tryPromise({
+        try: () => cached,
+        catch: (cause) =>
+          new InteractionVerificationError({
+            reason: "Failed to import Ed25519 interaction public key",
+            cause,
+          }),
+      });
+    }
+
+    const keyBytes = yield* parseHexBytes(publicKey, ED25519_PUBLIC_KEY_BYTES, "publicKey");
+
+    if (cache.size >= ED25519_KEY_CACHE_MAX_SIZE) {
+      const oldest = cache.keys().next();
+
+      if (oldest.done !== true) {
+        cache.delete(oldest.value);
+      }
+    }
+
+    const imported = subtle.importKey("raw", keyBytes, "Ed25519", false, ["verify"]);
+    cache.set(normalizedKey, imported);
+
+    void imported.then(undefined, () => {
+      if (cache.get(normalizedKey) === imported) {
+        cache.delete(normalizedKey);
+      }
+    });
+
+    return yield* Effect.tryPromise({
+      try: () => imported,
+      catch: (cause) =>
+        new InteractionVerificationError({
+          reason: "Failed to import Ed25519 interaction public key",
+          cause,
+        }),
+    });
+  });
 
 const buildSignedMessage = (
   timestamp: string,
@@ -81,7 +161,7 @@ const decodeBodyText = (
   Predicate.isString(rawBody)
     ? Effect.succeed(rawBody)
     : Effect.try({
-        try: () => new TextDecoder("utf-8", { fatal: true }).decode(rawBody),
+        try: () => utf8Decoder.decode(rawBody),
         catch: (cause) =>
           new InteractionVerificationError({
             reason: "Interaction body is not valid UTF-8",
@@ -98,7 +178,7 @@ export const verifyInteractionSignature = (
 ): Effect.Effect<boolean, InteractionVerificationError> =>
   Effect.gen(function* () {
     const subtle = yield* getSubtleCrypto();
-    const keyBytes = yield* parseHexBytes(input.publicKey, ED25519_PUBLIC_KEY_BYTES, "publicKey");
+    const cryptoKey = yield* importPublicKey(subtle, input.publicKey);
 
     const signatureBytes = yield* parseHexBytes(
       input.signature,
@@ -107,15 +187,6 @@ export const verifyInteractionSignature = (
     );
 
     const messageBytes = buildSignedMessage(input.timestamp, input.rawBody);
-
-    const cryptoKey = yield* Effect.tryPromise({
-      try: () => subtle.importKey("raw", keyBytes, "Ed25519", false, ["verify"]),
-      catch: (cause) =>
-        new InteractionVerificationError({
-          reason: "Failed to import Ed25519 interaction public key",
-          cause,
-        }),
-    });
 
     return yield* Effect.tryPromise({
       try: () => subtle.verify("Ed25519", cryptoKey, signatureBytes, messageBytes),
@@ -132,6 +203,7 @@ export const verifyInteractionSignature = (
  */
 export const parseVerifiedInteraction = (
   input: VerifyInteractionInput,
+  options?: ParseVerifiedInteractionOptions,
 ): Effect.Effect<Interaction, InteractionVerificationError | Schema.SchemaError> =>
   Effect.gen(function* () {
     const verified = yield* verifyInteractionSignature(input);
@@ -144,5 +216,7 @@ export const parseVerifiedInteraction = (
 
     const rawJson = yield* decodeBodyText(input.rawBody);
 
-    return yield* decodeInteractionJson(rawJson);
+    return yield* options?.validation === "fast"
+      ? decodeInteractionJsonFast(rawJson)
+      : decodeInteractionJson(rawJson);
   });

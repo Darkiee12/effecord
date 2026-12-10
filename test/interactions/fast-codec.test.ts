@@ -1,0 +1,795 @@
+import { describe, expect, test } from "bun:test";
+
+import { DateTime, Effect, Redacted, Schema } from "effect";
+
+import {
+  decodeInteractionJsonFast,
+  encodeInteractionResponseJsonFast,
+} from "#interactions/fast-codec";
+import { Interaction, InteractionCallbackType, InteractionType } from "#model/interaction";
+import {
+  AttachmentId,
+  EmbedBitSet,
+  EmbedMediaBitSet,
+  MessageBitSet,
+  UnfurledMediaBitSet,
+} from "#model/message";
+import { RoleId } from "#model/role";
+import { SkuId, UserId } from "#model/user";
+import { CreateInteractionResponseBody } from "#rest/payloads/interactions";
+
+const decodeInteractionStrict = Schema.decodeUnknownEffect(Schema.fromJsonString(Interaction));
+
+const encodeResponseStrict = Schema.encodeEffect(
+  Schema.fromJsonString(CreateInteractionResponseBody),
+);
+
+const assertDecodeEquivalent = async (json: string): Promise<void> => {
+  const strict = await Effect.runPromise(decodeInteractionStrict(json));
+  const fast = await Effect.runPromise(decodeInteractionJsonFast(json));
+
+  expect(fast).toEqual(strict);
+  expect(Redacted.value(fast.token)).toBe(Redacted.value(strict.token));
+};
+
+const assertEncodeEquivalent = async (body: CreateInteractionResponseBody): Promise<void> => {
+  const strictJson = await Effect.runPromise(encodeResponseStrict(body));
+  const fastJson = await Effect.runPromise(encodeInteractionResponseJsonFast(body));
+
+  expect(JSON.parse(fastJson)).toEqual(JSON.parse(strictJson));
+};
+
+const sampleUserWire = {
+  id: "100000000000000001",
+  username: "tester",
+  discriminator: "0",
+  global_name: "Tester",
+  avatar: "a_hash",
+  bot: false,
+  flags: 64,
+  public_flags: 128,
+  premium_type: 2,
+  email: "tester@example.com",
+  avatar_decoration_data: {
+    asset: "deco_asset",
+    sku_id: "100000000000000099",
+  },
+  collectibles: {
+    nameplate: {
+      sku_id: "100000000000000098",
+      asset: "np_asset",
+      label: "Stars",
+      palette: "berry",
+    },
+  },
+  primary_guild: {
+    identity_guild_id: "200000000000000001",
+    identity_enabled: true,
+    tag: "EFF",
+    badge: "badge_hash",
+  },
+};
+
+const sampleMemberWire = {
+  user: sampleUserWire,
+  nick: "Nick",
+  avatar: null,
+  roles: ["300000000000000001"],
+  joined_at: "2025-01-01T00:00:00.000Z",
+  premium_since: "2025-02-01T00:00:00.000Z",
+  deaf: false,
+  mute: false,
+  flags: 2,
+  pending: false,
+  permissions: "2147483647",
+  communication_disabled_until: null,
+};
+
+const sampleChannelWire = {
+  id: "400000000000000001",
+  type: 0,
+  guild_id: "200000000000000001",
+  position: 1,
+  name: "general",
+  topic: "General chat",
+  nsfw: false,
+  last_message_id: "500000000000000001",
+  rate_limit_per_user: 5,
+  flags: 0,
+  permissions: "2147483647",
+};
+
+describe("fast-codec interaction decoding equivalence", () => {
+  test("matches Schema decoding for PingInteraction", async () => {
+    await assertDecodeEquivalent(
+      JSON.stringify({
+        id: "900000000000000001",
+        application_id: "800000000000000001",
+        type: InteractionType.enums.Ping,
+        token: "ping-token",
+        version: 1,
+        app_permissions: "2147483647",
+        attachment_size_limit: 26214400,
+        authorizing_integration_owners: {
+          "0": "200000000000000001",
+          "1": "100000000000000001",
+        },
+        entitlements: [
+          {
+            id: "700000000000000001",
+            sku_id: "100000000000000099",
+            application_id: "800000000000000001",
+            user_id: "100000000000000001",
+            type: 8,
+            deleted: false,
+            starts_at: "2025-01-01T00:00:00.000Z",
+            ends_at: null,
+            consumed: false,
+          },
+        ],
+      }),
+    );
+  });
+
+  test("matches Schema decoding for ApplicationCommandInteraction with nested options and resolved data", async () => {
+    await assertDecodeEquivalent(
+      JSON.stringify({
+        id: "900000000000000002",
+        application_id: "800000000000000001",
+        type: InteractionType.enums.ApplicationCommand,
+        token: "cmd-token",
+        version: 1,
+        guild_id: "200000000000000001",
+        guild: {
+          id: "200000000000000001",
+          locale: "en-US",
+          features: ["COMMUNITY", "FUTURE_EXPERIMENTAL_FEATURE"],
+        },
+        channel_id: "400000000000000001",
+        channel: sampleChannelWire,
+        member: sampleMemberWire,
+        locale: "en-US",
+        guild_locale: "en-US",
+        context: 0,
+        app_permissions: "1073741824",
+        data: {
+          id: "600000000000000001",
+          name: "manage",
+          type: 1,
+          guild_id: "200000000000000001",
+          options: [
+            {
+              type: 2,
+              name: "users",
+              options: [
+                {
+                  type: 1,
+                  name: "inspect",
+                  options: [
+                    { type: 3, name: "reason", value: "audit" },
+                    { type: 4, name: "limit", value: 10 },
+                    { type: 5, name: "verbose", value: true },
+                    { type: 6, name: "target", value: "100000000000000001" },
+                    { type: 7, name: "channel", value: "400000000000000001" },
+                    { type: 8, name: "role", value: "300000000000000001" },
+                    { type: 9, name: "mention", value: "100000000000000001" },
+                    { type: 10, name: "weight", value: 1.5 },
+                    { type: 11, name: "file", value: "550000000000000001" },
+                  ],
+                },
+              ],
+            },
+          ],
+          resolved: {
+            users: {
+              "100000000000000001": sampleUserWire,
+            },
+            members: {
+              "100000000000000001": {
+                nick: "Nick",
+                roles: ["300000000000000001"],
+                joined_at: "2025-01-01T00:00:00.000Z",
+                permissions: "2147483647",
+                flags: 2,
+              },
+            },
+            roles: {
+              "300000000000000001": {
+                id: "300000000000000001",
+                name: "Moderator",
+                color: 0x5865f2,
+                colors: {
+                  primary_color: 0x5865f2,
+                  secondary_color: null,
+                  tertiary_color: null,
+                },
+                hoist: true,
+                position: 2,
+                permissions: "2147483647",
+                managed: false,
+                mentionable: true,
+                flags: 1,
+              },
+            },
+            channels: {
+              "400000000000000001": {
+                id: "400000000000000001",
+                type: 0,
+                name: "general",
+                permissions: "2147483647",
+                flags: 0,
+              },
+            },
+            attachments: {
+              "550000000000000001": {
+                id: "550000000000000001",
+                filename: "report.txt",
+                size: 128,
+                url: "https://cdn.discordapp.com/attachments/1/2/report.txt",
+                proxy_url: "https://media.discordapp.net/attachments/1/2/report.txt",
+                flags: 1,
+              },
+            },
+          },
+        },
+      }),
+    );
+  });
+
+  test("matches Schema decoding for AutocompleteInteraction", async () => {
+    await assertDecodeEquivalent(
+      JSON.stringify({
+        id: "900000000000000003",
+        application_id: "800000000000000001",
+        type: InteractionType.enums.ApplicationCommandAutocomplete,
+        token: "auto-token",
+        version: 1,
+        user: sampleUserWire,
+        context: 1,
+        data: {
+          id: "600000000000000002",
+          name: "search",
+          type: 1,
+          options: [
+            { type: 3, name: "query", value: "eff", focused: true },
+            { type: 4, name: "count", value: "12", focused: true },
+            { type: 10, name: "score", value: "3.14", focused: true },
+          ],
+        },
+      }),
+    );
+  });
+
+  test("matches Schema decoding for MessageComponentInteraction with Components V2 and rich message", async () => {
+    await assertDecodeEquivalent(
+      JSON.stringify({
+        id: "900000000000000004",
+        application_id: "800000000000000001",
+        type: InteractionType.enums.MessageComponent,
+        token: "comp-token",
+        version: 1,
+        guild_id: "200000000000000001",
+        channel_id: "400000000000000001",
+        member: sampleMemberWire,
+        data: {
+          custom_id: "dashboard:refresh",
+          component_type: 2,
+        },
+        message: {
+          id: "500000000000000001",
+          channel_id: "400000000000000001",
+          author: sampleUserWire,
+          content: "",
+          timestamp: "2026-01-01T12:00:00.000Z",
+          edited_timestamp: null,
+          tts: false,
+          mention_everyone: false,
+          mentions: [sampleUserWire],
+          mention_roles: ["300000000000000001"],
+          attachments: [
+            {
+              id: "550000000000000002",
+              filename: "banner.png",
+              size: 4096,
+              url: "https://cdn.discordapp.com/attachments/1/2/banner.png",
+              proxy_url: "https://media.discordapp.net/attachments/1/2/banner.png",
+              width: 800,
+              height: 400,
+              flags: 2,
+            },
+          ],
+          embeds: [
+            {
+              title: "Status",
+              type: "rich",
+              description: "All systems operational",
+              url: "https://status.example.com",
+              timestamp: "2026-01-01T12:00:00.000Z",
+              color: 0x57f287,
+              footer: { text: "Effecord" },
+              author: { name: "Monitor", url: "https://example.com" },
+              fields: [{ name: "CPU", value: "0.4ms", inline: true }],
+              flags: 1,
+            },
+          ],
+          reactions: [
+            {
+              count: 3,
+              count_details: { burst: 1, normal: 2 },
+              me: true,
+              me_burst: false,
+              emoji: { id: null, name: "🔥" },
+              burst_colors: ["#ff0000"],
+            },
+          ],
+          pinned: false,
+          type: 0,
+          flags: 32768,
+          components: [
+            {
+              type: 17,
+              id: 1,
+              accent_color: 0x5865f2,
+              spoiler: false,
+              components: [
+                {
+                  type: 9,
+                  id: 2,
+                  components: [{ type: 10, id: 3, content: "# Dashboard" }],
+                  accessory: {
+                    type: 2,
+                    id: 4,
+                    style: 1,
+                    custom_id: "dashboard:refresh",
+                    label: "Refresh",
+                    emoji: { id: null, name: "🔄" },
+                  },
+                },
+                { type: 14, id: 5, divider: true, spacing: 1 },
+                {
+                  type: 12,
+                  id: 6,
+                  items: [
+                    {
+                      media: {
+                        url: "https://cdn.discordapp.com/attachments/1/2/banner.png",
+                        flags: 1,
+                      },
+                      description: "Banner",
+                      spoiler: false,
+                    },
+                  ],
+                },
+                {
+                  type: 13,
+                  id: 7,
+                  file: { url: "attachment://report.txt" },
+                  spoiler: false,
+                },
+                {
+                  type: 1,
+                  id: 8,
+                  components: [
+                    {
+                      type: 3,
+                      id: 9,
+                      custom_id: "dashboard:filter",
+                      options: [
+                        { label: "All", value: "all", default: true },
+                        { label: "Errors", value: "errors" },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+  });
+
+  test("matches Schema decoding for ModalSubmitInteraction with ActionRow and V2 Labels", async () => {
+    await assertDecodeEquivalent(
+      JSON.stringify({
+        id: "900000000000000005",
+        application_id: "800000000000000001",
+        type: InteractionType.enums.ModalSubmit,
+        token: "modal-token",
+        version: 1,
+        user: sampleUserWire,
+        data: {
+          custom_id: "feedback:modal",
+          components: [
+            {
+              type: 1,
+              components: [{ type: 4, custom_id: "title", value: "Fast codec" }],
+            },
+            {
+              type: 18,
+              id: 10,
+              component: {
+                type: 3,
+                id: 11,
+                custom_id: "category",
+                values: ["perf"],
+              },
+            },
+            {
+              type: 18,
+              id: 12,
+              component: {
+                type: 5,
+                id: 13,
+                custom_id: "reviewer",
+                values: ["100000000000000001"],
+              },
+            },
+            {
+              type: 18,
+              id: 14,
+              component: {
+                type: 19,
+                id: 15,
+                custom_id: "attachments",
+                values: ["550000000000000001"],
+              },
+            },
+            {
+              type: 18,
+              id: 16,
+              component: {
+                type: 21,
+                id: 17,
+                custom_id: "priority",
+                value: "high",
+              },
+            },
+            {
+              type: 18,
+              id: 18,
+              component: {
+                type: 22,
+                id: 19,
+                custom_id: "tags",
+                values: ["workers", "v8"],
+              },
+            },
+            {
+              type: 18,
+              id: 20,
+              component: {
+                type: 23,
+                id: 21,
+                custom_id: "notify",
+                value: true,
+              },
+            },
+          ],
+        },
+      }),
+    );
+  });
+
+  test("rejects invalid JSON, missing required fields, and invalid values with SchemaError", async () => {
+    const invalidPayloads = [
+      "{not-json",
+      "[]",
+      "null",
+      JSON.stringify({ id: "900000000000000001", type: 1, version: 1 }),
+      JSON.stringify({
+        id: "not-a-snowflake",
+        application_id: "800000000000000001",
+        type: 1,
+        token: "tok",
+        version: 1,
+      }),
+      JSON.stringify({
+        id: "900000000000000001",
+        application_id: "800000000000000001",
+        type: 99,
+        token: "tok",
+        version: 1,
+      }),
+      JSON.stringify({
+        id: "900000000000000001",
+        application_id: "800000000000000001",
+        type: 1,
+        token: "tok",
+        version: 2,
+      }),
+    ];
+
+    const errors = await Promise.all(
+      invalidPayloads.map((payload) =>
+        Effect.runPromise(decodeInteractionJsonFast(payload).pipe(Effect.flip)),
+      ),
+    );
+
+    for (const error of errors) {
+      expect(error).toBeInstanceOf(Schema.SchemaError);
+    }
+  });
+});
+
+describe("fast-codec response encoding equivalence", () => {
+  test("matches Schema encoding for Pong, Deferred, UpdateMessage, PremiumRequired, LaunchActivity", async () => {
+    await assertEncodeEquivalent({ type: InteractionCallbackType.enums.Pong });
+    await assertEncodeEquivalent({
+      type: InteractionCallbackType.enums.DeferredChannelMessageWithSource,
+    });
+    await assertEncodeEquivalent({
+      type: InteractionCallbackType.enums.DeferredChannelMessageWithSource,
+      data: { flags: MessageBitSet.of("Ephemeral") },
+    });
+    await assertEncodeEquivalent({
+      type: InteractionCallbackType.enums.DeferredUpdateMessage,
+    });
+    await assertEncodeEquivalent({
+      type: InteractionCallbackType.enums.UpdateMessage,
+    });
+    await assertEncodeEquivalent({
+      type: InteractionCallbackType.enums.UpdateMessage,
+      data: { content: "Updated!" },
+    });
+    await assertEncodeEquivalent({
+      type: InteractionCallbackType.enums.PremiumRequired,
+    });
+    await assertEncodeEquivalent({
+      type: InteractionCallbackType.enums.LaunchActivity,
+    });
+  });
+
+  test("matches Schema encoding for ChannelMessageWithSource with BitSet flags, Components V2, embeds, and allowedMentions", async () => {
+    const roleId = Schema.decodeSync(RoleId)("300000000000000001");
+    const userId = Schema.decodeSync(UserId)("100000000000000001");
+    const skuId = Schema.decodeSync(SkuId)("100000000000000099");
+    const attachmentId = Schema.decodeSync(AttachmentId)("550000000000000001");
+
+    await assertEncodeEquivalent({
+      type: InteractionCallbackType.enums.ChannelMessageWithSource,
+      data: {
+        tts: false,
+        content: "Hello",
+        flags: MessageBitSet.of("Ephemeral", "IsComponentsV2"),
+        allowedMentions: {
+          parse: ["users"],
+          roles: [roleId],
+          users: [userId],
+          repliedUser: false,
+        },
+        attachments: [
+          {
+            id: attachmentId,
+            filename: "report.txt",
+            description: "Summary",
+          },
+        ],
+        embeds: [
+          {
+            title: "Build Status",
+            type: "rich",
+            description: "Passed",
+            url: "https://example.com/build",
+            timestamp: DateTime.makeUnsafe("2026-01-01T12:00:00.000Z"),
+            color: 0x57f287,
+            footer: { text: "CI", iconUrl: "https://example.com/ci.png" },
+            provider: { name: "Effecord", url: "https://example.com" },
+            author: {
+              name: "Bot",
+              url: "https://example.com/bot",
+              iconUrl: "https://example.com/bot.png",
+            },
+            image: {
+              url: "https://example.com/img.png",
+              width: 640,
+              height: 480,
+              flags: EmbedMediaBitSet.of("IsAnimated"),
+            },
+            thumbnail: { url: "https://example.com/thumb.png" },
+            fields: [{ name: "Latency", value: "0.2ms", inline: true }],
+            flags: EmbedBitSet.of("IsContentInventoryEntry"),
+          },
+        ],
+        components: [
+          {
+            type: 17,
+            id: 1,
+            accentColor: 0x5865f2,
+            spoiler: false,
+            components: [
+              {
+                type: 9,
+                id: 2,
+                components: [{ type: 10, id: 3, content: "## Worker Metrics" }],
+                accessory: {
+                  type: 11,
+                  id: 4,
+                  media: {
+                    url: "https://example.com/thumb.png",
+                    flags: UnfurledMediaBitSet.of("IsAnimated"),
+                  },
+                  description: "Thumbnail",
+                  spoiler: false,
+                },
+              },
+              { type: 14, id: 5, divider: true, spacing: 2 },
+              {
+                type: 12,
+                id: 6,
+                items: [
+                  {
+                    media: { url: "https://example.com/chart.png" },
+                    description: "Chart",
+                    spoiler: false,
+                  },
+                ],
+              },
+              {
+                type: 13,
+                id: 7,
+                file: { url: "attachment://report.txt" },
+                spoiler: false,
+              },
+              {
+                type: 1,
+                id: 8,
+                components: [
+                  {
+                    type: 2,
+                    style: 1,
+                    customId: "action:ok",
+                    label: "OK",
+                    emoji: { id: null, name: "✅" },
+                  },
+                  {
+                    type: 2,
+                    style: 5,
+                    url: "https://example.com",
+                    label: "Docs",
+                  },
+                  {
+                    type: 2,
+                    style: 6,
+                    skuId,
+                  },
+                ],
+              },
+              {
+                type: 1,
+                id: 9,
+                components: [
+                  {
+                    type: 8,
+                    customId: "pick:channel",
+                    placeholder: "Select channel",
+                    channelTypes: [0, 5],
+                    minValues: 1,
+                    maxValues: 2,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+  });
+
+  test("matches Schema encoding for AutocompleteResult and Modal with V2 Labels", async () => {
+    await assertEncodeEquivalent({
+      type: InteractionCallbackType.enums.ApplicationCommandAutocompleteResult,
+      data: {
+        choices: [
+          {
+            name: "Fast mode",
+            value: "fast",
+            nameLocalizations: { fr: "Mode rapide" },
+            nameLocalized: "Fast mode",
+          },
+          {
+            name: "Strict mode",
+            value: "strict",
+            nameLocalizations: null,
+          },
+        ],
+      },
+    });
+
+    await assertEncodeEquivalent({
+      type: InteractionCallbackType.enums.Modal,
+      data: {
+        customId: "settings:modal",
+        title: "Worker Settings",
+        components: [
+          {
+            type: 1,
+            components: [
+              {
+                type: 4,
+                customId: "notes",
+                style: 2,
+                minLength: 1,
+                maxLength: 200,
+                required: false,
+                placeholder: "Notes...",
+              },
+            ],
+          },
+          {
+            type: 10,
+            id: 2,
+            content: "Configure runtime behavior",
+          },
+          {
+            type: 18,
+            id: 3,
+            label: "Mode",
+            description: "Validation mode",
+            component: {
+              type: 21,
+              id: 4,
+              customId: "mode",
+              required: true,
+              options: [
+                { value: "fast", label: "Fast", default: true },
+                { value: "strict", label: "Strict", description: "Full Schema" },
+              ],
+            },
+          },
+          {
+            type: 18,
+            id: 5,
+            label: "Features",
+            component: {
+              type: 22,
+              id: 6,
+              customId: "features",
+              minValues: 0,
+              maxValues: 2,
+              options: [
+                { value: "cache", label: "Key Cache", default: true },
+                { value: "ctx", label: "Request Context" },
+              ],
+            },
+          },
+          {
+            type: 18,
+            id: 7,
+            label: "Upload",
+            component: {
+              type: 19,
+              id: 8,
+              customId: "upload",
+              minValues: 1,
+              maxValues: 3,
+              required: false,
+              fileTypes: ["application/json"],
+            },
+          },
+        ],
+      },
+    });
+
+    await assertEncodeEquivalent({
+      type: InteractionCallbackType.enums.Modal,
+      data: {
+        customId: "confirm:modal",
+        title: "Confirm",
+        components: [
+          {
+            type: 18,
+            id: 9,
+            label: "Confirm",
+            component: {
+              type: 23,
+              id: 10,
+              customId: "confirm",
+              default: true,
+            },
+          },
+        ],
+      },
+    });
+  });
+});

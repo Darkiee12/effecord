@@ -2032,4 +2032,154 @@ describe("HTTP interactions endpoint adapter", () => {
       await runtime.dispose();
     }
   });
+
+  test("WebFetchHandler.worker, make, and fromRuntime support zero-Scope requestContext and validation: fast", async () => {
+    const { publicKey, privateKey } = await generateTestKeypair();
+
+    class AppConfig extends Context.Service<AppConfig, { readonly prefix: string }>()(
+      "test/RequestContextAppConfig",
+    ) {}
+
+    class WorkerEnvService extends Context.Service<
+      WorkerEnvService,
+      { readonly envName: string; readonly path: string }
+    >()("test/WorkerEnvService") {}
+
+    const followupEvents: Array<string> = [];
+
+    const router = InteractionRouter.make({
+      commands: [
+        Command.guild({
+          definition: { name: "fast-ctx", description: "Reads requestContext" },
+          handler: () =>
+            Effect.gen(function* () {
+              const app = yield* AppConfig;
+              const reqEnv = yield* WorkerEnvService;
+
+              return InteractionResponse.reply(`${app.prefix}:${reqEnv.envName}:${reqEnv.path}`);
+            }),
+        }),
+        Command.guild({
+          definition: { name: "fast-defer", description: "Defers with requestContext" },
+          handler: () =>
+            Effect.succeed(
+              InteractionResponse.deferAnd(
+                Effect.gen(function* () {
+                  const app = yield* AppConfig;
+                  const reqEnv = yield* WorkerEnvService;
+                  followupEvents.push(`${app.prefix}|${reqEnv.envName}|${reqEnv.path}`);
+                }),
+              ),
+            ),
+        }),
+      ],
+    });
+
+    const longLivedRuntime = ManagedRuntime.make(Layer.succeed(AppConfig, { prefix: "WorkerApp" }));
+
+    try {
+      interface TestWorkerEnv {
+        readonly PUBLIC_KEY: string;
+        readonly ENV_NAME: string;
+      }
+
+      const workerExport = WebFetchHandler.worker({
+        publicKey: (env: TestWorkerEnv) => env.PUBLIC_KEY,
+        router,
+        validation: "fast",
+        runtime: longLivedRuntime,
+        requestContext: (request, env) =>
+          Context.make(WorkerEnvService, {
+            envName: env.ENV_NAME,
+            path: new URL(request.url).pathname,
+          }),
+      });
+
+      const immediateScheduled: Array<Promise<unknown>> = [];
+
+      const ctxImmediate = {
+        waitUntil: (promise: Promise<unknown>) => {
+          immediateScheduled.push(promise);
+        },
+      };
+
+      const immediateRes = await workerExport.fetch(
+        await makeSignedRequest(privateKey, JSON.stringify(guildCommandWire("fast-ctx"))),
+        { PUBLIC_KEY: publicKey, ENV_NAME: "prod" },
+        ctxImmediate,
+      );
+
+      expect(immediateRes.status).toBe(200);
+      expect(await immediateRes.json()).toEqual({
+        type: InteractionCallbackType.enums.ChannelMessageWithSource,
+        data: { content: "WorkerApp:prod:/discord" },
+      });
+      expect(immediateScheduled.length).toBe(0);
+
+      const deferredScheduled: Array<Promise<unknown>> = [];
+
+      const ctxDeferred = {
+        waitUntil: (promise: Promise<unknown>) => {
+          deferredScheduled.push(promise);
+        },
+      };
+
+      const deferredRes = await workerExport.fetch(
+        await makeSignedRequest(privateKey, JSON.stringify(guildCommandWire("fast-defer"))),
+        { PUBLIC_KEY: publicKey, ENV_NAME: "staging" },
+        ctxDeferred,
+      );
+
+      expect(deferredRes.status).toBe(200);
+      expect(deferredScheduled.length).toBe(1);
+      await Promise.all(deferredScheduled);
+      expect(followupEvents).toEqual(["WorkerApp|staging|/discord"]);
+
+      const makeFastHandler = WebFetchHandler.make({
+        publicKey,
+        router,
+        validation: "fast",
+        runtime: longLivedRuntime,
+        requestContext: (request) =>
+          Context.make(WorkerEnvService, {
+            envName: "make",
+            path: new URL(request.url).pathname,
+          }),
+      });
+
+      const makeRes = await makeFastHandler(
+        await makeSignedRequest(privateKey, JSON.stringify(guildCommandWire("fast-ctx"))),
+      );
+
+      expect(makeRes.status).toBe(200);
+      expect(await makeRes.json()).toEqual({
+        type: InteractionCallbackType.enums.ChannelMessageWithSource,
+        data: { content: "WorkerApp:make:/discord" },
+      });
+
+      const fromRuntimeFastHandler = WebFetchHandler.fromRuntime(
+        createInteractionHttpHandler({ publicKey, router, validation: "fast" }),
+        longLivedRuntime,
+        {
+          requestContext: (request) =>
+            Context.make(WorkerEnvService, {
+              envName: "fromRuntime",
+              path: new URL(request.url).pathname,
+            }),
+        },
+      );
+
+      const fromRuntimeRes = await fromRuntimeFastHandler(
+        await makeSignedRequest(privateKey, JSON.stringify(guildCommandWire("fast-ctx"))),
+      );
+
+      expect(fromRuntimeRes.status).toBe(200);
+      expect(await fromRuntimeRes.json()).toEqual({
+        type: InteractionCallbackType.enums.ChannelMessageWithSource,
+        data: { content: "WorkerApp:fromRuntime:/discord" },
+      });
+    } finally {
+      await longLivedRuntime.dispose();
+    }
+  });
 });
