@@ -9,7 +9,7 @@ Effecord's interaction layer is completely transport-agnostic: define your comma
 
 ## Defining Commands
 
-### Slash Commands (`SlashCommand`, `SlashSubcommand`, `SlashSubcommandGroup`)
+### Slash Commands
 
 Scope commands with `SlashCommand.global`, `SlashCommand.guild`, or `SlashCommand.dm`. Leaf options and subcommands are mutually exclusive at compile time:
 
@@ -17,11 +17,11 @@ Scope commands with `SlashCommand.global`, `SlashCommand.guild`, or `SlashComman
 - **Inline autocomplete:** attach an `autocomplete` handler directly on `.string`, `.integer`, or `.number` options.
 - **Subcommands:** compose modularly with `.subcommand(SlashSubcommand.make(...))` and `.group(SlashSubcommandGroup.make(...))`.
 
-### Context Menus (`UserCommand`, `MessageCommand`)
+### Context Menus
 
 Define right-click user and message context menu commands with resolved `ResolvedUserTarget` / `ResolvedMessageTarget` payloads.
 
-### Components, Modals & Standalone Autocomplete
+### Components, Modals & Autocomplete
 
 Register non-command handlers using `Component.button(...)`, `Component.select(...)`, `Modal.submit(...)` (with typed `ctx.fields` via `ModalFields`), and `Autocomplete.command(...)`.
 
@@ -42,7 +42,7 @@ const router = InteractionRouter.make({
 
 `InteractionRouterInstance` exposes `dispatch`, `dispatchWithFollowup`, `globalDefinitions`, `guildDefinitions`, and `handleError`.
 
-## Responses & Followups (`InteractionResponse`, `InteractionFollowup`)
+## Responses & Followups
 
 - **`InteractionResponse`**: `reply`, `ephemeral`, `defer`, `deferAnd`, `deferUpdate`, `deferUpdateAnd`, `update`, `autocomplete`, `modal`, `withFiles`, `respondAnd`.
 - **`InteractionFollowup.for(ctxOrInteraction)`**: `getOriginal`, `editOriginal`, `deleteOriginal`, `send`, `get`, `edit`, `delete` (backed by `DiscordRest` with `Redacted` interaction tokens).
@@ -55,7 +55,7 @@ const router = InteractionRouter.make({
 - **`createInteractionHttpHandler` / `toWebFetchHandler` / `WebFetchHandler.fromRuntime`** — Lower-level Effect HTTP adapters.
 - **`toWebhookEventWebFetchHandler` / `createWebhookEventHttpHandler` / `parseVerifiedWebhookEvent`** — Ed25519-verified handlers for Discord Webhook Events (e.g. `APPLICATION_AUTHORIZED`, `ENTITLEMENT_CREATE`).
 
-## Opt-In Fast Codec (`effecord/interactions/fast`)
+## Opt-In Fast Codec
 
 By default, `WebFetchHandler` decodes inbound interactions and encodes outbound responses with full Effect `Schema` validation. On CPU-constrained edge runtimes like Cloudflare Workers Free Tier, import `fastInteractionCodec` from `effecord/interactions/fast`:
 

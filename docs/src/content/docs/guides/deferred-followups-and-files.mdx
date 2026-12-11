@@ -5,7 +5,7 @@ description: Beat Discord's 3-second ACK deadline with InteractionResponse.defer
 
 Discord requires every interaction to be acknowledged within **3 seconds**. For database queries, external API calls, or file generation, return a deferred response immediately and edit the original message asynchronously.
 
-## Deferred Followups (`InteractionResponse.deferAnd`)
+## Deferred Followups
 
 `InteractionResponse.deferAnd(effect, options?)` pairs an immediate `DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE` ACK with a post-ACK Effect:
 
@@ -42,7 +42,7 @@ export const reportCommand = SlashCommand.global("report", "Generate a report").
 
 For button or select interactions that update the existing message, use `InteractionResponse.deferUpdateAnd(effect)`.
 
-## Uploading Files (`UploadFile` & `InteractionResponse.withFiles`)
+## Uploading Files
 
 Attach up to 10 files (`UploadFile`: `{ filename, data: Blob, description? }`) on immediate responses, deferred followups, or regular channel messages:
 

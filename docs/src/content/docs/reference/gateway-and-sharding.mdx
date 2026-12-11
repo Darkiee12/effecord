@@ -41,7 +41,7 @@ const logMessages = Effect.gen(function* () {
   - `gateway.updateVoiceState(input)`
   - `shardForGuild(guildId, shardCount)`
 
-## Persistent Resume State (`ShardStateStore`)
+## Persistent Resume State
 
 By default, `DiscordGateway.layer` stores shard session IDs, resume URLs, and sequence numbers in memory (`ShardStateStore.memory`). For zero-downtime restarts across deploys, pass `ShardStateStore.redis(client)`:
 
@@ -56,7 +56,7 @@ await DiscordClient.run(bot, {
 
 `ShardStateRedisClient` is client-agnostic and works with `Bun.redis`, `ioredis`, `node-redis`, and `@upstash/redis`.
 
-## Gateway Interactions, Collectors & Guild Chunking
+## Interactions, Collectors & Chunking
 
 - **`handleGatewayInteractions(router)`** — Subscribes to `InteractionCreate`, dispatches through `InteractionRouter`, sends immediate responses via `DiscordRest`, runs deferred followups strictly after ACK, and isolates defects per interaction.
 - **Collectors:** `collectInteractions`, `collectMessages`, `awaitInteraction`, `awaitMessage`, and `awaitMessageComponent` build bounded, timeout-aware interactive flows directly on `DiscordGateway`.

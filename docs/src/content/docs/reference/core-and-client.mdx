@@ -59,7 +59,7 @@ Composes `DiscordRest` and `DiscordGateway` from an already-provided `DiscordCon
 
 Races one or more long-running bot fibers against `DiscordGateway.awaitFailure` (and `DiscordCache.awaitFailure` automatically whenever `DiscordCache` is present in context). If the Gateway or Cache hits a fatal error, all supervised fibers are cleanly interrupted and the failure propagates.
 
-### `DiscordClient.run(program, options?)` & `DiscordClient.runWithCache(program, options?)`
+### `DiscordClient.run` & `runWithCache`
 
 High-level entrypoints that:
 1. Resolve config from `options.token` or `DISCORD_TOKEN` via `DiscordConfig.fromEnv`.

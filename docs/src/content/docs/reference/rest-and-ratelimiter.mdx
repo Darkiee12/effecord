@@ -42,7 +42,7 @@ await Effect.runPromise(
 - `members`, `bans`, `roles`, `messages`, `interactions`, `commands`, `webhooks`
 - `emojis`, `stickers`, `invites`, `automod`, `scheduledEvents`, `stageInstances`, `soundboard`, `entitlements`, `application`, `oauth2`, `voice`
 
-## Ergonomic Helpers (`MessageOps`, `ChannelOps`, `UserOps`, `editChannel`)
+## Ergonomic Ops Helpers
 
 For common bot actions, `effecord/rest` exports lightweight helper namespaces that accept `MessageBuilder`, string shorthands, or raw payloads:
 
@@ -51,7 +51,7 @@ For common bot actions, `effecord/rest` exports lightweight helper namespaces th
 - **`UserOps`**: open DM channels and send direct messages to a `UserTarget`.
 - **`editChannel`**: channel-type-aware helper narrowing edit payloads (`ChannelEditBodyFor`) and return types (`ChannelEditedFor`).
 
-## Rate-Limit Coordination (`DiscordRateLimitCoordinator`)
+## Rate-Limit Coordination
 
 `DiscordRateLimitCoordinator` implements Discord's rate-limit protocol:
 
@@ -60,7 +60,7 @@ For common bot actions, `effecord/rest` exports lightweight helper namespaces th
 - **Invalid-request safety cap** (defaults to `9,500` per 10-minute window, configurable via `invalidRequestLimit`) to prevent Cloudflare IP bans from repeated `401`/`403`/`429` responses.
 - **Custom proxy support:** set `baseUrl` in `DiscordRestOptions` to point at an external HTTP rate-limit proxy.
 
-## Multipart Uploads (`Multipart`, `UploadFile`, `UploadAttachment`)
+## Multipart Uploads
 
 Endpoints accepting attachments (such as `rest.messages.create`, `rest.interactions.createResponse`, and `InteractionFollowup`) accept `files: ReadonlyArray<UploadFile>`:
 

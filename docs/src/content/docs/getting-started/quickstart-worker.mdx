@@ -19,7 +19,7 @@ This guide builds a zero-Gateway Cloudflare Worker that verifies Discord Ed25519
   - tsconfig.json
 </FileTree>
 
-## 1. Define Commands & Worker Entrypoint
+## 1. Worker Entrypoint
 
 Create `src/index.ts`. Notice that we import strictly from `effecord/interactions`, `effecord/interactions/fast`, `effecord/builders`, and `effecord/rest`—never pulling in `effecord/gateway` or `effecord/cache`:
 
@@ -111,7 +111,7 @@ export default {
   If your Worker only handles `/interactions`, you can `export default interactionsWorker;` directly—`WebFetchHandler.worker` returns a standard `{ fetch(request, env, ctx) }` ES Module export.
 </Aside>
 
-## 2. Configure `cloudflare.config.ts` & Deploy with `cf`
+## 2. Configure & Deploy
 
 Add the Cloudflare CLI (`cf`) as a local dev dependency so both CLI commands and `cf/config` types resolve inside your project:
 

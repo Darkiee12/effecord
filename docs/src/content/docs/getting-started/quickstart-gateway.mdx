@@ -199,7 +199,7 @@ await DiscordClient.runWithCache(bot, {
 });
 ```
 
-## Custom Dependency Injection with `DiscordClient.layer`
+## Custom DI with `DiscordClient.layer`
 
 When your bot needs its own Effect services (database pools, OpenTelemetry tracers, Redis shard state), use `DiscordClient.layer(options)` instead of `DiscordClient.run` to compose your own `Layer` graph, and wrap your program with `DiscordClient.supervise`:
 
