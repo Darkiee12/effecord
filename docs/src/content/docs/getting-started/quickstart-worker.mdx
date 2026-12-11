@@ -136,11 +136,7 @@ cf workers secrets update DISCORD_TOKEN --worker effecord-worker
 cf deploy
 ```
 
-For local development, put `DISCORD_PUBLIC_KEY` and `DISCORD_TOKEN` in `.dev.vars` and run `cf dev`. You can also upload secrets alongside a deployment via `cf deploy --secrets-file <path>`.
-
-<Aside type="tip">
-  **Migrating from Wrangler?** Run `cf migrate --dry-run` (then `cf migrate`) to convert an existing `wrangler.toml` or `wrangler.jsonc` into `cloudflare.config.ts`. Note that `cf` requires Node.js to load `cloudflare.config.ts` (Bun is not yet supported by `cf`).
-</Aside>
+For local development, put `DISCORD_PUBLIC_KEY` and `DISCORD_TOKEN` in `.dev.vars` and run `cf dev`. See the [Cloudflare CLI docs](https://developers.cloudflare.com/cf/) for setup requirements, secret upload options, and [migrating from Wrangler](https://developers.cloudflare.com/cf/wrangler/migrate/).
 
 Then set **Interactions Endpoint URL** in the Discord Developer Portal to `https://<your-worker>.workers.dev/interactions`. Effecord automatically verifies Ed25519 signatures and answers Discord's `PING` handshake with `{"type":1}`.
 
