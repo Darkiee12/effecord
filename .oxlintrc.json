@@ -11,6 +11,7 @@
   },
   "ignorePatterns": [
     "dist/**",
+    "docs/**",
     "out/**",
     "coverage/**",
     ".agent/**",

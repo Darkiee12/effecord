@@ -14,6 +14,20 @@ const PackageManifest = Schema.fromJsonString(
     sideEffects: Schema.optionalKey(Schema.Boolean),
     description: Schema.optionalKey(Schema.String),
     license: Schema.optionalKey(Schema.String),
+    homepage: Schema.optionalKey(Schema.String),
+    repository: Schema.optionalKey(
+      Schema.Struct({
+        type: Schema.String,
+        url: Schema.String,
+      }),
+    ),
+    bugs: Schema.optionalKey(
+      Schema.Struct({
+        url: Schema.String,
+      }),
+    ),
+    keywords: Schema.optionalKey(Schema.Array(Schema.String)),
+    engines: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
     peerDependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
     imports: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
     exports: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
@@ -195,6 +209,25 @@ for (const [subpath, srcTarget] of Object.entries(pkg.exports ?? {})) {
   distExports[subpath] = { types: `${base}.d.ts`, default: `${base}.js` };
 }
 
+for (const [subpath, target] of Object.entries(distExports)) {
+  if (subpath.includes("*") || target.default.includes("*") || target.types.includes("*")) {
+    continue;
+  }
+
+  const jsTarget = resolve(DIST, target.default);
+  const dtsTarget = resolve(DIST, target.types);
+
+  if (!existsSync(jsTarget)) {
+    process.stderr.write(`Missing build output for export "${subpath}": ${target.default}\n`);
+    process.exit(1);
+  }
+
+  if (!existsSync(dtsTarget)) {
+    process.stderr.write(`Missing declaration output for export "${subpath}": ${target.types}\n`);
+    process.exit(1);
+  }
+}
+
 interface DistPackageManifest {
   readonly name: string;
   readonly version: string;
@@ -202,6 +235,11 @@ interface DistPackageManifest {
   readonly sideEffects: boolean;
   description?: string;
   license?: string;
+  homepage?: string;
+  repository?: { readonly type: string; readonly url: string };
+  bugs?: { readonly url: string };
+  keywords?: ReadonlyArray<string>;
+  engines?: Readonly<Record<string, string>>;
   readonly main: string;
   readonly module: string;
   readonly types: string;
@@ -228,16 +266,38 @@ if (pkg.license !== undefined) {
   distPackageJson.license = pkg.license;
 }
 
+if (pkg.homepage !== undefined) {
+  distPackageJson.homepage = pkg.homepage;
+}
+
+if (pkg.repository !== undefined) {
+  distPackageJson.repository = pkg.repository;
+}
+
+if (pkg.bugs !== undefined) {
+  distPackageJson.bugs = pkg.bugs;
+}
+
+if (pkg.keywords !== undefined) {
+  distPackageJson.keywords = pkg.keywords;
+}
+
+if (pkg.engines !== undefined) {
+  distPackageJson.engines = pkg.engines;
+}
+
 if (pkg.peerDependencies !== undefined) {
   distPackageJson.peerDependencies = pkg.peerDependencies;
 }
 
 await Bun.write(resolve(DIST, "package.json"), `${JSON.stringify(distPackageJson, null, 2)}\n`);
 
-const readmePath = resolve(ROOT, "README.md");
+for (const filename of ["README.md", "LICENSE", "CHANGELOG.md", "llms.txt"]) {
+  const sourcePath = resolve(ROOT, filename);
 
-if (existsSync(readmePath)) {
-  cpSync(readmePath, resolve(DIST, "README.md"));
+  if (existsSync(sourcePath)) {
+    cpSync(sourcePath, resolve(DIST, filename));
+  }
 }
 
 process.stdout.write(`Built ${jsCount} ESM modules and ${dtsCount} declaration files in dist/\n`);
