@@ -3,9 +3,21 @@ title: "Quickstart: Cloudflare Worker"
 description: Build and deploy a stateless Discord HTTP Interactions Worker with fastInteractionCodec and deferred followups.
 ---
 
-import { Aside } from "@astrojs/starlight/components";
+import { Aside, FileTree, Tabs, TabItem } from "@astrojs/starlight/components";
 
 This guide builds a zero-Gateway Cloudflare Worker that verifies Discord Ed25519 signatures via Web Crypto, responds immediately to `/ping`, and runs a deferred followup via `ctx.waitUntil` for `/echo`.
+
+## Project Structure
+
+<FileTree>
+  - src/
+    - index.ts Worker entrypoint using granular effecord/* subpaths
+  - cloudflare.config.ts Worker name, entrypoint & secret bindings
+  - .dev.vars Local Worker secrets for cf dev (never commit)
+  - .gitignore Ignores .dev.vars, .env, .cloudflare/, and node_modules/
+  - package.json Sets "type": "module"
+  - tsconfig.json
+</FileTree>
 
 ## 1. Define Commands & Worker Entrypoint
 
@@ -101,12 +113,25 @@ export default {
 
 ## 2. Configure `cloudflare.config.ts` & Deploy with `cf`
 
-Install the unified Cloudflare CLI (`cf`) globally and add it as a dev dependency so TypeScript resolves `cf/config` (projects scaffolded with `cf init` already include it):
+Add the Cloudflare CLI (`cf`) as a local dev dependency so both CLI commands and `cf/config` types resolve inside your project:
 
-```bash
-npm install --global cf
-npm install --save-dev cf
-```
+<Tabs syncKey="pkg">
+  <TabItem label="npm">
+    ```bash
+    npm install --save-dev cf
+    ```
+  </TabItem>
+  <TabItem label="Yarn">
+    ```bash
+    yarn add --dev cf
+    ```
+  </TabItem>
+  <TabItem label="pnpm">
+    ```bash
+    pnpm add --save-dev cf
+    ```
+  </TabItem>
+</Tabs>
 
 Create `cloudflare.config.ts` (with `"type": "module"` in `package.json`):
 
@@ -127,16 +152,62 @@ export default defineConfig({
 });
 ```
 
-Sign in, upload your Discord secrets, and deploy:
+For local development, add your secrets to `.dev.vars` and exclude it in `.gitignore`:
 
-```bash
-cf auth login
-cf workers secrets update DISCORD_PUBLIC_KEY --worker effecord-worker
-cf workers secrets update DISCORD_TOKEN --worker effecord-worker
-cf deploy
+```dotenv title=".dev.vars"
+DISCORD_PUBLIC_KEY=your-application-public-key
+DISCORD_TOKEN=your-bot-token
 ```
 
-For local development, put `DISCORD_PUBLIC_KEY` and `DISCORD_TOKEN` in `.dev.vars` and run `cf dev`. See the [Cloudflare CLI docs](https://developers.cloudflare.com/cf/) for setup requirements, secret upload options, and [migrating from Wrangler](https://developers.cloudflare.com/cf/wrangler/migrate/).
+```txt title=".gitignore"
+.dev.vars
+.env
+.cloudflare/
+node_modules/
+```
+
+Run locally, sign in, upload secrets, and deploy:
+
+<Tabs syncKey="pkg">
+  <TabItem label="npm">
+    ```bash
+    # Local development (reads .dev.vars)
+    npx cf dev
+
+    # Sign in, upload secrets, and deploy
+    npx cf auth login
+    npx cf workers secrets update DISCORD_PUBLIC_KEY --worker effecord-worker
+    npx cf workers secrets update DISCORD_TOKEN --worker effecord-worker
+    npx cf deploy
+    ```
+  </TabItem>
+  <TabItem label="Yarn">
+    ```bash
+    # Local development (reads .dev.vars)
+    yarn cf dev
+
+    # Sign in, upload secrets, and deploy
+    yarn cf auth login
+    yarn cf workers secrets update DISCORD_PUBLIC_KEY --worker effecord-worker
+    yarn cf workers secrets update DISCORD_TOKEN --worker effecord-worker
+    yarn cf deploy
+    ```
+  </TabItem>
+  <TabItem label="pnpm">
+    ```bash
+    # Local development (reads .dev.vars)
+    pnpm exec cf dev
+
+    # Sign in, upload secrets, and deploy
+    pnpm exec cf auth login
+    pnpm exec cf workers secrets update DISCORD_PUBLIC_KEY --worker effecord-worker
+    pnpm exec cf workers secrets update DISCORD_TOKEN --worker effecord-worker
+    pnpm exec cf deploy
+    ```
+  </TabItem>
+</Tabs>
+
+See the [Cloudflare CLI docs](https://developers.cloudflare.com/cf/) for runtime requirements, secret upload options, and [migrating from Wrangler](https://developers.cloudflare.com/cf/wrangler/migrate/).
 
 Then set **Interactions Endpoint URL** in the Discord Developer Portal to `https://<your-worker>.workers.dev/interactions`. Effecord automatically verifies Ed25519 signatures and answers Discord's `PING` handshake with `{"type":1}`.
 

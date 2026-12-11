@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   validate:
-    name: Validate
+    name: Validate & Pack
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -47,3 +47,68 @@ jobs:
 
       - name: Smoke pack
         run: bun run test:pack
+
+      - name: Pack tarball for runtime matrix
+        run: |
+          mkdir -p pack-artifacts
+          bun pm pack --ignore-scripts --cwd dist --destination "${PWD}/pack-artifacts"
+
+      - name: Upload packed tarball
+        uses: actions/upload-artifact@v4
+        with:
+          name: effecord-tarball
+          path: pack-artifacts/*.tgz
+          retention-days: 1
+
+  runtime-smoke:
+    name: Smoke (${{ matrix.label }})
+    needs: validate
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: node-22
+            runtime: node
+            node-version: "22"
+          - label: node-24
+            runtime: node
+            node-version: "24"
+          - label: bun
+            runtime: bun
+          - label: deno
+            runtime: deno
+            node-version: "22"
+          - label: workerd
+            runtime: workerd
+            node-version: "22"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download packed tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: effecord-tarball
+          path: pack-artifacts
+
+      - name: Setup Node.js
+        if: matrix.node-version != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Setup Bun
+        if: matrix.runtime == 'bun' || matrix.runtime == 'workerd'
+        uses: oven-sh/setup-bun@v2
+
+      - name: Setup Deno
+        if: matrix.runtime == 'deno'
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: "2.x"
+
+      - name: Run runtime smoke test
+        run: |
+          TARBALL=$(ls pack-artifacts/*.tgz | head -n 1)
+          bash ./scripts/smoke-runtime.sh "${{ matrix.runtime }}" "${TARBALL}"

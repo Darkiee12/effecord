@@ -3,9 +3,42 @@ title: "Quickstart: Gateway Bot"
 description: Boot a supervised multi-shard Discord Gateway bot with DiscordClient.run, handleEvent, and handleGatewayInteractions.
 ---
 
+import { Aside, FileTree, Tabs, TabItem } from "@astrojs/starlight/components";
+
 This guide builds a persistent Gateway bot using `DiscordClient.run`, which wires `DiscordConfig`, `DiscordRest`, `DiscordGateway`, and `FetchHttpClient`, supervises your bot fibers against fatal Gateway failures, and handles `SIGINT`/`SIGTERM` shutdown automatically.
 
-## 1. Write the Bot
+## Project Structure
+
+<FileTree>
+  - src/
+    - index.ts Bot entrypoint & slash command router
+  - .env Local bot token (never commit)
+  - .gitignore Ignores .env and node_modules/
+  - package.json Sets "type": "module"
+  - tsconfig.json
+</FileTree>
+
+## 1. Configure `.env` & `.gitignore`
+
+Create a `.env` file at the root of your project:
+
+```dotenv title=".env"
+DISCORD_TOKEN=your-bot-token-here
+```
+
+Make sure `.env` is excluded from version control in `.gitignore`:
+
+```txt title=".gitignore"
+.env
+.env.*
+node_modules/
+```
+
+<Aside type="caution">
+  Never commit `.env` or hardcode your bot token in source files. When `token` is omitted from `DiscordClient.run`, Effecord reads `DISCORD_TOKEN` automatically via `DiscordConfig.fromEnv`.
+</Aside>
+
+## 2. Write the Bot
 
 Create `src/index.ts`:
 
@@ -88,13 +121,50 @@ await DiscordClient.run(bot, {
 });
 ```
 
-## 2. Run It
+## 3. Run Locally
 
-```bash
-DISCORD_TOKEN="your-bot-token" bun run src/index.ts
-```
+Start the bot from your project root using your preferred runtime:
 
-When `token` is omitted from `DiscordClient.run` options, Effecord automatically reads `DISCORD_TOKEN` via `DiscordConfig.fromEnv`.
+<Tabs syncKey="pkg">
+  <TabItem label="npm">
+    ```bash
+    # Node.js 22.18+ / 24+ (built-in TypeScript stripping)
+    node --env-file=.env src/index.ts
+
+    # Or with local tsx on Node.js 20+
+    npx tsx --env-file=.env src/index.ts
+    ```
+  </TabItem>
+  <TabItem label="Yarn">
+    ```bash
+    # Node.js 22.18+ / 24+ (built-in TypeScript stripping)
+    node --env-file=.env src/index.ts
+
+    # Or with local tsx on Node.js 20+
+    yarn tsx --env-file=.env src/index.ts
+    ```
+  </TabItem>
+  <TabItem label="pnpm">
+    ```bash
+    # Node.js 22.18+ / 24+ (built-in TypeScript stripping)
+    node --env-file=.env src/index.ts
+
+    # Or with local tsx on Node.js 20+
+    pnpm exec tsx --env-file=.env src/index.ts
+    ```
+  </TabItem>
+  <TabItem label="Bun">
+    ```bash
+    # Bun loads .env automatically
+    bun run src/index.ts
+    ```
+  </TabItem>
+  <TabItem label="Deno">
+    ```bash
+    deno run --env-file=.env --allow-env --allow-net src/index.ts
+    ```
+  </TabItem>
+</Tabs>
 
 ## Enabling the Tiered Cache
 

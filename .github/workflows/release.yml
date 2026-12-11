@@ -11,21 +11,18 @@ permissions:
   id-token: write
 
 jobs:
-  release:
-    name: Build, Release & Publish
+  validate:
+    name: Validate & Pack
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
-
-      - name: Setup Node.js (for npm provenance)
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          registry-url: "https://registry.npmjs.org"
 
       - name: Verify version and tag
         id: version
@@ -102,12 +99,89 @@ jobs:
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
 
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-artifacts
+          path: release-artifacts/
+          retention-days: 1
+
+  runtime-smoke:
+    name: Smoke (${{ matrix.label }})
+    needs: validate
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: node-22
+            runtime: node
+            node-version: "22"
+          - label: node-24
+            runtime: node
+            node-version: "24"
+          - label: bun
+            runtime: bun
+          - label: deno
+            runtime: deno
+            node-version: "22"
+          - label: workerd
+            runtime: workerd
+            node-version: "22"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts
+          path: release-artifacts
+
+      - name: Setup Node.js
+        if: matrix.node-version != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Setup Bun
+        if: matrix.runtime == 'bun' || matrix.runtime == 'workerd'
+        uses: oven-sh/setup-bun@v2
+
+      - name: Setup Deno
+        if: matrix.runtime == 'deno'
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: "2.x"
+
+      - name: Run runtime smoke test
+        run: |
+          TARBALL="release-artifacts/effecord-${{ needs.validate.outputs.version }}.tgz"
+          bash ./scripts/smoke-runtime.sh "${{ matrix.runtime }}" "${TARBALL}"
+
+  release:
+    name: Publish Release & npm
+    needs: [validate, runtime-smoke]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts
+          path: release-artifacts
+
+      - name: Setup Node.js (for npm provenance)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="${{ steps.version.outputs.tag }}"
-          TARBALL="release-artifacts/effecord-${{ steps.version.outputs.version }}.tgz"
+          TAG="${{ needs.validate.outputs.tag }}"
+          TARBALL="release-artifacts/effecord-${{ needs.validate.outputs.version }}.tgz"
           SUMS="release-artifacts/SHA256SUMS.txt"
           NOTES="release-artifacts/RELEASE_NOTES.md"
           if gh release view "${TAG}" >/dev/null 2>&1; then
@@ -121,8 +195,9 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
+          TARBALL="release-artifacts/effecord-${{ needs.validate.outputs.version }}.tgz"
           if [[ -n "${NODE_AUTH_TOKEN}" ]]; then
-            npm publish ./dist --access public --provenance
+            npm publish "${TARBALL}" --access public --provenance
           else
             echo "NPM_TOKEN secret is not set; skipping npm publish."
           fi

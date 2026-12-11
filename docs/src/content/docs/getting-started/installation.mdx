@@ -9,20 +9,30 @@ Effecord targets **Effect v4** (`effect` `^4.1.7`) as a peer dependency and ship
 
 ## Install Packages
 
-<Tabs>
-  <TabItem label="Bun">
-    ```bash
-    bun add effecord effect
-    ```
-  </TabItem>
+<Tabs syncKey="pkg">
   <TabItem label="npm">
     ```bash
     npm install effecord effect
     ```
   </TabItem>
+  <TabItem label="Yarn">
+    ```bash
+    yarn add effecord effect
+    ```
+  </TabItem>
   <TabItem label="pnpm">
     ```bash
     pnpm add effecord effect
+    ```
+  </TabItem>
+  <TabItem label="Bun">
+    ```bash
+    bun add effecord effect
+    ```
+  </TabItem>
+  <TabItem label="Deno">
+    ```bash
+    deno add npm:effecord npm:effect
     ```
   </TabItem>
 </Tabs>
@@ -31,18 +41,18 @@ Effecord targets **Effect v4** (`effect` `^4.1.7`) as a peer dependency and ship
 
 | Runtime | Supported Features | Notes |
 | :--- | :--- | :--- |
-| **Bun** | Full Gateway, REST, Cache, HTTP Interactions (`Bun.serve`), Redis (`Bun.redis`) | Recommended for local development and dedicated Gateway servers |
-| **Cloudflare Workers** | HTTP Interactions (`WebFetchHandler.worker`), Webhook Events, `DiscordRest.layerFetch`, `fastInteractionCodec` | Uses standard Web Fetch and Web Crypto Ed25519—zero Node polyfills required |
-| **Node.js (20+)** | Full Gateway, REST, Cache, HTTP Interactions | Uses native `fetch`, `WebSocket`, `crypto.subtle`, and `CompressionStream` |
-| **Deno** | Full Gateway, REST, Cache, HTTP Interactions | Standard Web APIs and ESM subpath resolution |
+| **Node.js (22+)** | Full Gateway, REST, Cache, HTTP Interactions | Native `fetch`, `WebSocket`, `crypto.subtle`, `--env-file=.env`, and built-in TypeScript stripping (22.18+ / 24+). Node 20+ works with `tsx` and a custom `GatewayTransport` or HTTP-only usage. |
+| **Bun (1.2+)** | Full Gateway, REST, Cache, HTTP Interactions (`Bun.serve`), Redis (`Bun.redis`) | Runs TypeScript directly and loads `.env` automatically—fast for local development and dedicated Gateway servers. |
+| **Deno (2+)** | Full Gateway, REST, Cache, HTTP Interactions | Native TypeScript, `--env-file=.env`, standard Web APIs, and ESM subpath resolution. |
+| **Cloudflare Workers** | HTTP Interactions (`WebFetchHandler.worker`), Webhook Events, `DiscordRest.layerFetch`, `fastInteractionCodec` | Uses standard Web Fetch and Web Crypto Ed25519—zero Node polyfills required. |
 
 <Aside type="tip">
   If you are targeting **Cloudflare Workers**, import from granular subpaths (`effecord/interactions`, `effecord/interactions/fast`, `effecord/rest`, `effecord/builders`) instead of the root `effecord` barrel so Gateway and Cache modules are never pulled into your bundle.
 </Aside>
 
-## TypeScript Configuration
+## TypeScript & Module Configuration
 
-Effecord uses strict TypeScript types, ESM `"exports"` map resolution, and compile-time tuple/literal bounds for builders. Ensure your `tsconfig.json` uses modern module resolution:
+Set `"type": "module"` in `package.json` so Node.js and bundlers resolve Effecord's ESM `"exports"` map cleanly. Effecord uses strict TypeScript types and compile-time tuple/literal bounds for builders, so configure modern module resolution in `tsconfig.json`:
 
 ```json
 {
