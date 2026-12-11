@@ -70,6 +70,7 @@ EOF
     npm --prefix "${TMP_DIR}" install --no-audit --no-fund --no-save miniflare
 
     cat > "${TMP_DIR}/run-workerd.mjs" <<'EOF'
+import { readFileSync } from "node:fs";
 import { Miniflare } from "miniflare";
 
 const toHex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
@@ -93,11 +94,23 @@ for (const scriptPath of ["./worker-strict.mjs", "./worker-fast.mjs"]) {
   const mf = new Miniflare({
     workers: [
       {
-        modules: true,
-        scriptPath,
-        compatibilityDate: "2026-01-01",
-        compatibilityFlags: [],
-        bindings: { DISCORD_PUBLIC_KEY: publicKeyHex },
+        config: {
+          name: "effecord-smoke",
+          compatibilityDate: "2026-01-01",
+          compatibilityFlags: [],
+          manifest: {
+            mainModule: "worker.mjs",
+            modules: {
+              "worker.mjs": {
+                type: "esm",
+                contents: readFileSync(scriptPath, "utf8"),
+              },
+            },
+          },
+          env: {
+            DISCORD_PUBLIC_KEY: { type: "text", value: publicKeyHex },
+          },
+        },
       },
     ],
   });
