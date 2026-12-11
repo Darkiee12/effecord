@@ -34,10 +34,12 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Install docs dependencies
-        run: bun --cwd docs install --frozen-lockfile
+        working-directory: docs
+        run: bun install --frozen-lockfile
 
       - name: Build docs
-        run: bun run docs:build
+        working-directory: docs
+        run: bun run build
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
