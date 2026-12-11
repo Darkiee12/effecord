@@ -140,6 +140,13 @@ export default defineConfig({
             propertiesFormat: "table",
             enumMembersFormat: "table",
             indexFormat: "table",
+            plugin: ["./typedoc-effect-cleanup.mjs"],
+            tableColumnSettings: {
+              hideDefaults: true,
+              hideInherited: true,
+              hideOverrides: true,
+              hideSources: true,
+            },
             sort: ["source-order"],
           },
         }),
