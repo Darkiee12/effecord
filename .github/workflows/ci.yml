@@ -74,6 +74,9 @@ jobs:
           - label: node-24
             runtime: node
             node-version: "24"
+          - label: node-26
+            runtime: node
+            node-version: "26"
           - label: bun
             runtime: bun
           - label: deno
