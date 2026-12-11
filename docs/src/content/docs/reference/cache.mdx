@@ -1,0 +1,80 @@
+---
+title: Cache
+description: Module reference for effecord/cache — DiscordCache, bounded store defaults, per-guild retention policies, read-through REST, and custom drivers.
+---
+
+**Subpath:** `effecord/cache`
+
+`DiscordCache` is an event-driven, tiered entity cache that consumes indexed `DiscordGateway.dispatches`, maintains bounded memory by default, supports per-guild retention overrides, and swaps storage drivers cleanly via `DiscordCacheDrivers`.
+
+## Bounded Defaults
+
+To prevent unbounded memory growth in production bots, Effecord ships with conservative default caps:
+
+| Store | Default Enabled | Default `maxEntries` | Eviction / Notes |
+| :--- | :--- | :--- | :--- |
+| `guilds` | `true` | Unbounded | Structural |
+| `channels` | `true` (per guild) | Unbounded | Structural |
+| `roles` | `true` (per guild) | Unbounded | Structural |
+| `users` | `true` | `10,000` | LRU; bot user is pinned |
+| `members` | `true` (per guild) | `1,000` per guild | FIFO; bot member is pinned |
+| `voiceStates` | `true` (per guild) | `500` per guild | FIFO |
+| `messages` | `false` (per guild & DMs) | `100` when enabled | Opt-in; supports `maxEntries` and `ttl` |
+| `presences` | `false` (per guild) | `Infinity` when enabled | Opt-in; supports `maxEntries` and `ttl` |
+
+Pass `{ maxEntries: Infinity }` on any volatile store if you explicitly want unbounded caching.
+
+## Querying `DiscordCache`
+
+```ts
+import { Effect, Option } from "effect";
+import { DiscordCache } from "effecord/cache";
+import type { GuildId, RoleId } from "effecord/model";
+
+const inspectGuild = (guildId: GuildId, roleId: RoleId) =>
+  Effect.gen(function* () {
+    const cache = yield* DiscordCache;
+    const guild = yield* cache.getGuild(guildId);
+    const role = yield* cache.getRole(guildId, roleId);
+    const allRoles = yield* cache.getRoles(guildId);
+
+    // Coalesced read-through REST lookup on cache miss
+    const resolvedGuild = yield* cache.readThrough.getGuild(guildId);
+
+    return { guild, role, roleCount: allRoles.length, resolvedGuild };
+  });
+```
+
+### Available Methods
+
+- **Direct lookups:** `getGuild`, `getChannel`, `getUser`, `getRole`, `getRoles`, `getMember`, `getMessage`, `getVoiceState`, `getPresence`
+- **Coalesced read-through REST:** `readThrough.getGuild`, `readThrough.getChannel`, `readThrough.getUser` — deduplicates concurrent cache-miss REST requests (single-flight) and populates the cache while invalidating stale in-flight fetches if a Gateway update arrives mid-request.
+- **Runtime per-guild policy updates:** `getGuildPolicy(guildId)`, `setGuildPolicy(guildId, policy)`, `resetGuildPolicy(guildId)` (automatically purges stores disabled by the new policy).
+- **Supervision:** `awaitFailure` — fails if the background cache updater hits a `CacheDriverError`. `DiscordClient.supervise` watches this automatically.
+
+## Per-Guild Retention & Dynamic Policies
+
+Configure baseline policies, static per-guild overrides, or a dynamic resolver in `CacheOptions`:
+
+```ts
+import { Option } from "effect";
+import type { CacheOptions } from "effecord/cache";
+
+const cacheOptions: CacheOptions = {
+  users: { maxEntries: 25_000, ttl: "1 hour" },
+  dmMessages: { maxEntries: 50, ttl: "15 minutes" },
+  defaultGuild: {
+    channels: true,
+    roles: true,
+    members: { maxEntries: 1_000 },
+    messages: { maxEntries: 50, ttl: "10 minutes" },
+    presences: false,
+  },
+  resolveGuildPolicy: (guildId) =>
+    premiumGuildIds.has(guildId)
+      ? Option.some({ messages: { maxEntries: 500, ttl: "1 hour" } })
+      : Option.none(),
+};
+```
+
+For Redis-backed or custom `DiscordCacheDrivers`, see [Custom Cache Drivers & Redis](/effecord/guides/custom-cache-drivers-and-redis/).

@@ -1,0 +1,136 @@
+---
+title: "Quickstart: Gateway Bot"
+description: Boot a supervised multi-shard Discord Gateway bot with DiscordClient.run, handleEvent, and handleGatewayInteractions.
+---
+
+import { Aside } from "@astrojs/starlight/components";
+
+This guide builds a persistent Gateway bot using `DiscordClient.run`, which wires `DiscordConfig`, `DiscordRest`, `DiscordGateway`, and `FetchHttpClient`, supervises your bot fibers against fatal Gateway failures, and handles `SIGINT`/`SIGTERM` shutdown automatically.
+
+## 1. Write the Bot
+
+Create `src/index.ts`:
+
+```ts
+import { Effect } from "effect";
+import {
+  DiscordClient,
+  DiscordGateway,
+  EmbedBuilder,
+  GatewayIntentBitSet,
+  handleGatewayInteractions,
+  InteractionFollowup,
+  InteractionResponse,
+  InteractionRouter,
+  SlashCommand,
+  SlashSubcommand,
+  syncRouterGlobal,
+} from "effecord";
+
+const pingCommand = SlashCommand.global("ping", "Check bot responsiveness").handle(() =>
+  Effect.succeed(InteractionResponse.reply("Pong!")),
+);
+
+const echoCommand = SlashCommand.global("echo", "Echo text via deferred followup")
+  .string("text", "Text to echo", { required: true })
+  .handle((ctx, options) =>
+    Effect.succeed(
+      InteractionResponse.deferAnd(
+        InteractionFollowup.for(ctx).editOriginal({
+          embeds: [
+            EmbedBuilder.make({
+              title: "Echo",
+              description: options.text,
+              color: 0x5865f2,
+            }),
+          ],
+        }),
+      ),
+    ),
+  );
+
+const mathCommand = SlashCommand.global("math", "Quick arithmetic subcommands")
+  .subcommand(
+    SlashSubcommand.make("add", "Add two numbers")
+      .number("a", "First number", { required: true })
+      .number("b", "Second number", { required: true })
+      .handle((_ctx, options) =>
+        Effect.succeed(
+          InteractionResponse.ephemeral(`${options.a} + ${options.b} = **${options.a + options.b}**`),
+        ),
+      ),
+  );
+
+const router = InteractionRouter.make({
+  commands: [pingCommand, echoCommand, mathCommand.build()],
+});
+
+const bot = Effect.gen(function* () {
+  const gateway = yield* DiscordGateway;
+
+  const syncOnReady = gateway.handleEvent("Ready", ({ data: ready }) =>
+    syncRouterGlobal(router, ready.application.id).pipe(
+      Effect.tap((sync) =>
+        Effect.logInfo("Synced global slash commands", {
+          updated: sync.updated,
+          count: sync.commands.length,
+        }),
+      ),
+      Effect.catch((error) => Effect.logError("Failed to sync commands", error)),
+    ),
+  );
+
+  yield* Effect.all([syncOnReady, handleGatewayInteractions(router)], {
+    concurrency: "unbounded",
+  });
+});
+
+await DiscordClient.run(bot, {
+  intents: GatewayIntentBitSet.of("Guilds"),
+});
+```
+
+## 2. Run It
+
+```bash
+DISCORD_TOKEN="your-bot-token" bun run src/index.ts
+```
+
+When `token` is omitted from `DiscordClient.run` options, Effecord automatically reads `DISCORD_TOKEN` via `DiscordConfig.fromEnv`.
+
+## Enabling the Tiered Cache
+
+If your bot needs guild, channel, role, member, or message caching, switch to `DiscordClient.runWithCache` and yield `DiscordCache`:
+
+```ts
+import { Effect, Option } from "effect";
+import { DiscordCache, DiscordClient, DiscordGateway, GatewayIntentBitSet } from "effecord";
+
+const bot = Effect.gen(function* () {
+  const gateway = yield* DiscordGateway;
+  const cache = yield* DiscordCache;
+
+  yield* gateway.handleEvent("MessageCreate", ({ data: message }) =>
+    Effect.gen(function* () {
+      const channel = yield* cache.getChannel(message.channelId);
+      if (Option.isSome(channel)) {
+        yield* Effect.logInfo("Message in cached channel", { channelId: message.channelId });
+      }
+    }),
+  );
+});
+
+await DiscordClient.runWithCache(bot, {
+  intents: GatewayIntentBitSet.of("Guilds", "GuildMessages", "MessageContent"),
+  cache: {
+    defaultGuild: {
+      messages: { maxEntries: 50, ttl: "10 minutes" },
+      presences: false,
+    },
+  },
+});
+```
+
+<Aside type="tip">
+  Need custom dependency injection (database pools, OpenTelemetry tracers, Redis shard state)? Use `DiscordClient.layer(options)` instead of `DiscordClient.run` to compose your own Effect `Layer` graph.
+</Aside>

@@ -1,0 +1,48 @@
+---
+title: Command Sync & Diffing
+description: Register slash and context menu commands safely using semantic diffing to avoid unnecessary Discord bulk overwrites.
+---
+
+Calling Discord's `bulkOverwriteGlobal` or `bulkOverwriteGuild` unconditionally on every boot wastes rate-limit budget and triggers unnecessary propagation. Effecord ships semantic command diffing in `effecord/interactions`.
+
+## Syncing from an `InteractionRouter`
+
+`syncRouterGlobal` and `syncRouterGuild` fetch existing commands from Discord, normalize and compare them with `diffApplicationCommands`, and **only** call `bulkOverwrite*` when `diff.hasChanges` is `true`:
+
+```ts
+import { Effect, Redacted } from "effect";
+import { syncRouterGlobal } from "effecord/interactions";
+import { DiscordRest } from "effecord/rest";
+import { router } from "./router";
+
+const sync = Effect.gen(function* () {
+  const rest = yield* DiscordRest;
+  const app = yield* rest.application.getCurrent();
+  const result = yield* syncRouterGlobal(router, app.id);
+
+  yield* Effect.logInfo("Global command sync finished", {
+    updated: result.updated,
+    created: result.diff.toCreate.length,
+    modified: result.diff.toUpdate.length,
+    deleted: result.diff.toDelete.length,
+    unchanged: result.diff.unchanged.length,
+  });
+});
+
+await Effect.runPromise(
+  sync.pipe(Effect.provide(DiscordRest.layerFetch(Redacted.make(process.env.DISCORD_TOKEN!)))),
+);
+```
+
+## Available Sync Helpers
+
+| Function | Behavior |
+| :--- | :--- |
+| `diffApplicationCommands(desired, existing)` | Pure semantic diff returning `{ unchanged, toCreate, toUpdate, toDelete, hasChanges }` |
+| `syncRouterGlobal(router, applicationId, options?)` | Diffs `router.globalDefinitions` against remote global commands and overwrites only if changed |
+| `syncRouterGuild(router, applicationId, guildId, options?)` | Diffs `router.guildDefinitions` against a specific guild's commands and overwrites only if changed |
+| `syncGlobalIfChanged(applicationId, definitions, options?)` | Conditional global sync from raw command definitions |
+| `syncGuildIfChanged(applicationId, guildId, definitions, options?)` | Conditional guild sync from raw command definitions |
+| `syncGlobal(applicationId, definitions)` / `syncGuild(...)` | Unconditional bulk overwrite |
+
+Pass `{ withLocalizations: true }` in `CommandSyncOptions` when your commands use localized names or descriptions so Discord returns localization maps during the diff check.

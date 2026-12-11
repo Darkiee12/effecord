@@ -1,0 +1,31 @@
+---
+title: Library vs. Framework
+description: Why Effecord is designed as a composable Serenity-style Discord library rather than an opinionated bot framework.
+---
+
+Effecord is a **Discord API v10 library** built natively on Effect v4. It gives you clean, strongly typed, composable building blocks without imposing application architecture.
+
+## What Effecord Owns (and What It Doesn't)
+
+Like Rust's [Serenity](https://docs.rs/serenity/latest/serenity/) and [Twilight](https://twilight.rs/), Effecord draws a firm boundary between **protocol/API primitives** and **application framework conventions**:
+
+| Responsibility | Effecord (Library) | Higher-Level Framework (e.g., [Conducord](https://github.com/Darkiee12/conducord)) |
+| :--- | :--- | :--- |
+| **Discord REST & Rate Limits** | Yes (`DiscordRest`, `DiscordRateLimitCoordinator`, 22 endpoint groups) | Built on top of Effecord |
+| **Gateway Sharding & Compression** | Yes (`DiscordGateway`, `GatewaySharder`, `ShardStateStore`) | Managed via framework runtime |
+| **Tiered Entity Cache** | Yes (`DiscordCache`, memory & Redis drivers) | Exposed as framework plugin |
+| **Typed Interactions & Builders** | Yes (`SlashCommand`, `InteractionRouter`, `EmbedBuilder`, V1/V2 `Components`, `ModalBuilder`) | Wrapped with JSX UI kits, file-based routing, middleware chains |
+| **Project Layout & CLI** | No — organize files however you like | Yes — file-based command discovery, codegen, scaffolding CLI |
+| **Dependency Container** | Standard Effect `Context.Service` + `Layer` | Plugin lifecycle & auto-wired context |
+| **Auth Guards & Cooldowns** | Compose your own Effect combinators | Built-in middleware & rate-limit plugins |
+
+## When to Choose Effecord Directly
+
+- You want **zero magic**: explicit Effect `Layer` wiring, explicit `InteractionRouter` registration, and direct access to every REST endpoint and Gateway stream.
+- You are building a **lean Cloudflare Worker** or custom microservice where every kilobyte and CPU millisecond matters.
+- You already have an Effect v4 application (HTTP API, database, queues, OpenTelemetry) and want Discord to plug cleanly into your existing `Layer` graph.
+- You are building your **own** bot framework, internal platform, or multi-tenant Discord infrastructure.
+
+## When to Pair with a Framework
+
+If you want file-based command routing, JSX Components V2 authoring, built-in permission guards, and a batteries-included CLI, consider [Conducord](https://github.com/Darkiee12/conducord)—an Effect v4 bot framework built directly on Effecord.

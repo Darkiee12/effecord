@@ -1,0 +1,71 @@
+---
+title: Effecord
+description: An Effect v4 TypeScript library for the Discord API v10 — built for both stateless Edge Workers and stateful multi-shard Gateway bots.
+template: splash
+hero:
+  tagline: Effect v4 Discord API v10 library for both stateless Cloudflare Workers and stateful multi-shard Gateway bots.
+  actions:
+    - text: Get Started
+      link: /effecord/getting-started/installation/
+      icon: right-arrow
+    - text: Quickstart (Worker)
+      link: /effecord/getting-started/quickstart-worker/
+      variant: secondary
+    - text: GitHub
+      link: https://github.com/Darkiee12/effecord
+      icon: external
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from "@astrojs/starlight/components";
+
+## Why Effecord?
+
+Effecord is a composable **library**, not an opinionated bot framework. Inspired by Rust's Serenity and Twilight ecosystems, it provides schema-validated Discord v10 primitives modeled as Effect v4 `Context.Service`s and `Layer`s—so you keep full control over your runtime, folder layout, and architecture.
+
+<CardGrid>
+  <Card title="Dual-Runtime by Design" icon="rocket">
+    Run the exact same `InteractionRouter`, `SlashCommand`, `Builders`, and `DiscordRest` code on
+    stateless Cloudflare Workers (with Web Crypto Ed25519 and `fastInteractionCodec`) or on a
+    multi-shard WebSocket Gateway server.
+  </Card>
+  <Card title="Tree-Shakeable Subpaths" icon="puzzle">
+    Granular ESM entrypoints (`effecord/rest`, `effecord/interactions`, `effecord/interactions/fast`,
+    `effecord/builders`, `effecord/gateway`, `effecord/cache`, `effecord/model/*`) with
+    `"sideEffects": false` keep edge bundles lean.
+  </Card>
+  <Card title="Typed Errors & Bounded Builders" icon="approve-check-circle">
+    Every expected failure is an Effect `TaggedError` (`DiscordApiError`, `GatewayFatalClose`,
+    `CacheDriverError`). Static builder limits are enforced at compile time, while dynamic builders
+    return `Result` or `Effect`.
+  </Card>
+  <Card title="Zero-Overhead Observability" icon="magnifier">
+    Built-in Effect spans and `Metric` counters/histograms (`RestMetrics`, `InteractionMetrics`,
+    `GatewayMetrics`) incur zero external dependencies and stay no-ops until you attach a backend.
+  </Card>
+</CardGrid>
+
+## Explore the Documentation
+
+<CardGrid>
+  <LinkCard
+    title="Cloudflare Worker Quickstart"
+    description="Deploy a stateless HTTP Interactions Worker with fastInteractionCodec and deferred followups."
+    href="/effecord/getting-started/quickstart-worker/"
+  />
+  <LinkCard
+    title="Gateway Bot Quickstart"
+    description="Boot a supervised multi-shard bot with DiscordClient.run, handleEvent, and handleGatewayInteractions."
+    href="/effecord/getting-started/quickstart-gateway/"
+  />
+  <LinkCard
+    title="Edge Workers vs. Gateway"
+    description="Architectural guide to choosing and combining stateless HTTP and stateful WebSocket runtimes."
+    href="/effecord/architecture/edge-workers-vs-gateway/"
+  />
+  <LinkCard
+    title="Module Reference"
+    description="Serenity-style reference covering every subpath export from effecord/rest to effecord/util."
+    href="/effecord/reference/core-and-client/"
+  />
+</CardGrid>

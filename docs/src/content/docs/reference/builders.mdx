@@ -1,0 +1,53 @@
+---
+title: Builders
+description: Module reference for effecord/builders — compile-time bounded EmbedBuilder, V1/V2 Components, MessageBuilder, and ModalBuilder.
+---
+
+**Subpath:** `effecord/builders`
+
+All Effecord builders are **immutable** and enforce Discord's structural limits at **compile time** for static tuples and literals, while offering `Result` / `Effect` constructors for dynamic runtime inputs.
+
+## `EmbedBuilder`
+
+- Enforces Discord's **25-field cap** at compile time (`TupleBoundsError` if exceeded).
+- Validates 24-bit integer colors (`0..0xffffff`) and `#RRGGBB` hex literals at compile time.
+- Exposes `.build()`, `.buildResult()`, and `.buildEffect()` returning `EmbedValidationError` on invalid dynamic input.
+
+```ts
+import { EmbedBuilder } from "effecord/builders";
+
+const embed = EmbedBuilder.make({
+  title: "Deployment Complete",
+  description: "Worker rolled out across all edge regions.",
+  color: "#57f287",
+})
+  .addField({ name: "Version", value: "v0.1.0", inline: true })
+  .addField({ name: "Region", value: "Global", inline: true })
+  .timestamp(new Date());
+```
+
+## `Components` (V1 & V2)
+
+Effecord supports both classic **V1 components** and **Discord Components V2** layout primitives, exported individually and under the `Components` namespace:
+
+- **Buttons:** `button`, `primaryButton`, `secondaryButton`, `successButton`, `dangerButton`, `linkButton`, `premiumButton`
+- **Selects:** `stringSelect`, `userSelect`, `roleSelect`, `mentionableSelect`, `channelSelect`, `selectOption`, `userDefaultValue`, `roleDefaultValue`, `channelDefaultValue`
+- **Action Rows:** `actionRow` (compile-time bounds: `1..5` buttons, or `1` select; prevents mixing selects and buttons)
+- **Components V2 Layouts:** `container`, `section`, `textDisplay`, `thumbnail`, `mediaGallery`, `mediaGalleryItem`, `file`, `separator`, `smallSeparator`, `largeSeparator`, `unfurledMedia`, `attachmentMedia`
+- **Modal Inputs & V2 Form Controls:** `label`, `textInput`, `shortTextInput`, `paragraphTextInput`, `radioGroup`, `radioOption`, `checkboxGroup`, `checkboxOption`, `checkbox`, `fileUpload`
+- **Pipeable modifiers:** `withId`, `withDisabled`, `withRequired`, `withSpoiler`, `withAccentColor`, `withDivider`, `withSpacing`, `withPlaceholder`, `withMinValues`, `withMaxValues`
+
+### Dynamic `*Of` Variants
+
+When building components from runtime arrays (where TypeScript cannot prove tuple length statically), use the `*Of` constructors which return `Result<Component, ComponentValidationError>`:
+
+- `actionRowOf`, `sectionOf`, `mediaGalleryOf`, `stringSelectOf`, `radioGroupOf`, `checkboxGroupOf`, `fileUploadOf`, `containerOf`
+- `addRowComponentsOf`, `addSectionTextsOf`, `addMediaItemsOf`, `addSelectOptionsOf`
+
+## `MessageBuilder`
+
+`MessageBuilder` (pipeable) combines `content`, `embeds`, `components`, `files`, `flags` (including `IsComponentsV2`), and `allowedMentions` into a payload accepted directly by `MessageOps`, `ChannelOps`, `InteractionResponse`, and `InteractionFollowup`.
+
+## `ModalBuilder`
+
+Enforces Discord's `1..5` top-level component bound (`textDisplay`, `label`, `textInput`, `actionRow`, `addComponents`) at compile time, and converts directly into an interaction modal response via `.toResponse()`, `.toResponseResult()`, or `.toResponseEffect()` (`ModalValidationError`).

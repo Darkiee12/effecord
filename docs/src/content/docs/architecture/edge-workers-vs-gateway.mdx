@@ -1,0 +1,62 @@
+---
+title: Edge Workers vs. Dedicated Gateway
+description: How Effecord supports stateless HTTP Edge Workers and stateful multi-shard Gateway bots with a single shared core.
+---
+
+Discord offers two fundamentally different ways to receive interactions and events:
+
+1. **HTTP Interactions & Webhook Events (Stateless Edge):** Discord sends signed HTTP `POST` requests to your URL (Cloudflare Workers, Bun, Deno, Node). You verify Ed25519 signatures and return JSON immediately—no WebSockets, no sharding, no idle memory.
+2. **Gateway WebSockets (Stateful Dedicated Process):** Your server maintains one or more persistent compressed WebSocket shards to Discord, receiving real-time events (`MessageCreate`, `GuildMemberAdd`, `VoiceStateUpdate`, `InteractionCreate`) and maintaining local or Redis-backed state.
+
+## Side-by-Side Comparison
+
+| Capability | Stateless Edge Worker | Stateful Dedicated Gateway |
+| :--- | :--- | :--- |
+| **Entrypoint** | `WebFetchHandler.worker` / `WebFetchHandler.make` | `DiscordClient.run` / `DiscordClient.layer` |
+| **Subpaths Imported** | `effecord/interactions`, `effecord/interactions/fast`, `effecord/rest`, `effecord/builders` | `effecord` (or `effecord/gateway`, `effecord/cache`, `effecord/rest`, `effecord/interactions`) |
+| **Slash Commands, Buttons, Selects, Modals, Autocomplete** | Supported via `InteractionRouter` | Supported via `handleGatewayInteractions(router)` |
+| **Deferred Followups** | `InteractionResponse.deferAnd(...)` scheduled on `ctx.waitUntil` | `InteractionResponse.deferAnd(...)` executed strictly after REST ACK |
+| **Discord Webhook Events** | `toWebhookEventWebFetchHandler` | N/A (HTTP-only Discord feature) |
+| **Prefix Commands & `MessageCreate`** | Not available (Discord does not send messages over HTTP) | Full support via `gateway.fromEvent("MessageCreate")` / `handleEvent` |
+| **Collectors (`awaitMessageComponent`, `collectMessages`)** | Not available | Full support via `effecord/gateway` |
+| **Entity Cache (`DiscordCache`)** | Stateless (use external KV/DB or `DiscordRest`) | Event-driven memory or Redis cache (`DiscordCache`) |
+| **Scaling Model** | Instant global scale-to-zero | Horizontal sharding via `shardRange` + `ShardStateStore.redis` |
+
+## Zero-Compromise Shared Code
+
+The core design insight of Effecord is that **command definitions, option parsing, builders, responses, and followup REST calls are 100% transport-agnostic**.
+
+The exact same `InteractionRouter` runs in both environments:
+
+```ts
+// shared/router.ts — works identically in Workers and Gateway bots
+import { Effect } from "effect";
+import {
+  InteractionFollowup,
+  InteractionResponse,
+  InteractionRouter,
+  SlashCommand,
+} from "effecord/interactions";
+
+const statusCommand = SlashCommand.global("status", "Check service health").handle((ctx) =>
+  Effect.succeed(
+    InteractionResponse.deferAnd(
+      InteractionFollowup.for(ctx).editOriginal("All systems operational."),
+    ),
+  ),
+);
+
+export const router = InteractionRouter.make({
+  commands: [statusCommand],
+});
+```
+
+- On **Cloudflare Workers**, pass `router` to `WebFetchHandler.worker({ publicKey, router, codec: fastInteractionCodec, layer })`.
+- On a **Gateway VPS**, pass `router` to `handleGatewayInteractions(router)`.
+
+## Hybrid Deployments
+
+You can even combine both runtimes for the same Discord application:
+
+- Serve **HTTP Interactions** and **Webhook Events** from a globally distributed Cloudflare Worker for low-latency slash commands and button clicks.
+- Run a lightweight **Gateway worker** with `eventTypes: GatewayEventBitSet.of("MessageCreate", "GuildMemberAdd")` solely for non-interaction events like moderation logging, voice tracking, or message collectors.

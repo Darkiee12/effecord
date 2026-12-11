@@ -1,0 +1,68 @@
+---
+title: Core & DiscordClient
+description: Module reference for effecord and effecord/config — DiscordConfig, DiscordClient.layer, supervise, and run helpers.
+---
+
+**Subpaths:** `effecord`, `effecord/config`
+
+The root `effecord` entrypoint provides `DiscordClient` (unopinionated Layer builders and Gateway runner helpers) and re-exports all other subpaths. `effecord/config` holds the `DiscordConfig` service and configuration types.
+
+## `DiscordConfig` (`effecord/config`)
+
+`DiscordConfig` is a `Context.Service` (`"effecord/DiscordConfig"`) holding your `Redacted` bot token, Gateway options, and REST options.
+
+### Constructors
+
+- **`DiscordConfig.layer(options: DiscordConfigOptions)`** — Builds a `Layer<DiscordConfig>` from an explicit `token: Redacted.Redacted<string>` plus optional Gateway and REST settings.
+- **`DiscordConfig.fromEnv(options?: DiscordEnvConfigOptions)`** — Reads `DISCORD_TOKEN` via `Config.Redacted("DISCORD_TOKEN")` and merges optional Gateway and REST settings.
+
+### Configuration Options
+
+| Field | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `token` | `Redacted.Redacted<string>` | Required (`layer`) / `DISCORD_TOKEN` (`fromEnv`) | Bot token, redacted from logs |
+| `intents` | `GatewayIntentBitSet` | `GatewayIntentBitSet.of("Guilds")` | Gateway intents bitset |
+| `shardCount` | `number` | Auto-discovered via `GET /gateway/bot` | Explicit total shard count |
+| `shardRange` | `{ start: number; end: number }` | All shards `[0, shardCount)` | Half-open range of shards for this process |
+| `presence` | `PresenceData` | None | Initial presence sent in Gateway `IDENTIFY` |
+| `largeThreshold` | `number` | Discord default | Member count threshold (`50–250`) |
+| `compression` | `"zlib-stream" \| "zstd-stream" \| "none"` | `"zlib-stream"` | Gateway transport compression |
+| `eventTypes` | `GatewayEventBitSet` | All events | Pre-decode dispatch allowlist/denylist |
+| `onDecodeError` | `(error: GatewayDecodeError) => Effect<void>` | None | Hook invoked when a Gateway dispatch fails schema decoding |
+| `rest` | `DiscordRestOptions` | Discord defaults | `baseUrl`, `globalRateLimit` (`50`), `invalidRequestLimit` (`9500`) |
+
+## `DiscordClient` (`effecord`)
+
+`DiscordClient` composes `DiscordConfig`, `DiscordRest`, `DiscordGateway`, and optional `DiscordCache` without hiding Effect's `Layer` or `Fiber` model.
+
+### `DiscordClient.layer(options)`
+
+Builds a `Layer` providing `DiscordConfig | DiscordRest | DiscordGateway` (and `DiscordCache` when `options.cache` is set), requiring only `HttpClient.HttpClient`:
+
+```ts
+import { Layer, Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { DiscordClient, GatewayIntentBitSet } from "effecord";
+
+const clientLayer = DiscordClient.layer({
+  token: Redacted.make(process.env.DISCORD_TOKEN ?? ""),
+  intents: GatewayIntentBitSet.of("Guilds", "GuildMessages"),
+  cache: true,
+}).pipe(Layer.provide(FetchHttpClient.layer));
+```
+
+### `DiscordClient.layerConfig`
+
+Composes `DiscordRest` and `DiscordGateway` from an already-provided `DiscordConfig` layer.
+
+### `DiscordClient.supervise(...tasks)`
+
+Races one or more long-running bot fibers against `DiscordGateway.awaitFailure` (and `DiscordCache.awaitFailure` automatically whenever `DiscordCache` is present in context). If the Gateway or Cache hits a fatal error, all supervised fibers are cleanly interrupted and the failure propagates.
+
+### `DiscordClient.run(program, options?)` & `DiscordClient.runWithCache(program, options?)`
+
+High-level entrypoints that:
+1. Resolve config from `options.token` or `DISCORD_TOKEN` via `DiscordConfig.fromEnv`.
+2. Wire `FetchHttpClient.layer`, `DiscordRest`, `DiscordGateway` (and `DiscordCache` in `runWithCache`).
+3. Run `DiscordClient.supervise(program)`.
+4. Attach `SIGINT` / `SIGTERM` (configurable via `handleSignals` and external `signal: AbortSignal`) for graceful shutdown.

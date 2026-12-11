@@ -1,0 +1,78 @@
+---
+title: REST & Rate Limiter
+description: Module reference for effecord/rest — DiscordRest, 22 typed endpoint groups, DiscordRateLimitCoordinator, Multipart uploads, and Ops helpers.
+---
+
+**Subpath:** `effecord/rest`
+
+`DiscordRest` provides a schema-validated Discord API v10 HTTP client with automatic per-bucket rate limiting, global rate-limit throttling, invalid-request protection, `multipart/form-data` file uploads, and `X-Audit-Log-Reason` support.
+
+## Constructing `DiscordRest`
+
+| Layer Constructor | Requirements | Use Case |
+| :--- | :--- | :--- |
+| `DiscordRest.layerFetch(token, options?, customFetch?)` | `never` | Standalone REST scripts & Cloudflare Workers |
+| `DiscordRest.layer(token, options?)` | `HttpClient.HttpClient` | Apps already providing an Effect `HttpClient` |
+| `DiscordRest.layerConfig` | `DiscordConfig \| HttpClient.HttpClient` | Gateway bots sharing `DiscordConfig` |
+| `DiscordRest.layerWithCoordinator(token, options?)` | `HttpClient.HttpClient \| DiscordRateLimitCoordinator` | Custom or shared rate-limit coordinators |
+
+```ts
+import { Effect, Redacted } from "effect";
+import { DiscordRest } from "effecord/rest";
+
+const program = Effect.gen(function* () {
+  const rest = yield* DiscordRest;
+  const me = yield* rest.users.getCurrent();
+  yield* Effect.logInfo("Authenticated as", { username: me.username, id: me.id });
+});
+
+await Effect.runPromise(
+  program.pipe(Effect.provide(DiscordRest.layerFetch(Redacted.make(process.env.DISCORD_TOKEN!)))),
+);
+```
+
+## 22 Typed Endpoint Groups
+
+`DiscordRest` binds all 22 namespaces from `Endpoints`:
+
+- `gateway` (`get`, `getBot`)
+- `users` (`getCurrent`, `editCurrent`, `listGuilds`, `getGuildMember`, `leaveGuild`, `createDM`, `get`)
+- `channels` (`get`, `edit`, `editThread`, `editGroupDM`, `delete`, `editPermission`, `deletePermission`, `triggerTyping`, `followAnnouncement`, `listInvites`, `createInvite`, `listWebhooks`, `createWebhook`, threads)
+- `guilds` (CRUD, preview, templates, voice states, prune, widgets, welcome screen, onboarding, vanity URL, incident actions, audit log)
+- `members`, `bans`, `roles`, `messages`, `interactions`, `commands`, `webhooks`
+- `emojis`, `stickers`, `invites`, `automod`, `scheduledEvents`, `stageInstances`, `soundboard`, `entitlements`, `application`, `oauth2`, `voice`
+
+## Ergonomic Helpers (`MessageOps`, `ChannelOps`, `UserOps`, `editChannel`)
+
+For common bot actions, `effecord/rest` exports lightweight helper namespaces that accept `MessageBuilder`, string shorthands, or raw payloads:
+
+- **`MessageOps`**: reply, edit, delete, react, pin/unpin on a `MessageTarget`.
+- **`ChannelOps`**: send messages, trigger typing, start threads on a `ChannelTarget`.
+- **`UserOps`**: open DM channels and send direct messages to a `UserTarget`.
+- **`editChannel`**: channel-type-aware helper narrowing edit payloads (`ChannelEditBodyFor`) and return types (`ChannelEditedFor`).
+
+## Rate-Limit Coordination (`DiscordRateLimitCoordinator`)
+
+`DiscordRateLimitCoordinator` implements Discord's rate-limit protocol:
+
+- **Per-route & per-bucket queues** keyed by Discord's `X-RateLimit-Bucket` header and major parameters (`channel_id`, `guild_id`, `webhook_id`).
+- **Global rate limit** (defaults to `50` req/s, configurable via `globalRateLimit`).
+- **Invalid-request safety cap** (defaults to `9,500` per 10-minute window, configurable via `invalidRequestLimit`) to prevent Cloudflare IP bans from repeated `401`/`403`/`429` responses.
+- **Custom proxy support:** set `baseUrl` in `DiscordRestOptions` to point at an external HTTP rate-limit proxy.
+
+## Multipart Uploads (`Multipart`, `UploadFile`, `UploadAttachment`)
+
+Endpoints accepting attachments (such as `rest.messages.create`, `rest.interactions.createResponse`, and `InteractionFollowup`) accept `files: ReadonlyArray<UploadFile>`:
+
+```ts
+const file = {
+  filename: "report.txt",
+  description: "Generated diagnostics report",
+  data: new Blob(["All systems green"], { type: "text/plain" }),
+};
+```
+
+## Errors & Metrics
+
+- **`DiscordApiError`**: `Schema.TaggedError` carrying `status`, `method`, `route`, and decoded `body: DiscordErrorBody`.
+- **`RestMetrics`**: `requestsTotal`, `rateLimitedTotal`, and `requestDurationMs` (paired with the `effecord.rest.request` span).

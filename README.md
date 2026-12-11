@@ -1,133 +1,175 @@
-# effecord
+# Effecord
 
-Effecord is an Effect v4 client for the Discord API v10. It provides a schema-validated, rate-limit-aware REST client, compressed multi-shard Gateway connections, compile-time bounded message/component/modal builders, typed slash & context-menu interactions (Gateway and HTTP Web Fetch), a tiered event-driven cache, and Effect Stream pagination helpers.
+**An Effect v4 TypeScript library for the Discord API v10.**
 
-**Work in progress.** The public API is subject to change.
+Effecord gives you composable, schema-validated building blocks for Discord—REST, Gateway sharding, tiered caching, HTTP & Gateway interactions, compile-time bounded builders, and typed models—modeled as Effect `Context.Service`s and `Layer`s.
 
-## Compose with `DiscordClient`
+Effecord is a **library**, not an opinionated bot framework. Like Rust's [Serenity](https://docs.rs/serenity/latest/serenity/) or Twilight, it does not dictate your folder layout, plugin lifecycle, or dependency container. Compose the exact subpaths you need, or build a higher-level framework (like [Conducord](https://github.com/Darkiee12/conducord)) on top of it.
 
-Use `DiscordClient` to wire `DiscordConfig`, `DiscordRest`, `DiscordGateway`, and optional `DiscordCache` in a single reusable Effect `Layer`:
+- **Documentation:** [darkiee12.github.io/effecord](https://darkiee12.github.io/effecord)
+- **Examples:** [examples/README.md](./examples/README.md) (14 runnable bots & workers)
 
-```ts
-import { DiscordClient, GatewayIntentBitSet } from "effecord";
-import { Layer, Redacted } from "effect";
-import { FetchHttpClient } from "effect/http";
+## Install
 
-const live = DiscordClient.layer({
-  token: Redacted.make(process.env.DISCORD_TOKEN ?? ""),
-  intents: GatewayIntentBitSet.of("Guilds", "GuildMessages", "MessageContent"),
-  compression: "zlib-stream",
-  cache: {
-    defaultGuild: {
-      messages: { maxEntries: 50, ttl: "10 minutes" },
-      presences: false,
-    },
-  },
-}).pipe(Layer.provide(FetchHttpClient.layer));
+```bash
+bun add effecord effect
 ```
 
-Available `DiscordClient` helpers:
+Requires **Effect `^4.1.7`** (`effect` peer dependency). Works on Bun, Node.js (20+), Deno, and Cloudflare Workers.
 
-- `DiscordClient.layer(options)` — `DiscordConfig` + `DiscordRest` + `DiscordGateway`, plus optional `cache` (`true | CacheOptions`) for `DiscordCache` and optional `transport` (`GatewayTransport`) / `shardState` (`ShardStateStore`) layers
-- `DiscordClient.layerConfig` — `DiscordRest` + `DiscordGateway` from an already-provided `DiscordConfig` (such as `DiscordConfig.fromEnv(options)`)
-- `DiscordClient.run(program, options?)` / `DiscordClient.runWithCache(program, options?)` — boot with `FetchHttpClient`, `DISCORD_TOKEN` env fallback, `DiscordClient.supervise(...)`, and `SIGINT`/`SIGTERM` shutdown
+## Stateless Edge Workers vs. Stateful Dedicated Gateway
 
-Use `DiscordRest.layerConfig` (or `DiscordRest.layer(token)`) standalone for REST-only workloads.
+Most Discord libraries assume either a long-lived WebSocket process or a thin HTTP-only wrapper. Effecord treats both as first-class runtimes sharing the exact same `InteractionRouter`, `SlashCommand`, `Builders`, and `DiscordRest` code—without dragging Gateway or cache code into your edge bundle.
 
-## REST API (`effecord/rest`)
+| Dimension               | Stateless Edge Worker (`effecord/interactions` + `effecord/rest`)                                        | Stateful Dedicated Gateway (`effecord` / `effecord/gateway` + `effecord/cache`)                          |
+| :---------------------- | :------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------- |
+| **Transport**           | Web Fetch HTTP (`WebFetchHandler.worker` / `WebFetchHandler.make`) + Web Crypto Ed25519                  | Multi-shard WebSocket (`zlib-stream` / `zstd-stream`), auto-resume, Identify pacing                      |
+| **Bundle & Cold Start** | Tree-shakeable subpaths (`sideEffects: false`); optional `fastInteractionCodec` skips Schema AST walking | Full event bus (`events`, `fromEvent`, `handleEvent`), pre-decode `eventTypes`, collectors, `chunkGuild` |
+| **Deferred Followups**  | `InteractionResponse.deferAnd(...)` scheduled via `ctx.waitUntil` automatically                          | `handleGatewayInteractions(router)` runs followup strictly after REST ACK                                |
+| **State & Cache**       | Stateless per-request `DiscordRest.layerFetch(...)` or external KV/Redis                                 | Tiered `DiscordCache` (memory or `redisCacheDriversLayer`), `ShardStateStore.redis`                      |
+| **Best For**            | Slash commands, components, modals, and Discord Webhook Events at the edge                               | Message/prefix events, voice/presence, collectors, real-time moderation & state                          |
 
-`DiscordRest` exposes **22 typed endpoint groups** backed by Effect `Schema` request/response validation, automatic `multipart/form-data` attachment uploads (`files`), per-bucket rate-limit coordination, and `X-Audit-Log-Reason` support:
+## Quickstart: Cloudflare Worker (Stateless Edge)
 
-- `gateway`, `users`, `channels`, `guilds`, `members`, `bans`, `roles`, `messages`, `interactions`, `commands`, `webhooks`, `emojis`, `stickers`, `invites`, `automod`, `scheduledEvents`, `stageInstances`, `soundboard`, `entitlements`, `application`, `oauth2`, `voice`
-- Includes edge endpoints for guild templates (`guilds.getTemplate`, `createFromTemplate`, `listTemplates`, `createTemplate`, `syncTemplate`, `editTemplate`, `deleteTemplate`), voice states (`guilds.getCurrentVoiceState`, `editCurrentVoiceState`, `getUserVoiceState`, `editUserVoiceState`), SKU subscriptions (`entitlements.listSubscriptions`, `getSubscription`), and application role connection metadata (`application.getRoleConnectionMetadata`, `updateRoleConnectionMetadata`).
-
-## Builders (`effecord/builders`)
-
-All builders are immutable and enforce Discord structural limits at compile time on static tuples and color literals, while providing `Result`-returning dynamic constructors (`*Of`, `buildResult`, `buildEffect`):
-
-- `EmbedBuilder` — compile-time 25-field cap and `0..0xffffff` / `#RRGGBB` color literal checks
-- `Components` — V1 (`actionRow`, `primaryButton` / `secondaryButton` / `successButton` / `dangerButton` / `linkButton` / `premiumButton`, `stringSelect`, `userSelect`, `roleSelect`, `mentionableSelect`, `channelSelect`) and V2 (`section`, `textDisplay`, `thumbnail`, `mediaGallery`, `file`, `smallSeparator` / `largeSeparator`, `container`, `label`, `radioGroup`, `checkboxGroup`, `fileUpload`), with tuple bounds (`1..5` row buttons, `1..3` section texts, `1..10` gallery items, `1..25` select options, `2..10` radio options, `1..10` checkbox options, `0..10` file types, no mixing selects and buttons) plus `*Of` dynamic `Result` variants (`actionRowOf`, `sectionOf`, `mediaGalleryOf`, `stringSelectOf`, `radioGroupOf`, `checkboxGroupOf`, `fileUploadOf`, `containerOf`, `addRowComponentsOf`, `addSectionTextsOf`, `addMediaItemsOf`, `addSelectOptionsOf`)
-- `ModalBuilder` — compile-time `1..5` component bounds (`textDisplay`, `label`, `textInput`, `actionRow`, `addComponents`) and non-empty `.build()` / `.toResponse()` / `.toResponseResult()` / `.toResponseEffect()`
-
-## Interactions (`effecord/interactions`)
-
-- **Command builders**:
-  - `SlashCommand.guild` / `.dm` / `.global` with typed leaf options (`.string`, `.integer`, `.number`, `.boolean`, `.user`, `.channel`, `.role`, `.mentionable`, `.attachment`) or typed subcommands via `SlashSubcommand` and `SlashSubcommandGroup` (leaf options and subcommands are mutually exclusive at compile time)
-  - `UserCommand` and `MessageCommand` context menu builders (guild / DM / global) with resolved target payloads
-- **Responses & Followups**:
-  - `InteractionResponse` (`reply`, `ephemeral`, `defer`, `deferAnd`, `deferUpdate`, `deferUpdateAnd`, `update`, `autocomplete`, `modal`, `withFiles`, `respondAnd`) accepting string shorthands, `EmbedBuilder`, V1/V2 `Components`, and `ModalBuilder` with zero Gateway or REST runtime overhead for lean Cloudflare Workers
-  - `sendInteractionResponse` and `InteractionFollowup.for(ctxOrInteraction)` (`getOriginal`, `editOriginal`, `deleteOriginal`, `send`, `get`, `edit`, `delete`) backed by `DiscordRest` with `Redacted` interaction tokens
-- **Routing, Sync & Adapters**:
-  - Transport-agnostic `InteractionRouter.make({ commands, components, modals, autocompletes, onError })` exposing `dispatch`, `dispatchWithFollowup`, `globalDefinitions`, `guildDefinitions`, and `handleError`
-  - `diffApplicationCommands`, `syncGlobal`, `syncGuild`, `syncGlobalIfChanged`, `syncGuildIfChanged`, `syncRouterGlobal`, and `syncRouterGuild` to sync or skip `bulkOverwrite*` calls when command definitions match Discord's normalized state
-  - `createInteractionHttpHandler` + `toWebFetchHandler` / `WebFetchHandler.fromRuntime` / `WebFetchHandler.worker` for zero-Node Ed25519 HTTP Interactions (works directly with `Bun.serve` or Workers, supporting either per-request `layer` or a long-lived `ManagedRuntime` with an optional per-request `requestLayer`)
-
-## Gateway & Cache (`effecord/gateway`, `effecord/cache`)
-
-- **Transport & Sharding**: supports `compression`: `"zlib-stream"` (default), `"zstd-stream"`, or `"none"`, pre-decode `eventTypes` filtering (`GatewayEventBitSet.of(...)`, `GatewayEventBitSet.except(...)`, `GatewayEventBitSet.all.without(...)`), automatic `shardCount` discovery or `shardRange: { start, end }` subsets, `presence`, `largeThreshold`, `onDecodeError`, and coordinated Identify pacing.
-- **Streams, Interactions & Commands**:
-  - `events`, `fromEvent("MessageCreate")`, `handleEvent("MessageCreate", handler)`, indexed `dispatches`, and `awaitFailure`
-  - `handleGatewayInteractions(router)` for running `InteractionRouter` routes over `DiscordGateway` + `DiscordRest`
-  - `collectInteractions`, `collectMessages`, `awaitInteraction`, `awaitMessage`, and `awaitMessageComponent` for Gateway-backed collectors
-  - `chunkGuild(...)` for `RequestGuildMembers` + `GuildMembersChunk` assembly
-  - Shard observability and operations: `shardStatus(shardId)`, `shardStatuses`, `shardChanges(shardId)` (`ShardStatus`, `ShardSnapshot` with heartbeat RTT latency), `restartShard(shardId, { resume })`, `setPresence(presence, shardId?)`, and `updateVoiceState(...)`
-- **Tiered Cache (`DiscordCache`)**:
-  - Bounded defaults (`users: 10_000`, `members: 1_000` and `voiceStates: 500` per guild; `{ maxEntries: Infinity }` opt-in), per-guild retention overrides (`defaultGuild`, `guildOverrides`, `resolveGuildPolicy`, `dmMessages`), runtime policy updates (`setGuildPolicy`, `resetGuildPolicy`, `getGuildPolicy`), gap-detection clearing, `readThrough` coalesced REST lookups, role lookups via `getRole(guildId, roleId)` / `getRoles(guildId)`, and custom `DiscordCacheDrivers` via `DiscordCache.layerWithDrivers()`.
-
-### Pre-Decode Event Filtering (`eventTypes`)
-
-Use `eventTypes` on `DiscordConfig` / `DiscordClient` to skip Schema decoding and PubSub fan-out for Gateway dispatches your bot does not consume (inspired by Twilight's `EventTypeFlags`). When possible, omitting unneeded Gateway `intents` is still preferred so Discord never sends those events over the wire; `eventTypes` lets you drop noisy sibling events bundled under an intent you keep:
+Import only the subpaths you need so Gateway and Cache never enter your Worker bundle. Pass `fastInteractionCodec` from `effecord/interactions/fast` to minimize edge CPU time:
 
 ```ts
-import { DiscordClient, GatewayEventBitSet, GatewayIntentBitSet } from "effecord";
+import { Effect, Redacted } from "effect";
+import { EmbedBuilder } from "effecord/builders";
+import {
+  InteractionFollowup,
+  InteractionResponse,
+  InteractionRouter,
+  SlashCommand,
+  WebFetchHandler,
+} from "effecord/interactions";
+import { fastInteractionCodec } from "effecord/interactions/fast";
+import { DiscordRest } from "effecord/rest";
 
-// Allowlist: only decode and publish MessageCreate and InteractionCreate
-const allowlist = GatewayEventBitSet.of("MessageCreate", "InteractionCreate");
+interface Env {
+  readonly DISCORD_PUBLIC_KEY: string;
+  readonly DISCORD_TOKEN: string;
+}
 
-// Denylist: keep everything except TypingStart and unrecognized wire events
-const denylist = GatewayEventBitSet.except("TypingStart", "UnknownEvent");
+const ping = SlashCommand.global("ping", "Instant edge pong").handle(() =>
+  Effect.succeed(InteractionResponse.reply("Pong from the edge!")),
+);
 
-const layer = DiscordClient.layer({
-  token,
-  intents: GatewayIntentBitSet.of("Guilds", "GuildMessages"),
-  eventTypes: denylist,
+const echo = SlashCommand.global("echo", "Deferred followup echo")
+  .string("text", "Text to echo", { required: true })
+  .handle((ctx, options) =>
+    Effect.succeed(
+      InteractionResponse.deferAnd(
+        InteractionFollowup.for(ctx).editOriginal({
+          embeds: [
+            EmbedBuilder.make({
+              title: "Echo",
+              description: options.text,
+              color: 0x57f287,
+            }),
+          ],
+        }),
+      ),
+    ),
+  );
+
+const router = InteractionRouter.make({ commands: [ping, echo] });
+
+export default WebFetchHandler.worker<Env>({
+  publicKey: (env) => env.DISCORD_PUBLIC_KEY,
+  codec: fastInteractionCodec,
+  router,
+  layer: (env) => DiscordRest.layerFetch(Redacted.make(env.DISCORD_TOKEN)),
 });
 ```
 
-- **Protocol invariants preserved:** Sequence numbers (`s`) and internal `READY`/`RESUMED` shard lifecycle state (session persistence, `"Ready"` status transitions, outbound `shard.send(...)`) always run even when `"Ready"` or `"Resumed"` is excluded from `eventTypes`.
-- **Default behavior:** When `eventTypes` is omitted, all events (including `UnknownEvent`) are decoded and published.
-- **Cache & helper footgun:** `effecord/gateway` does not auto-enable events for `DiscordCache` or collectors. If you filter out events used by an active cache store or helper, those stores go stale or those helpers will time out:
+## Quickstart: Stateful Gateway Bot
 
-| Consumer                                                                                               | Required `GatewayEventType` events                                                                                                                   |
-| :----------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`DiscordCache` lifecycle & `guilds`**                                                                | `Ready`, `GuildCreate`, `GuildUpdate`, `GuildDelete`, `GuildEmojisUpdate`, `GuildStickersUpdate`                                                     |
-| **`DiscordCache` `channels`**                                                                          | `GuildCreate`, `ChannelCreate`, `ChannelUpdate`, `ChannelDelete`, `ThreadCreate`, `ThreadUpdate`, `ThreadDelete`, `ThreadListSync`                   |
-| **`DiscordCache` `roles`**                                                                             | `GuildCreate`, `GuildUpdate`, `GuildRoleCreate`, `GuildRoleUpdate`, `GuildRoleDelete`                                                                |
-| **`DiscordCache` `members`**                                                                           | `GuildCreate`, `GuildMemberAdd`, `GuildMemberUpdate`, `GuildMemberRemove`, `GuildMembersChunk`, `GuildRoleDelete`                                    |
-| **`DiscordCache` `messages`**                                                                          | `MessageCreate`, `MessageUpdate`, `MessageDelete`, `MessageDeleteBulk`, `ChannelDelete`, `ThreadDelete`, `GuildDelete`                               |
-| **`DiscordCache` `voiceStates`**                                                                       | `GuildCreate`, `VoiceStateUpdate`, `GuildMemberRemove`, `GuildDelete`                                                                                |
-| **`DiscordCache` `presences`**                                                                         | `GuildCreate`, `PresenceUpdate`, `GuildMembersChunk`, `GuildMemberRemove`, `GuildDelete`                                                             |
-| **`DiscordCache` `users`**                                                                             | `Ready`, `GuildCreate`, `UserUpdate`, `GuildMemberAdd`, `GuildMemberUpdate`, `GuildMembersChunk`, `MessageCreate`, `MessageUpdate`, `PresenceUpdate` |
-| **`chunkGuild(...)`**                                                                                  | `GuildMembersChunk`                                                                                                                                  |
-| **`handleGatewayInteractions` / `collectInteractions` / `awaitInteraction` / `awaitMessageComponent`** | `InteractionCreate`                                                                                                                                  |
-| **`collectMessages` / `awaitMessage`**                                                                 | `MessageCreate`                                                                                                                                      |
+Boot a supervised Gateway bot with `DiscordClient.run` (reads `DISCORD_TOKEN` from the environment and handles `SIGINT`/`SIGTERM`), sync commands only when changed, and dispatch interactions over the Gateway:
 
-## Utilities (`effecord/util`)
+```ts
+import { Effect } from "effect";
+import {
+  DiscordClient,
+  DiscordGateway,
+  GatewayIntentBitSet,
+  handleGatewayInteractions,
+  InteractionResponse,
+  InteractionRouter,
+  SlashCommand,
+  syncRouterGlobal,
+} from "effecord";
 
-- `paginateChannelMessages`, `paginateGuildMembers`, `paginateGuildBans`, `paginateAuditLog`, `paginateReactions`, `paginateArchivedThreads` (`Stream`-based cursor pagination backed by `DiscordRest`)
-- `computeBasePermissions`, `computeOverwrites`, `computeChannelPermissions`, `ALL_PERMISSIONS`, `NONE_PERMISSIONS`
-- Formatting (`userMention`, `channelMention`, `roleMention`, `commandMention`, `customEmoji`, `timestamp`, `escapeMarkdown`, `codeBlock`, `inlineCode`, `spoiler`, `quote`, `hyperlink`)
-- CDN (`userAvatarUrl`, `defaultUserAvatarUrl`, `memberAvatarUrl`, `guildIconUrl`, `guildBannerUrl`, `guildSplashUrl`, `roleIconUrl`, `customEmojiUrl`, `stickerUrl`, `soundboardSoundUrl`)
-- `BitSet`, `Num`
+const ping = SlashCommand.global("ping", "Check bot latency").handle(() =>
+  Effect.succeed(InteractionResponse.reply("Pong!")),
+);
 
-## Observability
+const router = InteractionRouter.make({ commands: [ping] });
 
-Effecord instruments hot paths using Effect's built-in `Effect.withSpan` and `Metric` primitives with zero extra dependencies—they are no-ops unless you provide a `Tracer` or `MetricRegistry` backend:
+const bot = Effect.gen(function* () {
+  const gateway = yield* DiscordGateway;
 
-- **REST (`RestMetrics`):** `effecord.rest.request` span (`http.request.method`, `discord.route`, `url.template`, `http.response.status_code`) plus `effecord_rest_requests_total`, `effecord_rest_rate_limited_total`, and `effecord_rest_request_duration_ms`
-- **Interactions (`InteractionMetrics`):** `effecord.interaction.http` / `effecord.interaction.gateway` and child `effecord.interaction.followup` spans plus `effecord_interactions_total` and `effecord_interaction_duration_ms`
-- **Gateway (`GatewayMetrics`):** lifecycle spans (`effecord.gateway.connect`, `effecord.gateway.identify`, `effecord.gateway.resume`) plus `effecord_gateway_dispatches_total`, `effecord_gateway_decode_errors_total`, `effecord_gateway_reconnects_total`, and `effecord_gateway_heartbeat_rtt_ms`
+  const syncOnReady = gateway.handleEvent("Ready", ({ data: ready }) =>
+    syncRouterGlobal(router, ready.application.id).pipe(
+      Effect.tap((res) => Effect.logInfo("Commands synced", { updated: res.updated })),
+      Effect.catch((err) => Effect.logError("Command sync failed", err)),
+    ),
+  );
 
-## Examples
+  yield* Effect.all([syncOnReady, handleGatewayInteractions(router)], {
+    concurrency: "unbounded",
+  });
+});
 
-See [examples/README.md](./examples/README.md) for the full list of feature folders—every folder is a self-contained, bootable bot or worker (`prefix-commands`, `message-builder`, `collectors`, `giveaway-bot`, `sports-scoreboard`, `ticket-bot`, `subcommands`, `slash-commands`, `modals-and-context-menus`, `cache-and-state`, `sharding-and-presence`, `pagination`, `http-interactions`, and `cloudflare-worker`).
+await DiscordClient.run(bot, {
+  intents: GatewayIntentBitSet.of("Guilds"),
+});
+```
+
+Use `DiscordClient.runWithCache` (or `DiscordClient.layer({ cache: ... })`) to enable `DiscordCache`, or `DiscordRest.layerFetch(token)` for standalone REST scripts.
+
+## Module & Subpath Map
+
+Effecord publishes granular ESM subpaths with `"sideEffects": false` for aggressive tree-shaking:
+
+| Subpath                      | What It Provides                                                                                                                                                                                                                                                                |
+| :--------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `effecord`                   | Barrel re-export plus `DiscordClient` (`layer`, `layerConfig`, `supervise`, `run`, `runWithCache`)                                                                                                                                                                              |
+| `effecord/config`            | `DiscordConfig` service (`layer`, `fromEnv`), REST & Gateway option types (`ShardRange`, `eventTypes`)                                                                                                                                                                          |
+| `effecord/rest`              | `DiscordRest` (22 typed endpoint groups), `DiscordRateLimitCoordinator`, `Multipart` uploads, `MessageOps` / `ChannelOps` / `UserOps`, `DiscordApiError`, `RestMetrics`                                                                                                         |
+| `effecord/gateway`           | `DiscordGateway`, multi-shard `GatewaySharder`, `GatewayEventBus`, `handleGatewayInteractions`, `ShardStateStore` (`memory`, `redis`), `GatewayTransport`, collectors, `GuildChunker`, `GatewayMetrics`                                                                         |
+| `effecord/cache`             | Tiered `DiscordCache` (bounded defaults, per-guild retention, `readThrough`), `DiscordCacheSettings`, `DiscordCacheDrivers` (`memoryLayer`), `redisCacheDriversLayer`                                                                                                           |
+| `effecord/interactions`      | `SlashCommand`, `SlashSubcommand`, `SlashSubcommandGroup`, `UserCommand`, `MessageCommand`, `InteractionRouter`, `InteractionResponse`, `InteractionFollowup`, `WebFetchHandler`, `syncRouterGlobal` / `syncRouterGuild`, `toWebhookEventWebFetchHandler`, `InteractionMetrics` |
+| `effecord/interactions/fast` | Opt-in `fastInteractionCodec` (`decodeInteractionJsonFast`, `encodeInteractionResponseJsonFast`) bypassing Schema AST walking for low-CPU edge Workers                                                                                                                          |
+| `effecord/builders`          | Immutable, compile-time bounded `EmbedBuilder`, V1 & V2 `Components`, `MessageBuilder`, `ModalBuilder` + dynamic `*Of` `Result` variants                                                                                                                                        |
+| `effecord/model`             | Core Discord v10 Effect `Schema`s, `Permission` / `MessageBitSet`, interaction type guards, and namespaced `*Models`                                                                                                                                                            |
+| `effecord/model/snowflake`   | Branded `Snowflake` schema (`bigint`), `fromString`, `getTimestamp`, `getNativeDate`, `DISCORD_GENESIS_EPOCH`                                                                                                                                                                   |
+| `effecord/model/*`           | Domain-scoped schemas (`application`, `audit-log`, `automod`, `channel`, `emoji`, `entitlement`, `gateway`, `guild`, `interaction`, `invite`, `message`, `permission`, `presence`, `reaction`, `role`, `scheduled-event`, `stage`, `sticker`, `user`, `voice`, `webhook`)       |
+| `effecord/util`              | `BitSet`, `Num`, `Stream`-based REST paginators (`paginateChannelMessages`, `paginateAuditLog`, etc.), permission calculators (`computeChannelPermissions`, `appCan`), Markdown formatting, CDN & OAuth2 URL helpers                                                            |
+
+## Effect v4 Architecture
+
+### Services & Layers
+
+Every runtime capability (`DiscordConfig`, `DiscordRest`, `DiscordGateway`, `DiscordCache`, `DiscordCacheDrivers`, `ShardStateStore`, `GatewayTransport`, `DiscordRateLimitCoordinator`) is an Effect `Context.Service` wired via composable `Layer`s. Swap `FetchHttpClient`, `redisCacheDriversLayer`, `ShardStateStore.redis`, or mock transports cleanly without global singletons.
+
+### Typed Errors, Zero Silent Throws
+
+Expected operational failures live in Effect's typed error channel as `TaggedError`s—never untyped sync throws:
+
+- **REST & Rate Limiter:** `DiscordApiError`, `InvalidRestOptionsError`, `InvalidGlobalRateLimitError`, `InvalidRequestLimitError`
+- **Gateway & Cache:** `GatewayFatalClose`, `GatewaySocketError`, `GatewaySendError`, `GatewayZombieConnection`, `GatewayDecodeError`, `ChunkGuildTimeoutError`, `CacheDriverError`, `InvalidCacheOptionsError`
+- **Interactions & Builders:** `InteractionVerificationError`, `InteractionNotFoundError`, `MissingCommandOptionError`, `EmbedValidationError`, `ComponentValidationError`, `ModalValidationError` (static bounds are enforced at compile time; dynamic `*Of` / `buildResult` builders return `Result` or `Effect`)
+
+### Zero-Overhead Observability
+
+Hot paths emit Effect `Effect.withSpan` traces and `Metric` counters/histograms with zero external dependencies—staying no-ops until you attach a `Tracer` or `MetricRegistry`:
+
+- **REST (`RestMetrics`):** `effecord.rest.request` span + `effecord_rest_requests_total`, `effecord_rest_rate_limited_total`, `effecord_rest_request_duration_ms`
+- **Interactions (`InteractionMetrics`):** `effecord.interaction.http` / `effecord.interaction.gateway` / `effecord.interaction.followup` spans + `effecord_interactions_total`, `effecord_interaction_duration_ms`
+- **Gateway (`GatewayMetrics`):** `effecord.gateway.connect` / `identify` / `resume` spans + `effecord_gateway_dispatches_total`, `effecord_gateway_decode_errors_total`, `effecord_gateway_reconnects_total`, `effecord_gateway_heartbeat_rtt_ms`
+
+## Documentation & Examples
+
+- **Full Documentation:** [https://darkiee12.github.io/effecord](https://darkiee12.github.io/effecord)
+- **Runnable Examples:** Browse [examples/README.md](./examples/README.md) for 14 self-contained projects covering Cloudflare Workers, HTTP Interactions, slash commands, subcommands, modals, collectors, Redis/in-memory caching, sharding, pagination, and full bots (ticket, giveaway, live scoreboard).

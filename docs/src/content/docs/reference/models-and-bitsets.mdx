@@ -1,0 +1,56 @@
+---
+title: Models & BitSets
+description: Module reference for effecord/model, effecord/model/snowflake, effecord/model/*, and typed BigInt BitSets.
+---
+
+**Subpaths:** `effecord/model`, `effecord/model/snowflake`, `effecord/model/*`
+
+Every Discord v10 entity in Effecord is defined with **Effect Schema**, decoding Discord's snake_case wire JSON into camelCase TypeScript structs with branded Snowflake IDs and BigInt `BitSet` flags.
+
+## Snowflakes (`effecord/model/snowflake`)
+
+Discord IDs are 64-bit unsigned integers transmitted as decimal strings. Effecord decodes them into branded `bigint`s (`Snowflake`, plus entity-branded IDs like `GuildId`, `ChannelId`, `UserId`, `RoleId`, `MessageId`, `InteractionId`, `CommandId`, `ApplicationId`):
+
+```ts
+import { Schema } from "effect";
+import * as Snowflake from "effecord/model/snowflake";
+
+const id = Schema.decodeUnknownSync(Snowflake.fromString)("175928847299117063");
+const createdAt = Snowflake.getTimestamp(id); // DateTime.Utc
+const nativeDate = Snowflake.getNativeDate(id); // Date
+```
+
+## Typed BitSets (`effecord/util` `BitSet`)
+
+All Discord bitfields—`Permission`, `GatewayIntentBitSet`, `GatewayEventBitSet`, `MessageBitSet`, `ChannelBitSet`, `GuildMemberBitSet`, user/role/application flags—are backed by `BitSet.make`:
+
+```ts
+import { Permission } from "effecord/model";
+import { GatewayIntentBitSet } from "effecord/model/gateway";
+
+const modPerms = Permission.of("ManageMessages", "KickMembers", "ModerateMembers");
+modPerms.has("KickMembers"); // true
+modPerms.missing(["BanMembers", "KickMembers"]); // ["BanMembers"]
+
+const withoutKick = modPerms.without("KickMembers");
+const combined = modPerms.union(Permission.of("BanMembers"));
+
+const intents = GatewayIntentBitSet.of("Guilds", "GuildMessages");
+```
+
+Every `BitSet` instance provides immutable operations: `has`, `any`, `all`, `missing`, `toArray`, `add`, `remove`, `without`, `difference`, `union`, `intersect`, plus static `.empty`, `.all`, `.of(...)`, `.except(...)`, and `.flags`.
+
+## Domain Model Subpaths (`effecord/model/*`)
+
+Import only the domain you need to keep bundles small:
+
+- `effecord/model/application` — Applications, teams, role connections, `ApplicationIntegrationType`
+- `effecord/model/audit-log` — Audit log entries and event types
+- `effecord/model/automod` — Auto Moderation rules and triggers
+- `effecord/model/channel` — Discriminated channel types, threads, forums, flags, capabilities
+- `effecord/model/emoji` — Guild and application emojis
+- `effecord/model/entitlement` — Monetization entitlements, SKUs, and subscriptions
+- `effecord/model/gateway` — Gateway frames, opcodes, `GatewayIntentBitSet`, `GatewayEventBitSet`, events, presence
+- `effecord/model/guild` — Guilds, members, bans, onboarding, templates, widgets, soundboard, incidents
+- `effecord/model/interaction` — Interactions, commands, callbacks, tokens, context helpers (`interactionUser`, `isGuildContext`, `isUserInstalled`, etc.)
+- `effecord/model/invite`, `message`, `permission`, `presence`, `reaction`, `role`, `scheduled-event`, `stage`, `sticker`, `user`, `voice`, `webhook`

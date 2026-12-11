@@ -1,0 +1,74 @@
+---
+title: Deferred Followups & File Uploads
+description: Beat Discord's 3-second ACK deadline with InteractionResponse.deferAnd, InteractionFollowup, and Multipart file uploads.
+---
+
+Discord requires every interaction to be acknowledged within **3 seconds**. For database queries, external API calls, or file generation, return a deferred response immediately and edit the original message asynchronously.
+
+## Deferred Followups (`InteractionResponse.deferAnd`)
+
+`InteractionResponse.deferAnd(effect, options?)` pairs an immediate `DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE` ACK with a post-ACK Effect:
+
+- On **Cloudflare Workers**, `WebFetchHandler.worker` returns the HTTP `200` ACK immediately and registers `effect` with `ctx.waitUntil(...)`.
+- On **Gateway bots**, `handleGatewayInteractions` sends the REST ACK first, then runs `effect` strictly after the ACK succeeds.
+
+```ts
+import { Effect } from "effect";
+import { EmbedBuilder } from "effecord/builders";
+import { InteractionFollowup, InteractionResponse, SlashCommand } from "effecord/interactions";
+
+export const reportCommand = SlashCommand.global("report", "Generate a report").handle((ctx) =>
+  Effect.succeed(
+    InteractionResponse.deferAnd(
+      Effect.gen(function* () {
+        const followup = InteractionFollowup.for(ctx);
+        const summary = yield* computeExpensiveReport();
+
+        yield* followup.editOriginal({
+          embeds: [
+            EmbedBuilder.make({
+              title: "Diagnostics Report",
+              description: summary,
+              color: 0x5865f2,
+            }),
+          ],
+        });
+      }),
+      { ephemeral: true },
+    ),
+  ),
+);
+```
+
+For button or select interactions that update the existing message, use `InteractionResponse.deferUpdateAnd(effect)`.
+
+## Uploading Files (`UploadFile` & `InteractionResponse.withFiles`)
+
+Attach up to 10 files (`UploadFile`: `{ filename, data: Blob, description? }`) on immediate responses, deferred followups, or regular channel messages:
+
+```ts
+import { Effect } from "effect";
+import { InteractionFollowup, InteractionResponse, SlashCommand } from "effecord/interactions";
+
+export const exportCommand = SlashCommand.global("export", "Export JSON transcript").handle(
+  (ctx) =>
+    Effect.succeed(
+      InteractionResponse.deferAnd(
+        InteractionFollowup.for(ctx).editOriginal(
+          { content: "Here is your export:" },
+          [
+            {
+              filename: "transcript.json",
+              description: "Channel transcript JSON",
+              data: new Blob([JSON.stringify({ ok: true }, null, 2)], {
+                type: "application/json",
+              }),
+            },
+          ],
+        ),
+      ),
+    ),
+);
+```
+
+To return files on an immediate non-deferred interaction response, wrap your reply with `InteractionResponse.withFiles(InteractionResponse.reply("Attached!"), files)`—Effecord automatically serializes `multipart/form-data` with `payload_json` and `files[n]` parts on both HTTP Interactions and Gateway REST responses.

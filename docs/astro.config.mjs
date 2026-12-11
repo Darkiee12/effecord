@@ -1,0 +1,65 @@
+import { defineConfig } from "astro/config";
+import starlight from "@astrojs/starlight";
+
+export default defineConfig({
+  site: "https://darkiee12.github.io",
+  base: "/effecord",
+  integrations: [
+    starlight({
+      title: "Effecord",
+      description:
+        "Effect v4 TypeScript library for the Discord API v10 — built for both stateless Edge Workers and stateful multi-shard Gateway bots.",
+      favicon: "/favicon.svg",
+      customCss: ["./src/styles/custom.css"],
+      social: [
+        {
+          icon: "github",
+          label: "GitHub",
+          href: "https://github.com/Darkiee12/effecord",
+        },
+      ],
+      sidebar: [
+        {
+          label: "Getting Started",
+          items: [
+            { label: "Installation", slug: "getting-started/installation" },
+            { label: "Quickstart: Cloudflare Worker", slug: "getting-started/quickstart-worker" },
+            { label: "Quickstart: Gateway Bot", slug: "getting-started/quickstart-gateway" },
+          ],
+        },
+        {
+          label: "Architecture",
+          items: [
+            { label: "Library vs. Framework", slug: "architecture/library-vs-framework" },
+            { label: "Edge Workers vs. Gateway", slug: "architecture/edge-workers-vs-gateway" },
+            { label: "Subpaths & Tree-Shaking", slug: "architecture/subpaths-and-tree-shaking" },
+            { label: "Effect Error & Layer Model", slug: "architecture/effect-error-and-layer-model" },
+          ],
+        },
+        {
+          label: "Module Reference",
+          items: [
+            { label: "Core & DiscordClient", slug: "reference/core-and-client" },
+            { label: "REST & Rate Limiter", slug: "reference/rest-and-ratelimiter" },
+            { label: "Gateway & Sharding", slug: "reference/gateway-and-sharding" },
+            { label: "Cache", slug: "reference/cache" },
+            { label: "Interactions & Fast Codec", slug: "reference/interactions-and-fast-codec" },
+            { label: "Builders", slug: "reference/builders" },
+            { label: "Models & BitSets", slug: "reference/models-and-bitsets" },
+            { label: "Utilities & Observability", slug: "reference/utilities-and-observability" },
+          ],
+        },
+        {
+          label: "Guides & Examples",
+          items: [
+            { label: "Pre-Decode Event Filtering", slug: "guides/pre-decode-event-filtering" },
+            { label: "Custom Cache Drivers & Redis", slug: "guides/custom-cache-drivers-and-redis" },
+            { label: "Deferred Followups & Files", slug: "guides/deferred-followups-and-files" },
+            { label: "Command Sync & Diffing", slug: "guides/command-sync-and-diffing" },
+            { label: "Examples Catalog", slug: "guides/examples-catalog" },
+          ],
+        },
+      ],
+    }),
+  ],
+});
