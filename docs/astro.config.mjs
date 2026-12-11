@@ -103,7 +103,7 @@ export default defineConfig({
           {
             label: "Reference",
             id: "reference",
-            icon: "seti:typescript",
+            icon: "seti:json",
             link: "/api/readme/",
             items: [typeDocSidebarGroup],
           },
