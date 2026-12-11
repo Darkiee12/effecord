@@ -793,3 +793,174 @@ describe("fast-codec response encoding equivalence", () => {
     });
   });
 });
+
+describe("fast-codec forward-compatibility and poll parity", () => {
+  test("matches Schema decoding for UnknownMessageComponentInteractionData", async () => {
+    await assertDecodeEquivalent(
+      JSON.stringify({
+        id: "910000000000000010",
+        application_id: "900000000000000001",
+        type: 3,
+        token: "token-unknown-mc",
+        version: 1,
+        data: {
+          custom_id: "future:widget",
+          component_type: 99,
+          extra_field: "preserved",
+        },
+        message: {
+          id: "910000000000000011",
+          channel_id: "910000000000000012",
+          author: {
+            id: "910000000000000013",
+            username: "bot",
+            discriminator: "0000",
+            global_name: null,
+            avatar: null,
+          },
+          content: "",
+          timestamp: "2026-01-01T00:00:00.000Z",
+          edited_timestamp: null,
+          tts: false,
+          mention_everyone: false,
+          mentions: [],
+          mention_roles: [],
+          attachments: [],
+          embeds: [],
+          pinned: false,
+          type: 0,
+        },
+      }),
+    );
+  });
+
+  test("matches Schema decoding for CheckpointCardComponent (type 20), UnknownComponent, ReceivedEmbedType, and ReceivedMessageType", async () => {
+    await assertDecodeEquivalent(
+      JSON.stringify({
+        id: "910000000000000020",
+        application_id: "900000000000000001",
+        type: 3,
+        token: "token-forward-compat-msg",
+        version: 1,
+        data: {
+          custom_id: "btn:ok",
+          component_type: 2,
+        },
+        message: {
+          id: "910000000000000021",
+          channel_id: "910000000000000022",
+          author: {
+            id: "910000000000000023",
+            username: "bot",
+            discriminator: "0000",
+            global_name: null,
+            avatar: null,
+          },
+          content: "forward compat",
+          timestamp: "2026-01-01T00:00:00.000Z",
+          edited_timestamp: null,
+          tts: false,
+          mention_everyone: false,
+          mentions: [],
+          mention_roles: [],
+          attachments: [],
+          embeds: [
+            {
+              title: "Future Embed",
+              type: "future_embed_kind",
+            },
+          ],
+          components: [
+            {
+              type: 20,
+              id: 1,
+              checkpoint_data: { season: 2026, badge: "gold" },
+            },
+            {
+              type: 99,
+              id: 2,
+              future_prop: true,
+            },
+            {
+              type: 17,
+              id: 3,
+              components: [
+                {
+                  type: 20,
+                  checkpoint_data: { nested: true },
+                },
+                {
+                  type: 98,
+                  custom: "container-child",
+                },
+              ],
+            },
+          ],
+          pinned: false,
+          type: 99,
+        },
+      }),
+    );
+  });
+
+  test("matches Schema decoding for UnknownModalSubmitLabelChildComponent and UnknownModalSubmitComponent", async () => {
+    await assertDecodeEquivalent(
+      JSON.stringify({
+        id: "910000000000000030",
+        application_id: "900000000000000001",
+        type: 5,
+        token: "token-forward-compat-modal",
+        version: 1,
+        data: {
+          custom_id: "modal:future",
+          components: [
+            {
+              type: 18,
+              id: 1,
+              component: {
+                type: 99,
+                id: 2,
+                custom_id: "future_input",
+                value: "abc",
+              },
+            },
+            {
+              type: 1,
+              id: 3,
+              components: [
+                {
+                  type: 97,
+                  custom_id: "row_future",
+                },
+              ],
+            },
+            {
+              type: 96,
+              id: 4,
+              extra: 123,
+            },
+          ],
+        },
+      }),
+    );
+  });
+
+  test("matches Schema encoding for outbound PollCreateRequest on ChannelMessageWithSource", async () => {
+    await assertEncodeEquivalent({
+      type: InteractionCallbackType.enums.ChannelMessageWithSource,
+      data: {
+        content: "Vote now",
+        poll: {
+          question: { text: "Best runtime?" },
+          answers: [
+            { pollMedia: { text: "workerd", emoji: { name: "⚡" } } },
+            { pollMedia: { text: "Bun" } },
+          ],
+          duration: 24,
+          allowMultiselect: true,
+          layoutType: 1,
+        },
+      },
+    });
+  });
+});

@@ -1,3 +1,4 @@
+import { fastInteractionCodec } from "../../src/interactions/fast-codec";
 import { describe, expect, test } from "bun:test";
 import {
   Context,
@@ -2086,7 +2087,7 @@ describe("HTTP interactions endpoint adapter", () => {
       const workerExport = WebFetchHandler.worker({
         publicKey: (env: TestWorkerEnv) => env.PUBLIC_KEY,
         router,
-        validation: "fast",
+        codec: fastInteractionCodec,
         runtime: longLivedRuntime,
         requestContext: (request, env) =>
           Context.make(WorkerEnvService, {
@@ -2138,7 +2139,7 @@ describe("HTTP interactions endpoint adapter", () => {
       const makeFastHandler = WebFetchHandler.make({
         publicKey,
         router,
-        validation: "fast",
+        codec: fastInteractionCodec,
         runtime: longLivedRuntime,
         requestContext: (request) =>
           Context.make(WorkerEnvService, {
@@ -2158,7 +2159,7 @@ describe("HTTP interactions endpoint adapter", () => {
       });
 
       const fromRuntimeFastHandler = WebFetchHandler.fromRuntime(
-        createInteractionHttpHandler({ publicKey, router, validation: "fast" }),
+        createInteractionHttpHandler({ publicKey, router, codec: fastInteractionCodec }),
         longLivedRuntime,
         {
           requestContext: (request) =>

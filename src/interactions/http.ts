@@ -29,19 +29,45 @@ import {
   type InteractionDispatchResult,
   InteractionNotFoundError,
 } from "./router";
-import { encodeInteractionResponseJsonFast } from "./fast-codec";
-import {
-  type InteractionValidationMode,
-  InteractionVerificationError,
-  parseVerifiedInteraction,
-} from "./verify";
+import type { InteractionCodec } from "./codec";
+import { InteractionVerificationError, parseVerifiedInteraction } from "./verify";
 
 const SIGNATURE_HEADER = "x-signature-ed25519";
 const TIMESTAMP_HEADER = "x-signature-timestamp";
 
-const encodeResponseBodyJson = Schema.encodeEffect(
-  Schema.fromJsonString(CreateInteractionResponseBody),
-);
+let cachedEncodeResponseBodyJson:
+  | ((input: CreateInteractionResponseBody) => Effect.Effect<string, Schema.SchemaError>)
+  | undefined;
+
+const getEncodeResponseBodyJson = () => {
+  if (cachedEncodeResponseBodyJson === undefined) {
+    cachedEncodeResponseBodyJson = Schema.encodeEffect(
+      Schema.fromJsonString(CreateInteractionResponseBody),
+    );
+  }
+
+  return cachedEncodeResponseBodyJson;
+};
+
+const tryEncodeTrivialCallbackJson = (body: CreateInteractionResponseBody): string | undefined => {
+  switch (body.type) {
+    case 1:
+      return '{"type":1}';
+    case 5:
+      return body.data === undefined ? '{"type":5}' : undefined;
+    case 6:
+      return '{"type":6}';
+    case 10:
+      return '{"type":10}';
+    case 12:
+      return '{"type":12}';
+    case 4:
+    case 7:
+    case 8:
+    case 9:
+      return undefined;
+  }
+};
 
 class InteractionBodyReadError extends Data.TaggedError("InteractionBodyReadError")<{
   readonly reason: string;
@@ -77,7 +103,7 @@ export interface InteractionHttpHandlerOptions<out E = never, out R = never> {
     cause: unknown,
     interaction: Interaction,
   ) => Effect.Effect<void, never, R>;
-  readonly validation?: InteractionValidationMode;
+  readonly codec?: InteractionCodec;
 }
 
 /**
@@ -99,7 +125,7 @@ export interface WorkerHandlerOptions<Env, out E = never, out R = never> {
     cause: unknown,
     interaction: Interaction,
   ) => Effect.Effect<void, never, R>;
-  readonly validation?: InteractionValidationMode;
+  readonly codec?: InteractionCodec;
 }
 
 /**
@@ -166,7 +192,7 @@ const readRequestBytes = (request: Request): Effect.Effect<Uint8Array, Interacti
 const verifyAndDecodeRequest = (
   publicKey: string,
   request: Request,
-  validation: InteractionValidationMode,
+  codec: InteractionCodec | undefined,
 ): Effect.Effect<
   Interaction,
   InteractionVerificationError | InteractionBodyReadError | Schema.SchemaError
@@ -183,7 +209,7 @@ const verifyAndDecodeRequest = (
         timestamp,
         rawBody,
       },
-      { validation },
+      codec !== undefined ? { codec } : undefined,
     );
   });
 
@@ -296,14 +322,20 @@ const scheduleFollowup = <R>(
 const encodeDispatchResponse = (
   body: CreateInteractionResponseBody,
   files: Option.Option<ReadonlyArray<UploadFile>>,
-  validation: InteractionValidationMode,
+  codec: InteractionCodec | undefined,
 ): Effect.Effect<Response, Schema.SchemaError> =>
   Option.match(files.pipe(Option.filter((list) => list.length > 0)), {
-    onNone: () =>
-      (validation === "fast"
-        ? encodeInteractionResponseJsonFast(body)
-        : encodeResponseBodyJson(body)
-      ).pipe(Effect.map((encodedBody) => jsonResponse(encodedBody, 200))),
+    onNone: () => {
+      const trivial = tryEncodeTrivialCallbackJson(body);
+
+      if (trivial !== undefined) {
+        return Effect.succeed(jsonResponse(trivial, 200));
+      }
+
+      return (
+        codec !== undefined ? codec.encodeResponseJson(body) : getEncodeResponseBodyJson()(body)
+      ).pipe(Effect.map((encodedBody) => jsonResponse(encodedBody, 200)));
+    },
     onSome: (uploadFiles) =>
       Multipart.interactionResponseFormData(body, uploadFiles).pipe(
         Effect.map((formData) => new Response(formData, { status: 200 })),
@@ -317,7 +349,7 @@ const dispatchToResponse = <E, R>(
   onBackgroundError: Option.Option<
     (cause: unknown, interaction: Interaction) => Effect.Effect<void, never, R>
   >,
-  validation: InteractionValidationMode,
+  codec: InteractionCodec | undefined,
 ): Effect.Effect<Response, never, R> =>
   Effect.gen(function* () {
     const startedAt = yield* Clock.currentTimeMillis;
@@ -325,7 +357,7 @@ const dispatchToResponse = <E, R>(
 
     return yield* dispatchInteraction(interaction, router).pipe(
       Effect.flatMap(({ body, files, followup }) =>
-        encodeDispatchResponse(body, Option.fromUndefinedOr(files), validation).pipe(
+        encodeDispatchResponse(body, Option.fromUndefinedOr(files), codec).pipe(
           Effect.flatMap((response) =>
             Option.match(followup, {
               onNone: () => Effect.void,
@@ -393,7 +425,7 @@ export const createInteractionHttpHandler = <E = never, R = never>(
 ): InteractionHttpHandler<never, R> => {
   const router = Option.fromUndefinedOr(options.router);
   const onBackgroundError = Option.fromUndefinedOr(options.onBackgroundError);
-  const validation: InteractionValidationMode = options.validation ?? "strict";
+  const codec = options.codec;
 
   return (request, executionCtx) => {
     if (request.method.toUpperCase() !== "POST") {
@@ -402,7 +434,7 @@ export const createInteractionHttpHandler = <E = never, R = never>(
 
     const waitUntil = resolveWaitUntil(executionCtx, options.waitUntil);
 
-    return verifyAndDecodeRequest(options.publicKey, request, validation).pipe(
+    return verifyAndDecodeRequest(options.publicKey, request, codec).pipe(
       Effect.matchEffect({
         onFailure: (error) =>
           Match.value(error).pipe(
@@ -417,7 +449,7 @@ export const createInteractionHttpHandler = <E = never, R = never>(
             }),
           ),
         onSuccess: (interaction) =>
-          dispatchToResponse(interaction, router, waitUntil, onBackgroundError, validation),
+          dispatchToResponse(interaction, router, waitUntil, onBackgroundError, codec),
       }),
       Effect.catchDefect((defect) =>
         Effect.logError("Interaction HTTP handler defect", defect).pipe(
@@ -857,10 +889,10 @@ const buildWorkerHttpOptions = <Env, E, R>(
     resolved.onBackgroundError = onBackgroundError.value;
   }
 
-  const validation = Option.fromUndefinedOr(options.validation);
+  const codec = Option.fromUndefinedOr(options.codec);
 
-  if (Option.isSome(validation)) {
-    resolved.validation = validation.value;
+  if (Option.isSome(codec)) {
+    resolved.codec = codec.value;
   }
 
   return resolved;

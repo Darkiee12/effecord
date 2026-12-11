@@ -11,43 +11,43 @@ import {
 } from "effect";
 
 import type { ApplicationId } from "#model/application";
-import {
-  type AnnouncementThreadChannel,
-  type Channel,
-  ChannelBitSet,
-  type ChannelId,
-  type DefaultReactionEmoji,
-  type DMChannel,
-  type ForumLayout,
-  type ForumSortOrder,
-  type ForumTag,
-  type ForumTagId,
-  type GroupDMChannel,
-  type GuildAnnouncementChannel,
-  type GuildCategoryChannel,
-  type GuildDirectoryChannel,
-  type GuildForumChannel,
-  type GuildMediaChannel,
-  type GuildStageChannel,
-  type GuildTextChannel,
-  type GuildVoiceChannel,
-  type PrivateThreadChannel,
-  type PublicThreadChannel,
-  type ThreadMetadata,
-  type UnknownChannel,
-  type UnknownChannelType,
+import type {
+  AnnouncementThreadChannel,
+  Channel,
+  ChannelId,
+  DefaultReactionEmoji,
+  DMChannel,
+  ForumLayout,
+  ForumSortOrder,
+  ForumTag,
+  ForumTagId,
+  GroupDMChannel,
+  GuildAnnouncementChannel,
+  GuildCategoryChannel,
+  GuildDirectoryChannel,
+  GuildForumChannel,
+  GuildMediaChannel,
+  GuildStageChannel,
+  GuildTextChannel,
+  GuildVoiceChannel,
+  PrivateThreadChannel,
+  PublicThreadChannel,
+  ThreadMetadata,
+  UnknownChannel,
+  UnknownChannelType,
 } from "#model/channel";
+import { ChannelBitSet } from "#model/channel/flags";
 import type { EmojiId, EmojiPartial } from "#model/emoji";
 import type { Entitlement, EntitlementId, EntitlementType } from "#model/entitlement";
-import {
-  type GatewayPartialMember,
-  type GuildId,
-  type GuildMember,
-  GuildFeature,
-  type GuildFeatureValue,
-  GuildMemberBitSet,
-  type UnknownGuildFeature,
+import type {
+  GatewayPartialMember,
+  GuildId,
+  GuildMember,
+  GuildFeatureValue,
+  UnknownGuildFeature,
 } from "#model/guild";
+import { GuildFeature } from "#model/guild/features";
+import { GuildMemberBitSet } from "#model/guild/member";
 import type {
   ApplicationCommandAutocompleteInteraction,
   ApplicationCommandInteraction,
@@ -71,71 +71,86 @@ import type {
   PingInteraction,
   ResolvedChannel,
   ResolvedData,
+  UnknownMessageComponentInteractionData,
+  UnknownMessageComponentType,
+  UnknownModalSubmitComponent,
+  UnknownModalSubmitComponentType,
+  UnknownModalSubmitLabelChildComponent,
+  UnknownModalSubmitLabelChildType,
 } from "#model/interaction";
-import {
-  type ActionRowChildComponent,
-  type AllowedMentions,
-  type Attachment,
-  AttachmentBitSet,
-  type AttachmentId,
-  type ButtonComponent,
-  type ContainerChildComponent,
-  ContentScanMetadataBitSet,
-  type Embed,
-  type EmbedAuthor,
-  EmbedBitSet,
-  type EmbedField,
-  type EmbedFooter,
-  type EmbedImage,
-  EmbedMediaBitSet,
-  type EmbedProvider,
-  type EmbedThumbnail,
-  type EmbedType,
-  type EmbedVideo,
-  type LabelChildComponent,
-  type LabelComponent,
-  type MediaGalleryItem,
-  type MentionChannel,
-  type Message,
-  type MessageActivity,
-  type MessageActivityType,
-  type MessageApplication,
-  MessageBitSet,
-  type MessageCall,
-  type MessageComponent,
-  type MessageId,
-  type MessageReference,
-  type MessageSnapshot,
-  type MessageType,
-  type PartialComponentEmoji,
-  type Poll,
-  type PollAnswerCount,
-  type PollEmoji,
-  type PollLayoutType,
-  type PollMedia,
-  type RoleSubscriptionData,
-  type SelectDefaultValue,
-  type SelectOption,
-  type SharedClientBaseTheme,
-  type SharedClientTheme,
-  type SnapshotMessage,
-  type TextDisplayComponent,
-  type TextInputComponent,
-  type ThumbnailComponent,
-  UnfurledMediaBitSet,
-  type UnfurledMediaItem,
-  type WebhookId,
+import type {
+  ActionRowChildComponent,
+  AllowedMentions,
+  Attachment,
+  AttachmentId,
+  ButtonComponent,
+  CheckpointCardComponent,
+  ContainerChildComponent,
+  Embed,
+  EmbedAuthor,
+  EmbedField,
+  EmbedFooter,
+  EmbedImage,
+  EmbedProvider,
+  EmbedThumbnail,
+  EmbedVideo,
+  LabelChildComponent,
+  LabelComponent,
+  MediaGalleryItem,
+  MentionChannel,
+  Message,
+  MessageActivity,
+  MessageActivityType,
+  MessageApplication,
+  MessageCall,
+  MessageComponent,
+  MessageId,
+  MessageReference,
+  MessageSnapshot,
+  MessageType,
+  PartialComponentEmoji,
+  Poll,
+  PollAnswerCount,
+  PollCreateAnswerMedia,
+  PollCreateRequest,
+  PollEmoji,
+  PollLayoutType,
+  PollMedia,
+  ReceivedActionRowChildComponent,
+  ReceivedActionRowComponent,
+  ReceivedContainerChildComponent,
+  ReceivedContainerComponent,
+  ReceivedEmbedType,
+  ReceivedMessageComponent,
+  ReceivedMessageType,
+  ReceivedSectionAccessoryComponent,
+  ReceivedSectionChildComponent,
+  ReceivedSectionComponent,
+  RoleSubscriptionData,
+  SelectDefaultValue,
+  SelectOption,
+  SharedClientBaseTheme,
+  SharedClientTheme,
+  SnapshotMessage,
+  TextDisplayComponent,
+  TextInputComponent,
+  ThumbnailComponent,
+  UnfurledMediaItem,
+  UnknownComponent,
+  UnknownComponentType,
+  UnknownEmbedType,
+  UnknownMessageType,
+  WebhookId,
 } from "#model/message";
-import { Permission, type PermissionOverwrite } from "#model/permission";
+import { AttachmentBitSet } from "#model/message/attachment";
+import { ContentScanMetadataBitSet, UnfurledMediaBitSet } from "#model/message/components";
+import { EmbedBitSet, EmbedMediaBitSet } from "#model/message/embed";
+import { MessageBitSet } from "#model/message/flags";
+import type { PermissionOverwrite } from "#model/permission";
+import { Permission } from "#model/permission/flags";
 import type { Reaction, ReactionCountDetails } from "#model/reaction";
-import {
-  type Role,
-  RoleBitSet,
-  type RoleColor,
-  type RoleColors,
-  type RoleId,
-  type RoleTags,
-} from "#model/role";
+import type { Role, RoleColor, RoleColors, RoleId, RoleTags } from "#model/role";
+import { RoleBitSet } from "#model/role/flags";
 import type * as Snowflake from "#model/snowflake";
 import type {
   Sticker,
@@ -145,17 +160,18 @@ import type {
   StickerPackId,
   StickerType,
 } from "#model/sticker";
-import {
-  type AvatarDecorationData,
-  type Collectibles,
-  type Nameplate,
-  type PremiumType,
-  type PrimaryGuild,
-  type SkuId,
-  type User,
-  UserFlag,
-  type UserId,
+import type {
+  AvatarDecorationData,
+  Collectibles,
+  Nameplate,
+  PremiumType,
+  PrimaryGuild,
+  SkuId,
+  User,
+  UserId,
 } from "#model/user";
+import { UserFlag } from "#model/user/flags";
+import type { InteractionCodec } from "./codec";
 import type {
   CreateInteractionResponseBody,
   InteractionMessageCallbackData,
@@ -201,6 +217,12 @@ const makeStickerPackId = Brand.nominal<StickerPackId>();
 const makeForumTagId = Brand.nominal<ForumTagId>();
 const makeUnknownChannelType = Brand.nominal<UnknownChannelType>();
 const makeUnknownGuildFeature = Brand.nominal<UnknownGuildFeature>();
+const makeUnknownComponentType = Brand.nominal<UnknownComponentType>();
+const makeUnknownEmbedType = Brand.nominal<UnknownEmbedType>();
+const makeUnknownMessageType = Brand.nominal<UnknownMessageType>();
+const makeUnknownMessageComponentType = Brand.nominal<UnknownMessageComponentType>();
+const makeUnknownModalSubmitLabelChildType = Brand.nominal<UnknownModalSubmitLabelChildType>();
+const makeUnknownModalSubmitComponentType = Brand.nominal<UnknownModalSubmitComponentType>();
 const CHANNEL_TAG_KEY = "_tag";
 const KNOWN_GUILD_FEATURES: ReadonlySet<string> = new Set(Object.values(GuildFeature.enums));
 
@@ -1622,23 +1644,66 @@ const decodeThumbnailComponent = (raw: JsonObject): ThumbnailComponent => {
   return out;
 };
 
-type ActionRowComponent = Extract<ContainerChildComponent, { readonly type: 1 }>;
-
-type SectionComponent = Extract<ContainerChildComponent, { readonly type: 9 }>;
-
 type MediaGalleryComponent = Extract<ContainerChildComponent, { readonly type: 12 }>;
 
 type FileComponent = Extract<ContainerChildComponent, { readonly type: 13 }>;
 
 type SeparatorComponent = Extract<ContainerChildComponent, { readonly type: 14 }>;
 
-type ContainerComponent = Extract<MessageComponent, { readonly type: 17 }>;
+const KNOWN_RECEIVED_COMPONENT_TYPES: ReadonlySet<number> = new Set([
+  1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17, 20,
+]);
 
-const decodeActionRowComponent = (raw: JsonObject): ActionRowComponent => {
-  const out: Struct.Mutable<ActionRowComponent> = {
+const decodeUnknownComponent = (raw: JsonObject, rawType: number): UnknownComponent => {
+  if (KNOWN_RECEIVED_COMPONENT_TYPES.has(rawType)) {
+    return fail("Expected an unknown message component type");
+  }
+
+  const out: Struct.Mutable<UnknownComponent> = {
+    [CHANNEL_TAG_KEY]: "Unknown",
+    type: "unknown",
+    rawType: makeUnknownComponentType(rawType),
+    raw,
+  };
+
+  if (raw.id !== undefined) out.id = asInt(raw.id, "unknownComponent.id");
+
+  return out;
+};
+
+const decodeCheckpointCardComponent = (raw: JsonObject): CheckpointCardComponent => {
+  const out: Struct.Mutable<CheckpointCardComponent> = { type: 20 };
+
+  if (raw.id !== undefined) out.id = asInt(raw.id, "checkpointCard.id");
+
+  if (raw.checkpoint_data !== undefined) {
+    out.checkpointData = asObject(raw.checkpoint_data, "checkpointCard.checkpoint_data");
+  }
+
+  return out;
+};
+
+const decodeReceivedActionRowChild = (raw: JsonObject): ReceivedActionRowChildComponent => {
+  const componentType = asInt(raw.type, "actionRowChild.type");
+
+  switch (componentType) {
+    case 2:
+    case 3:
+    case 5:
+    case 6:
+    case 7:
+    case 8:
+      return decodeActionRowChild(raw);
+    default:
+      return decodeUnknownComponent(raw, componentType);
+  }
+};
+
+const decodeActionRowComponent = (raw: JsonObject): ReceivedActionRowComponent => {
+  const out: Struct.Mutable<ReceivedActionRowComponent> = {
     type: 1,
     components: asArray(raw.components, "actionRow.components").map((item) =>
-      decodeActionRowChild(asObject(item, "actionRow.components[]")),
+      decodeReceivedActionRowChild(asObject(item, "actionRow.components[]")),
     ),
   };
 
@@ -1647,21 +1712,29 @@ const decodeActionRowComponent = (raw: JsonObject): ActionRowComponent => {
   return out;
 };
 
-const decodeSectionAccessory = (raw: JsonObject): ButtonComponent | ThumbnailComponent => {
+const decodeReceivedSectionChild = (raw: JsonObject): ReceivedSectionChildComponent => {
+  const childType = asInt(raw.type, "section.child.type");
+
+  if (childType === 10) return decodeTextDisplayComponent(raw);
+
+  return decodeUnknownComponent(raw, childType);
+};
+
+const decodeSectionAccessory = (raw: JsonObject): ReceivedSectionAccessoryComponent => {
   const accessoryType = asInt(raw.type, "section.accessory.type");
 
   if (accessoryType === 2) return decodeButtonComponent(raw);
 
   if (accessoryType === 11) return decodeThumbnailComponent(raw);
 
-  return fail("Invalid section.accessory");
+  return decodeUnknownComponent(raw, accessoryType);
 };
 
-const decodeSectionComponent = (raw: JsonObject): SectionComponent => {
-  const out: Struct.Mutable<SectionComponent> = {
+const decodeSectionComponent = (raw: JsonObject): ReceivedSectionComponent => {
+  const out: Struct.Mutable<ReceivedSectionComponent> = {
     type: 9,
     components: asArray(raw.components, "section.components").map((item) =>
-      decodeTextDisplayComponent(asObject(item, "section.components[]")),
+      decodeReceivedSectionChild(asObject(item, "section.components[]")),
     ),
     accessory: decodeSectionAccessory(asObject(raw.accessory, "section.accessory")),
   };
@@ -1732,8 +1805,10 @@ const decodeSeparatorComponent = (raw: JsonObject): SeparatorComponent => {
   return out;
 };
 
-const decodeContainerChildComponent = (raw: JsonObject): ContainerChildComponent => {
-  switch (asInt(raw.type, "containerChild.type")) {
+const decodeContainerChildComponent = (raw: JsonObject): ReceivedContainerChildComponent => {
+  const childType = asInt(raw.type, "containerChild.type");
+
+  switch (childType) {
     case 1:
       return decodeActionRowComponent(raw);
     case 9:
@@ -1746,19 +1821,24 @@ const decodeContainerChildComponent = (raw: JsonObject): ContainerChildComponent
       return decodeFileComponent(raw);
     case 14:
       return decodeSeparatorComponent(raw);
+    case 20:
+      return decodeCheckpointCardComponent(raw);
     default:
-      return fail("Invalid container child component type");
+      return decodeUnknownComponent(raw, childType);
   }
 };
 
-const decodeMessageComponent = (raw: JsonObject): MessageComponent => {
-  switch (asInt(raw.type, "component.type")) {
+const decodeMessageComponent = (raw: JsonObject): ReceivedMessageComponent => {
+  const componentType = asInt(raw.type, "component.type");
+
+  switch (componentType) {
     case 1:
     case 9:
     case 10:
     case 12:
     case 13:
     case 14:
+    case 20:
       return decodeContainerChildComponent(raw);
     case 2:
     case 3:
@@ -1770,7 +1850,7 @@ const decodeMessageComponent = (raw: JsonObject): MessageComponent => {
     case 11:
       return decodeThumbnailComponent(raw);
     case 17: {
-      const out: Struct.Mutable<ContainerComponent> = {
+      const out: Struct.Mutable<ReceivedContainerComponent> = {
         type: 17,
         components: asArray(raw.components, "container.components").map((item) =>
           decodeContainerChildComponent(asObject(item, "container.components[]")),
@@ -1789,7 +1869,7 @@ const decodeMessageComponent = (raw: JsonObject): MessageComponent => {
     }
 
     default:
-      return fail("Invalid MessageComponent type");
+      return decodeUnknownComponent(raw, componentType);
   }
 };
 
@@ -1828,8 +1908,12 @@ const decodeEmbedMediaFields = (
   if (raw.flags !== undefined) out.flags = asEmbedMediaFlags(raw.flags, "embedMedia.flags");
 };
 
-const asEmbedType = (value: JsonValue | undefined): EmbedType => {
+const asEmbedType = (value: JsonValue | undefined): ReceivedEmbedType => {
   const str = asString(value, "embed.type");
+
+  if (str.length === 0) {
+    return fail("Expected non-empty embed.type");
+  }
 
   switch (str) {
     case "rich":
@@ -1842,7 +1926,7 @@ const asEmbedType = (value: JsonValue | undefined): EmbedType => {
     case "components":
       return str;
     default:
-      return fail("Invalid embed.type");
+      return makeUnknownEmbedType(str);
   }
 };
 
@@ -2337,15 +2421,19 @@ const VALID_MESSAGE_TYPES: ReadonlyMap<number, MessageType> = new Map<number, Me
   [46, 46],
 ]);
 
-const asMessageType = (value: JsonValue | undefined, label: string): MessageType => {
+const asMessageType = (value: JsonValue | undefined, label: string): ReceivedMessageType => {
   const num = asInt(value, label);
   const matched = VALID_MESSAGE_TYPES.get(num);
 
-  if (matched === undefined) {
+  if (matched !== undefined) {
+    return matched;
+  }
+
+  if (num < 0) {
     return fail(`Invalid message type for ${label}`);
   }
 
-  return matched;
+  return makeUnknownMessageType(num);
 };
 
 const decodeSnapshotMessage = (raw: JsonObject): SnapshotMessage => {
@@ -2868,7 +2956,9 @@ type ChannelSelectComponentData = Extract<
 const decodeMessageComponentData = (raw: JsonObject): MessageComponentInteractionData => {
   const customId = asString(raw.custom_id, "data.custom_id");
 
-  switch (asInt(raw.component_type, "componentData.component_type")) {
+  const componentType = asInt(raw.component_type, "componentData.component_type");
+
+  switch (componentType) {
     case 2:
       return { customId, componentType: 2 };
     case 3:
@@ -2937,8 +3027,17 @@ const decodeMessageComponentData = (raw: JsonObject): MessageComponentInteractio
       return out;
     }
 
-    default:
-      return fail("Invalid MessageComponent data.component_type");
+    default: {
+      const unknown: UnknownMessageComponentInteractionData = {
+        [CHANNEL_TAG_KEY]: "Unknown",
+        componentType: "unknown",
+        rawComponentType: makeUnknownMessageComponentType(componentType),
+        customId,
+        raw,
+      };
+
+      return unknown;
+    }
   }
 };
 
@@ -2961,11 +3060,44 @@ const withOptionalComponentId = <T extends object>(
   id: number | undefined,
 ): T & { readonly id?: number } => (id === undefined ? obj : { ...obj, id });
 
+const KNOWN_MODAL_LABEL_CHILD_TYPES: ReadonlySet<number> = new Set([
+  3, 4, 5, 6, 7, 8, 19, 21, 22, 23,
+]);
+
+const decodeUnknownModalLabelChild = (
+  raw: JsonObject,
+  rawType: number,
+): UnknownModalSubmitLabelChildComponent => {
+  if (KNOWN_MODAL_LABEL_CHILD_TYPES.has(rawType)) {
+    return fail("Expected an unknown modal submit child component type");
+  }
+
+  const out: Struct.Mutable<UnknownModalSubmitLabelChildComponent> = {
+    [CHANNEL_TAG_KEY]: "Unknown",
+    type: "unknown",
+    rawType: makeUnknownModalSubmitLabelChildType(rawType),
+    raw,
+  };
+
+  if (raw.id !== undefined) out.id = asInt(raw.id, "modalComponent.id");
+
+  if (raw.custom_id !== undefined)
+    out.customId = asString(raw.custom_id, "modalComponent.custom_id");
+
+  return out;
+};
+
 const decodeModalLabelChild = (raw: JsonObject): ModalSubmitLabelChildComponent => {
+  const childType = asInt(raw.type, "modalComponent.type");
+
+  if (!KNOWN_MODAL_LABEL_CHILD_TYPES.has(childType)) {
+    return decodeUnknownModalLabelChild(raw, childType);
+  }
+
   const customId = asString(raw.custom_id, "modalComponent.custom_id");
   const id = raw.id !== undefined ? asInt(raw.id, "modalComponent.id") : undefined;
 
-  switch (asInt(raw.type, "modalComponent.type")) {
+  switch (childType) {
     case 3:
       return withOptionalComponentId(
         {
@@ -3058,7 +3190,7 @@ const decodeModalLabelChild = (raw: JsonObject): ModalSubmitLabelChildComponent 
         id,
       );
     default:
-      return fail("Invalid modal label child component type");
+      return decodeUnknownModalLabelChild(raw, childType);
   }
 };
 
@@ -3069,13 +3201,20 @@ type ModalSubmitTextDisplay = Extract<ModalSubmitComponent, { readonly type: 10 
 type ModalSubmitLabel = Extract<ModalSubmitComponent, { readonly type: 18 }>;
 
 const decodeModalSubmitComponent = (raw: JsonObject): ModalSubmitComponent => {
-  switch (asInt(raw.type, "modalSubmitComponent.type")) {
+  const componentType = asInt(raw.type, "modalSubmitComponent.type");
+
+  switch (componentType) {
     case 1: {
       const out: Struct.Mutable<ModalSubmitActionRow> = {
         type: 1,
-        components: asArray(raw.components, "modalActionRow.components").map((item) =>
-          decodeModalTextInput(asObject(item, "modalActionRow.components[]")),
-        ),
+        components: asArray(raw.components, "modalActionRow.components").map((item) => {
+          const obj = asObject(item, "modalActionRow.components[]");
+          const itemType = asInt(obj.type, "modalActionRow.components[].type");
+
+          return itemType === 4
+            ? decodeModalTextInput(obj)
+            : decodeUnknownModalLabelChild(obj, itemType);
+        }),
       };
 
       if (raw.id !== undefined) out.id = asInt(raw.id, "modalActionRow.id");
@@ -3105,8 +3244,18 @@ const decodeModalSubmitComponent = (raw: JsonObject): ModalSubmitComponent => {
       return out;
     }
 
-    default:
-      return fail("Invalid ModalSubmitComponent type");
+    default: {
+      const out: Struct.Mutable<UnknownModalSubmitComponent> = {
+        [CHANNEL_TAG_KEY]: "Unknown",
+        type: "unknown",
+        rawType: makeUnknownModalSubmitComponentType(componentType),
+        raw,
+      };
+
+      if (raw.id !== undefined) out.id = asInt(raw.id, "modalSubmitComponent.id");
+
+      return out;
+    }
   }
 };
 
@@ -3757,6 +3906,47 @@ const encodeAllowedMentions = (mentions: AllowedMentions): JsonObject => {
   return out;
 };
 
+const encodePollEmoji = (emoji: PollEmoji): JsonObject => {
+  const out: MutableJsonObject = {};
+
+  if (emoji.id !== undefined) {
+    out.id = emoji.id === null ? null : emoji.id.toString();
+  }
+
+  if (emoji.name !== undefined) out.name = emoji.name;
+
+  if (emoji.animated !== undefined) out.animated = emoji.animated;
+
+  return out;
+};
+
+const encodePollCreateAnswerMedia = (media: PollCreateAnswerMedia): JsonObject => {
+  const out: MutableJsonObject = {};
+
+  if (media.text !== undefined) out.text = media.text;
+
+  if (media.emoji !== undefined) out.emoji = encodePollEmoji(media.emoji);
+
+  return out;
+};
+
+const encodePollCreateRequest = (poll: PollCreateRequest): JsonObject => {
+  const out: MutableJsonObject = {
+    question: { text: poll.question.text },
+    answers: poll.answers.map((answer) => ({
+      poll_media: encodePollCreateAnswerMedia(answer.pollMedia),
+    })),
+  };
+
+  if (poll.duration !== undefined) out.duration = poll.duration;
+
+  if (poll.allowMultiselect !== undefined) out.allow_multiselect = poll.allowMultiselect;
+
+  if (poll.layoutType !== undefined) out.layout_type = poll.layoutType;
+
+  return out;
+};
+
 const encodeMessageCallbackData = (data: InteractionMessageCallbackData): JsonObject => {
   const out: MutableJsonObject = {};
 
@@ -3773,6 +3963,8 @@ const encodeMessageCallbackData = (data: InteractionMessageCallbackData): JsonOb
   if (data.flags !== undefined) out.flags = Number(data.flags.bits);
 
   if (data.components !== undefined) out.components = data.components.map(encodeMessageComponent);
+
+  if (data.poll !== undefined) out.poll = encodePollCreateRequest(data.poll);
 
   if (data.attachments !== undefined) {
     out.attachments = data.attachments.map((att) => {
@@ -4023,3 +4215,16 @@ export const encodeInteractionResponseJsonFast = (
     },
     catch: toSchemaError,
   });
+
+/**
+ * Opt-in fast `InteractionCodec` bypassing Effect Schema AST walking for low-CPU serverless runtimes.
+ * Import from `"effecord/interactions/fast"` so `"strict"` Workers never bundle this module.
+ *
+ * Note: Intentionally omits outbound length/cardinality validation (such as `content <= 2000`
+ * or `embeds <= 10`) in favor of compile-time linting and Discord API validation, while preserving
+ * wire-identical JSON encoding and full inbound forward-compatibility.
+ */
+export const fastInteractionCodec: InteractionCodec = {
+  decodeInteractionJson: decodeInteractionJsonFast,
+  encodeResponseJson: encodeInteractionResponseJsonFast,
+};

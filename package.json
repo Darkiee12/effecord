@@ -50,6 +50,7 @@
     "./model/*": "./src/model/*/index.ts",
     "./builders": "./src/builders/index.ts",
     "./interactions": "./src/interactions/index.ts",
+    "./interactions/fast": "./src/interactions/fast-codec.ts",
     "./util": "./src/util/index.ts"
   },
   "publishConfig": {

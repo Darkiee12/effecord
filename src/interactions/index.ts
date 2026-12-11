@@ -20,4 +20,4 @@ export { InteractionMetrics } from "./observability";
 
 export * from "./webhook-events";
 
-export * from "./fast-codec";
+export type { InteractionCodec } from "./codec";

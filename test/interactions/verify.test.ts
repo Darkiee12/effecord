@@ -1,3 +1,4 @@
+import { fastInteractionCodec } from "../../src/interactions/fast-codec";
 import { describe, expect, spyOn, test } from "bun:test";
 import { Effect, Redacted, Schema } from "effect";
 
@@ -341,7 +342,7 @@ describe("Ed25519 interaction signature verification", () => {
           timestamp,
           rawBody: new TextEncoder().encode(rawBody),
         },
-        { validation: "fast" },
+        { codec: fastInteractionCodec },
       ),
     );
 

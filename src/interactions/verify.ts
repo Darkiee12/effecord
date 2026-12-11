@@ -1,7 +1,7 @@
 import { Data, Effect, Option, Predicate, Schema } from "effect";
 
 import { Interaction } from "#model/interaction";
-import { decodeInteractionJsonFast } from "./fast-codec";
+import type { InteractionCodec } from "./codec";
 
 const ED25519_PUBLIC_KEY_BYTES = 32;
 const ED25519_SIGNATURE_BYTES = 64;
@@ -10,21 +10,25 @@ const HEX_PATTERN = /^[0-9a-fA-F]+$/u;
 
 const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
-const decodeInteractionJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Interaction));
 const importedKeyCache = new WeakMap<SubtleCrypto, Map<string, Promise<CryptoKey>>>();
 
-/**
- * Validation strategy for decoding Discord interaction payloads and encoding responses.
- * - `"strict"`: full Effect Schema decoding and encoding (default).
- * - `"fast"`: structural fast-path codec bypassing Effect Schema AST walking.
- */
-export type InteractionValidationMode = "strict" | "fast";
+let cachedDecodeInteractionJson:
+  | ((input: string) => Effect.Effect<Interaction, Schema.SchemaError>)
+  | undefined;
+
+const getDecodeInteractionJson = () => {
+  if (cachedDecodeInteractionJson === undefined) {
+    cachedDecodeInteractionJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Interaction));
+  }
+
+  return cachedDecodeInteractionJson;
+};
 
 /**
  * Optional configuration for `parseVerifiedInteraction`.
  */
 export interface ParseVerifiedInteractionOptions {
-  readonly validation?: InteractionValidationMode;
+  readonly codec?: Pick<InteractionCodec, "decodeInteractionJson">;
 }
 
 /**
@@ -216,7 +220,7 @@ export const parseVerifiedInteraction = (
 
     const rawJson = yield* decodeBodyText(input.rawBody);
 
-    return yield* options?.validation === "fast"
-      ? decodeInteractionJsonFast(rawJson)
-      : decodeInteractionJson(rawJson);
+    return yield* options?.codec !== undefined
+      ? options.codec.decodeInteractionJson(rawJson)
+      : getDecodeInteractionJson()(rawJson);
   });
