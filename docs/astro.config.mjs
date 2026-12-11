@@ -1,5 +1,7 @@
 import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
+import starlightSidebarTopics from "starlight-sidebar-topics";
+import starlightTypeDoc, { typeDocSidebarGroup } from "starlight-typedoc";
 
 export default defineConfig({
   site: "https://darkiee12.github.io",
@@ -18,47 +20,129 @@ export default defineConfig({
           href: "https://github.com/Darkiee12/effecord",
         },
       ],
-      sidebar: [
-        {
-          label: "Getting Started",
-          items: [
-            { label: "Installation", slug: "getting-started/installation" },
-            { label: "Quickstart: Cloudflare Worker", slug: "getting-started/quickstart-worker" },
-            { label: "Quickstart: Gateway Bot", slug: "getting-started/quickstart-gateway" },
+      plugins: [
+        starlightSidebarTopics([
+          {
+            label: "Guides",
+            id: "guides",
+            icon: "open-book",
+            link: "/getting-started/installation/",
+            items: [
+              {
+                label: "Getting Started",
+                items: [
+                  { label: "Installation", slug: "getting-started/installation" },
+                  {
+                    label: "Quickstart: Cloudflare Worker",
+                    slug: "getting-started/quickstart-worker",
+                  },
+                  {
+                    label: "Quickstart: Gateway Bot",
+                    slug: "getting-started/quickstart-gateway",
+                  },
+                ],
+              },
+              {
+                label: "Architecture",
+                items: [
+                  { label: "Library vs. Framework", slug: "architecture/library-vs-framework" },
+                  {
+                    label: "Edge Workers vs. Gateway",
+                    slug: "architecture/edge-workers-vs-gateway",
+                  },
+                  {
+                    label: "Subpaths & Tree-Shaking",
+                    slug: "architecture/subpaths-and-tree-shaking",
+                  },
+                  {
+                    label: "Effect Error & Layer Model",
+                    slug: "architecture/effect-error-and-layer-model",
+                  },
+                ],
+              },
+              {
+                label: "Module Overviews",
+                items: [
+                  { label: "Core & DiscordClient", slug: "reference/core-and-client" },
+                  { label: "REST & Rate Limiter", slug: "reference/rest-and-ratelimiter" },
+                  { label: "Gateway & Sharding", slug: "reference/gateway-and-sharding" },
+                  { label: "Cache", slug: "reference/cache" },
+                  {
+                    label: "Interactions & Fast Codec",
+                    slug: "reference/interactions-and-fast-codec",
+                  },
+                  { label: "Builders", slug: "reference/builders" },
+                  { label: "Models & BitSets", slug: "reference/models-and-bitsets" },
+                  {
+                    label: "Utilities & Observability",
+                    slug: "reference/utilities-and-observability",
+                  },
+                ],
+              },
+              {
+                label: "Guides & Examples",
+                items: [
+                  {
+                    label: "Pre-Decode Event Filtering",
+                    slug: "guides/pre-decode-event-filtering",
+                  },
+                  {
+                    label: "Custom Cache Drivers & Redis",
+                    slug: "guides/custom-cache-drivers-and-redis",
+                  },
+                  {
+                    label: "Deferred Followups & Files",
+                    slug: "guides/deferred-followups-and-files",
+                  },
+                  { label: "Command Sync & Diffing", slug: "guides/command-sync-and-diffing" },
+                  { label: "Examples Catalog", slug: "guides/examples-catalog" },
+                ],
+              },
+            ],
+          },
+          {
+            label: "Reference",
+            id: "reference",
+            icon: "seti:typescript",
+            link: "/api/readme/",
+            items: [typeDocSidebarGroup],
+          },
+        ]),
+        starlightTypeDoc({
+          entryPoints: [
+            "../src/config.ts",
+            "../src/rest/index.ts",
+            "../src/gateway/index.ts",
+            "../src/cache/index.ts",
+            "../src/model/snowflake.ts",
+            "../src/model/index.ts",
+            "../src/builders/index.ts",
+            "../src/interactions/fast-codec.ts",
+            "../src/interactions/index.ts",
+            "../src/util/index.ts",
+            "../src/index.ts",
           ],
-        },
-        {
-          label: "Architecture",
-          items: [
-            { label: "Library vs. Framework", slug: "architecture/library-vs-framework" },
-            { label: "Edge Workers vs. Gateway", slug: "architecture/edge-workers-vs-gateway" },
-            { label: "Subpaths & Tree-Shaking", slug: "architecture/subpaths-and-tree-shaking" },
-            { label: "Effect Error & Layer Model", slug: "architecture/effect-error-and-layer-model" },
-          ],
-        },
-        {
-          label: "Module Reference",
-          items: [
-            { label: "Core & DiscordClient", slug: "reference/core-and-client" },
-            { label: "REST & Rate Limiter", slug: "reference/rest-and-ratelimiter" },
-            { label: "Gateway & Sharding", slug: "reference/gateway-and-sharding" },
-            { label: "Cache", slug: "reference/cache" },
-            { label: "Interactions & Fast Codec", slug: "reference/interactions-and-fast-codec" },
-            { label: "Builders", slug: "reference/builders" },
-            { label: "Models & BitSets", slug: "reference/models-and-bitsets" },
-            { label: "Utilities & Observability", slug: "reference/utilities-and-observability" },
-          ],
-        },
-        {
-          label: "Guides & Examples",
-          items: [
-            { label: "Pre-Decode Event Filtering", slug: "guides/pre-decode-event-filtering" },
-            { label: "Custom Cache Drivers & Redis", slug: "guides/custom-cache-drivers-and-redis" },
-            { label: "Deferred Followups & Files", slug: "guides/deferred-followups-and-files" },
-            { label: "Command Sync & Diffing", slug: "guides/command-sync-and-diffing" },
-            { label: "Examples Catalog", slug: "guides/examples-catalog" },
-          ],
-        },
+          tsconfig: "../tsconfig.json",
+          output: "api",
+          sidebar: {
+            label: "API Reference",
+            collapsed: false,
+          },
+          typeDoc: {
+            excludePrivate: true,
+            excludeProtected: true,
+            excludeInternal: true,
+            excludeExternals: true,
+            skipErrorChecking: true,
+            readme: "none",
+            useCodeBlocks: true,
+            parametersFormat: "table",
+            propertiesFormat: "table",
+            enumMembersFormat: "table",
+            indexFormat: "table",
+            sort: ["source-order"],
+          },
+        }),
       ],
     }),
   ],

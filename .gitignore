@@ -36,3 +36,7 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 .DS_Store
 
 .local
+
+
+# Generated API docs (starlight-typedoc)
+docs/src/content/docs/api/

@@ -215,8 +215,7 @@ starlight-theme-select label:hover {
   transition:
     color var(--eff-duration) var(--eff-ease),
     background-color var(--eff-duration) var(--eff-ease),
-    transform var(--eff-duration) var(--eff-ease),
-    box-shadow var(--eff-duration) var(--eff-ease);
+    transform var(--eff-duration) var(--eff-ease);
 }
 
 .sidebar-pane a:hover,
@@ -232,7 +231,6 @@ starlight-theme-select label:hover {
   color: var(--sl-color-white);
   background-color: var(--eff-active-bg);
   font-weight: 600;
-  box-shadow: inset 2px 0 0 var(--sl-color-white);
   transform: none;
 }
 
