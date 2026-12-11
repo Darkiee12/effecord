@@ -3,8 +3,6 @@ title: "Quickstart: Gateway Bot"
 description: Boot a supervised multi-shard Discord Gateway bot with DiscordClient.run, handleEvent, and handleGatewayInteractions.
 ---
 
-import { Aside } from "@astrojs/starlight/components";
-
 This guide builds a persistent Gateway bot using `DiscordClient.run`, which wires `DiscordConfig`, `DiscordRest`, `DiscordGateway`, and `FetchHttpClient`, supervises your bot fibers against fatal Gateway failures, and handles `SIGINT`/`SIGTERM` shutdown automatically.
 
 ## 1. Write the Bot
@@ -131,6 +129,61 @@ await DiscordClient.runWithCache(bot, {
 });
 ```
 
-<Aside type="tip">
-  Need custom dependency injection (database pools, OpenTelemetry tracers, Redis shard state)? Use `DiscordClient.layer(options)` instead of `DiscordClient.run` to compose your own Effect `Layer` graph.
-</Aside>
+## Custom Dependency Injection with `DiscordClient.layer`
+
+When your bot needs its own Effect services (database pools, OpenTelemetry tracers, Redis shard state), use `DiscordClient.layer(options)` instead of `DiscordClient.run` to compose your own `Layer` graph, and wrap your program with `DiscordClient.supervise`:
+
+```ts
+import { Config, Context, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import {
+  DiscordClient,
+  DiscordGateway,
+  GatewayIntentBitSet,
+  ShardStateStore,
+  type ShardStateRedisClient,
+} from "effecord";
+
+interface AuditDbService {
+  readonly recordMessage: (guildId: string, channelId: string) => Effect.Effect<void>;
+}
+
+class AuditDb extends Context.Service<AuditDb, AuditDbService>()("app/AuditDb") {
+  static readonly layer = Layer.succeed(AuditDb, {
+    recordMessage: (guildId, channelId) =>
+      Effect.logInfo("Recorded message in DB", { guildId, channelId }),
+  });
+}
+
+declare const redis: ShardStateRedisClient;
+
+const bot = Effect.gen(function* () {
+  const gateway = yield* DiscordGateway;
+  const db = yield* AuditDb;
+
+  yield* gateway.handleEvent("MessageCreate", ({ data: message }) =>
+    message.guildId === undefined
+      ? Effect.void
+      : db.recordMessage(message.guildId, message.channelId),
+  );
+});
+
+const discordLayer = Layer.unwrap(
+  Effect.gen(function* () {
+    const token = yield* Config.redacted("DISCORD_TOKEN");
+
+    return DiscordClient.layer({
+      token,
+      intents: GatewayIntentBitSet.of("Guilds", "GuildMessages"),
+      shardState: ShardStateStore.redis(redis),
+      cache: true,
+    });
+  }),
+).pipe(Layer.provide(FetchHttpClient.layer));
+
+const appLayer = Layer.mergeAll(discordLayer, AuditDb.layer);
+
+await Effect.runPromise(DiscordClient.supervise(bot).pipe(Effect.provide(appLayer)));
+```
+
+`DiscordClient.layer` requires `HttpClient` (satisfied above by `FetchHttpClient.layer`), and `DiscordClient.supervise` races your fibers against `DiscordGateway.awaitFailure` (and `DiscordCache.awaitFailure` when `cache` is enabled) so fatal failures shut down cleanly.
