@@ -1,0 +1,42 @@
+---
+title: Subpaths & Tree-Shaking
+description: Complete map of Effecord's package.json exports and how to keep Edge Worker bundles minimal.
+---
+
+Effecord declares `"sideEffects": false` in `package.json` and exposes **12 subpath export patterns** so bundlers (esbuild, Vite, cf, Bun) only include the exact modules your runtime uses.
+
+## Subpath Export Map
+
+| Import Path | Source Entrypoint | Primary Exports |
+| :--- | :--- | :--- |
+| `effecord` | `src/index.ts` | Convenience barrel re-exporting all modules + `DiscordClient` |
+| `effecord/config` | `src/config.ts` | `DiscordConfig`, `DiscordConfigOptions`, `DiscordGatewayOptions`, `DiscordRestOptions`, `ShardRange` |
+| `effecord/rest` | `src/rest/index.ts` | `DiscordRest`, `Endpoints`, `RestExecutor`, `DiscordRateLimitCoordinator`, `Multipart`, `UploadFile`, `MessageOps`, `ChannelOps`, `UserOps`, `editChannel`, `DiscordApiError`, `RestMetrics` |
+| `effecord/gateway` | `src/gateway/index.ts` | `DiscordGateway`, `GatewaySharder`, `GatewayEventBus`, `handleGatewayInteractions`, `ShardStateStore`, `GatewayTransport`, `GuildChunker`, collectors, `GatewayMetrics`, Gateway errors |
+| `effecord/cache` | `src/cache/index.ts` | `DiscordCache`, `DiscordCacheSettings`, `DiscordCacheDrivers`, `redisCacheDriversLayer`, `CacheDriverError`, `InvalidCacheOptionsError` |
+| `effecord/interactions` | `src/interactions/index.ts` | `SlashCommand`, `SlashSubcommand`, `SlashSubcommandGroup`, `UserCommand`, `MessageCommand`, `InteractionRouter`, `InteractionResponse`, `InteractionFollowup`, `WebFetchHandler`, `syncRouterGlobal`, `syncRouterGuild`, `toWebhookEventWebFetchHandler`, `InteractionMetrics` |
+| `effecord/interactions/fast` | `src/interactions/fast-codec.ts` | `fastInteractionCodec`, `decodeInteractionJsonFast`, `encodeInteractionResponseJsonFast` |
+| `effecord/builders` | `src/builders/index.ts` | `EmbedBuilder`, `Components` (V1 & V2), `MessageBuilder`, `ModalBuilder`, validation errors |
+| `effecord/model` | `src/model/index.ts` | Core Discord v10 schemas (`Guild`, `Channel`, `Message`, `User`, `Role`, `Interaction`, `Permission`, `MessageBitSet`) + namespaced `*Models` |
+| `effecord/model/snowflake` | `src/model/snowflake.ts` | `Snowflake`, `fromString`, `getTimestamp`, `getNativeDate`, `DISCORD_GENESIS_EPOCH` |
+| `effecord/model/*` | `src/model/*/index.ts` | Domain-specific models: `application`, `audit-log`, `automod`, `channel`, `emoji`, `entitlement`, `gateway`, `guild`, `interaction`, `invite`, `message`, `permission`, `presence`, `reaction`, `role`, `scheduled-event`, `stage`, `sticker`, `user`, `voice`, `webhook` |
+| `effecord/util` | `src/util/index.ts` | `BitSet`, `Num`, REST `Stream` paginators, permission calculators, Markdown formatting, CDN & OAuth2 URL helpers |
+
+## Recommended Import Patterns
+
+### For Cloudflare Workers & Edge Functions
+
+Always import from specific subpaths—never from `"effecord"`:
+
+```ts
+import { EmbedBuilder } from "effecord/builders";
+import { InteractionResponse, InteractionRouter, SlashCommand, WebFetchHandler } from "effecord/interactions";
+import { fastInteractionCodec } from "effecord/interactions/fast";
+import { DiscordRest } from "effecord/rest";
+```
+
+Notice also why `effecord/interactions/fast` is a dedicated subpath: Workers that prefer strict Effect Schema validation never bundle the hand-written fast codec, while Workers optimizing for minimal CPU time opt into `fastInteractionCodec` explicitly.
+
+### For Dedicated Gateway Bots
+
+Importing from `"effecord"` is completely fine on Bun/Node servers where startup bundle size is not constrained, or you can still use granular subpaths to keep module boundaries explicit across packages in a monorepo.

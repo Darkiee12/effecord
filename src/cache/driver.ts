@@ -1,3 +1,13 @@
+/**
+ * Pluggable cache storage contracts ({@link CacheDriver}, {@link ParentCacheDriver}),
+ * in-memory FIFO/LRU/TTL driver implementations, cached entity projections, and
+ * {@link CacheDriverError}.
+ *
+ * In-memory drivers are infallible (`E = never`); external drivers such as Redis
+ * surface failures in the Effect error channel as {@link CacheDriverError}.
+ *
+ * @module
+ */
 import { Clock, Context, Data, Effect, Layer, Option } from "effect";
 
 import type { ChannelId, GatewayChannel } from "#model/channel";
@@ -9,6 +19,7 @@ import type { User, UserId } from "#model/user";
 import type { VoiceState } from "#model/voice";
 import { DiscordCacheSettings, type CacheSettings, type ResolvedStorePolicy } from "./settings";
 
+/** Key-value cache driver contract with typed Effect error channel `E`. */
 export interface CacheDriver<E, K, V> {
   readonly get: (key: K) => Effect.Effect<Option.Option<V>, E>;
   readonly set: (key: K, value: V) => Effect.Effect<void, E>;
@@ -17,6 +28,7 @@ export interface CacheDriver<E, K, V> {
   readonly clear: Effect.Effect<void, E>;
 }
 
+/** Two-level `(parentId, key) -> value` cache driver contract for guild/channel-scoped entities. */
 export interface ParentCacheDriver<E, P, K, V> {
   readonly get: (parent: P, key: K) => Effect.Effect<Option.Option<V>, E>;
   readonly set: (parent: P, key: K, value: V) => Effect.Effect<void, E>;
@@ -27,8 +39,10 @@ export interface ParentCacheDriver<E, P, K, V> {
   readonly clear: Effect.Effect<void, E>;
 }
 
+/** Eviction policy applied when a bounded in-memory driver reaches `maxEntries`. */
 export type EvictionStrategy = "fifo" | "lru";
 
+/** Retention, capacity, eviction, and predicate filter options for {@link memoryDriver}. */
 export interface MemoryDriverOptions<K = unknown, V = unknown> {
   readonly maxEntries?: number;
   readonly ttlMillis?: number;
@@ -36,6 +50,7 @@ export interface MemoryDriverOptions<K = unknown, V = unknown> {
   readonly isPinned?: (key: K, value: V) => boolean;
 }
 
+/** Options for {@link memoryParentDriver}, adding per-parent entry caps and parent-aware filters. */
 export interface MemoryParentDriverOptions<P, K, V> extends MemoryDriverOptions<K, V> {
   readonly resolvePolicy?: (parent: P, value?: V) => MemoryDriverOptions<K, V>;
 }
@@ -133,6 +148,7 @@ const makeTable = <K, V>({
   };
 };
 
+/** Create an infallible (`E = never`) in-memory {@link CacheDriver} with optional FIFO/LRU cap and TTL. */
 export const memoryDriver = <K, V>(
   options: MemoryDriverOptions<K, V> = {},
 ): Effect.Effect<CacheDriver<never, K, V>> =>
@@ -148,7 +164,10 @@ export const memoryDriver = <K, V>(
     };
   });
 
+/** Shorthand for an in-memory {@link CacheDriver} bounded to `maxEntries`. */
 export const memoryBoundedDriver = <K, V>(maxEntries: number) => memoryDriver<K, V>({ maxEntries });
+
+/** Shorthand for an in-memory {@link CacheDriver} whose entries expire after `ttlMillis`. */
 export const memoryTTLDriver = <K, V>(ttlMillis: number) => memoryDriver<K, V>({ ttlMillis });
 
 interface ParentTableEntry<K, V> {
@@ -156,6 +175,7 @@ interface ParentTableEntry<K, V> {
   lastValue: Option.Option<V>;
 }
 
+/** Create an infallible (`E = never`) in-memory {@link ParentCacheDriver} for guild/channel-scoped stores. */
 export const memoryParentDriver = <P, K, V>(
   options: MemoryParentDriverOptions<P, K, V> = {},
 ): Effect.Effect<ParentCacheDriver<never, P, K, V>> =>
@@ -280,16 +300,22 @@ export const memoryParentDriver = <P, K, V>(
     };
   });
 
+/**
+ * Typed Effect error (`Data.TaggedError`) raised in the Effect error channel when
+ * a cache backend (such as Redis) fails to read, write, encode, or decode an entry.
+ */
 export class CacheDriverError extends Data.TaggedError("CacheDriverError")<{
   readonly cause: unknown;
 }> {}
 
+/** Cached guild record storing guild data alongside its unavailable status flag. */
 export interface CachedGuild {
   readonly id: GuildId;
   readonly unavailable: boolean;
   readonly guild?: CachedGuildData;
 }
 
+/** Normalized guild payload with child collections (channels, roles, members, etc.) split into dedicated stores. */
 export type CachedGuildData = Omit<
   GatewayGuild,
   | "joinedAt"
@@ -304,15 +330,19 @@ export type CachedGuildData = Omit<
   | "roles"
 >;
 
+/** Cached channel record pairing a `GatewayChannel` with its optional parent `guildId`. */
 export interface CachedChannel {
   readonly channel: GatewayChannel;
   readonly guildId?: GuildId;
 }
 
+/** Cached guild member projection stored in the per-guild members store. */
 export type CachedMember = typeof GatewayPartialMember.Type;
 
+/** Cached message projection with optional `threadParentId` for thread-scoped eviction. */
 export type CachedMessage = typeof GatewayMessage.Type & { readonly threadParentId?: ChannelId };
 
+/** Complete bundle of entity drivers provided to `DiscordCache` and `CacheUpdater`. */
 export interface CacheDrivers {
   readonly guilds: CacheDriver<CacheDriverError, GuildId, CachedGuild>;
   readonly channels: CacheDriver<CacheDriverError, ChannelId, CachedChannel>;
@@ -333,6 +363,7 @@ const toDriverOptions = <K, V>(policy: ResolvedStorePolicy): MemoryDriverOptions
     }),
   });
 
+/** Instantiate a complete set of in-memory {@link CacheDrivers} configured from {@link CacheSettings}. */
 export const makeMemoryCacheDrivers = (settings: CacheSettings) => {
   const isBotUser = (id: UserId) => Option.exists(settings.botUserId(), (botId) => botId === id);
 
@@ -371,6 +402,7 @@ export const makeMemoryCacheDrivers = (settings: CacheSettings) => {
   });
 };
 
+/** Effect `Context.Service` providing the active {@link CacheDrivers} implementation (memory or Redis). */
 export class DiscordCacheDrivers extends Context.Service<DiscordCacheDrivers, CacheDrivers>()(
   "effecord/DiscordCacheDrivers",
 ) {

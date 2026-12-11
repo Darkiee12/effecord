@@ -25,6 +25,7 @@
       "effecord/model/*": ["./src/model/*/index.ts"],
       "effecord/builders": ["./src/builders/index.ts"],
       "effecord/interactions": ["./src/interactions/index.ts"],
+      "effecord/interactions/fast": ["./src/interactions/fast-codec.ts"],
       "effecord/util": ["./src/util/index.ts"]
     },
     // Best practices
@@ -55,5 +56,5 @@
       }
     ]
   },
-  "exclude": ["dist"]
+  "exclude": ["dist", "docs", "examples/cloudflare-worker/cloudflare.config.ts"]
 }

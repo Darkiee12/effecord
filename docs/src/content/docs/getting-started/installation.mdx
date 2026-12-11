@@ -1,0 +1,72 @@
+---
+title: Installation
+description: Install Effecord and Effect v4 in Bun, Node.js, Deno, or Cloudflare Workers.
+---
+
+import { Tabs, TabItem, Aside } from "@astrojs/starlight/components";
+
+Effecord targets **Effect v4** (`effect` `^4.1.7`) as a peer dependency and ships pure ESM with `"sideEffects": false`.
+
+## Install Packages
+
+<Tabs syncKey="pkg">
+  <TabItem label="npm">
+    ```bash
+    npm install effecord effect
+    ```
+  </TabItem>
+  <TabItem label="Yarn">
+    ```bash
+    yarn add effecord effect
+    ```
+  </TabItem>
+  <TabItem label="pnpm">
+    ```bash
+    pnpm add effecord effect
+    ```
+  </TabItem>
+  <TabItem label="Bun">
+    ```bash
+    bun add effecord effect
+    ```
+  </TabItem>
+  <TabItem label="Deno">
+    ```bash
+    deno add npm:effecord npm:effect
+    ```
+  </TabItem>
+</Tabs>
+
+## Runtime Requirements
+
+| Runtime | Supported Features | Notes |
+| :--- | :--- | :--- |
+| **Node.js (22+)** | Full Gateway, REST, Cache, HTTP Interactions | Native `fetch`, `WebSocket`, `crypto.subtle`, `--env-file=.env`, and built-in TypeScript stripping (22.18+ / 24+). Node 20+ works with `tsx` and a custom `GatewayTransport` or HTTP-only usage. |
+| **Bun (1.2+)** | Full Gateway, REST, Cache, HTTP Interactions (`Bun.serve`), Redis (`Bun.redis`) | Runs TypeScript directly and loads `.env` automatically—fast for local development and dedicated Gateway servers. |
+| **Deno (2+)** | Full Gateway, REST, Cache, HTTP Interactions | Native TypeScript, `--env-file=.env`, standard Web APIs, and ESM subpath resolution. |
+| **Cloudflare Workers** | HTTP Interactions (`WebFetchHandler.worker`), Webhook Events, `DiscordRest.layerFetch`, `fastInteractionCodec` | Uses standard Web Fetch and Web Crypto Ed25519—zero Node polyfills required. |
+
+<Aside type="tip">
+  If you are targeting **Cloudflare Workers**, import from granular subpaths (`effecord/interactions`, `effecord/interactions/fast`, `effecord/rest`, `effecord/builders`) instead of the root `effecord` barrel so Gateway and Cache modules are never pulled into your bundle.
+</Aside>
+
+## TypeScript & Module Configuration
+
+Set `"type": "module"` in `package.json` so Node.js and bundlers resolve Effecord's ESM `"exports"` map cleanly. Effecord uses strict TypeScript types and compile-time tuple/literal bounds for builders, so configure modern module resolution in `tsconfig.json`:
+
+```json
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "exactOptionalPropertyTypes": true
+  }
+}
+```
+
+## Next Steps
+
+- Deploying on the edge? Follow the [Cloudflare Worker Quickstart](/effecord/getting-started/quickstart-worker/).
+- Running a persistent bot process? Follow the [Gateway Bot Quickstart](/effecord/getting-started/quickstart-gateway/).

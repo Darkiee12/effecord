@@ -1,0 +1,40 @@
+---
+title: Examples Catalog
+description: All 14 self-contained, runnable Effecord examples covering Cloudflare Workers, HTTP Interactions, Gateway bots, caching, and sharding.
+---
+
+The Effecord repository includes **14 self-contained, runnable examples** under `examples/`, organized by Discord feature.
+
+## Stateless Edge & HTTP Interactions
+
+| Example | What It Demonstrates | Required Env |
+| :--- | :--- | :--- |
+| [`cloudflare-worker`](https://github.com/Darkiee12/effecord/tree/main/examples/cloudflare-worker) | Deployable Cloudflare Worker (`cloudflare.config.ts`) serving `/interactions` (`WebFetchHandler.worker`) and `/webhooks/discord` (`toWebhookEventWebFetchHandler`) | `DISCORD_PUBLIC_KEY`, `DISCORD_TOKEN` |
+| [`http-interactions`](https://github.com/Darkiee12/effecord/tree/main/examples/http-interactions) | Gateway-less `Bun.serve` HTTP Interactions server with Ed25519 verification (`WebFetchHandler.make`) | `DISCORD_PUBLIC_KEY` |
+
+## Slash Commands, Subcommands & Modals
+
+| Example | What It Demonstrates | Required Env |
+| :--- | :--- | :--- |
+| [`slash-commands`](https://github.com/Darkiee12/effecord/tree/main/examples/slash-commands) | `SlashCommand`, `SlashSubcommand`, inline autocomplete, deferred followups, `syncRouterGlobal`, and `handleGatewayInteractions` | `DISCORD_TOKEN` |
+| [`subcommands`](https://github.com/Darkiee12/effecord/tree/main/examples/subcommands) | Modular `/math` (`op` & `const` subcommand groups) and `/convert` (23 unit subcommands) registered together | `DISCORD_TOKEN` |
+| [`modals-and-context-menus`](https://github.com/Darkiee12/effecord/tree/main/examples/modals-and-context-menus) | `ModalBuilder`, `Modal.submit` + `ctx.fields`, `UserCommand`, and `MessageCommand` | `DISCORD_TOKEN` |
+
+## Gateway, Builders, Collectors, Cache & Pagination
+
+| Example | What It Demonstrates | Required Env |
+| :--- | :--- | :--- |
+| [`prefix-commands`](https://github.com/Darkiee12/effecord/tree/main/examples/prefix-commands) | `!ping`, `!echo`, `!dm`, typing indicators, and reactions via `MessageOps` / `ChannelOps` / `UserOps` | `DISCORD_TOKEN` |
+| [`message-builder`](https://github.com/Darkiee12/effecord/tree/main/examples/message-builder) | Rich `EmbedBuilder`, auto-packed buttons, file uploads, and Components V2 layouts (`!card`, `!v2`) | `DISCORD_TOKEN` |
+| [`collectors`](https://github.com/Darkiee12/effecord/tree/main/examples/collectors) | Interactive button poll (`awaitMessageComponent` + `sendInteractionResponse`) and multi-message collector (`collectMessages`) | `DISCORD_TOKEN` |
+| [`cache-and-state`](https://github.com/Darkiee12/effecord/tree/main/examples/cache-and-state) | `DiscordClient.runWithCache`, `DiscordCache`, and shared bot state via Effect `Context.Service` + `Ref` | `DISCORD_TOKEN` |
+| [`sharding-and-presence`](https://github.com/Darkiee12/effecord/tree/main/examples/sharding-and-presence) | Auto-sharded Gateway bot with `gateway.shardStatuses` and `gateway.setPresence` | `DISCORD_TOKEN` |
+| [`pagination`](https://github.com/Darkiee12/effecord/tree/main/examples/pagination) | Cursor-paginated Effect `Stream`s via `paginateChannelMessages` and `paginateAuditLog` | `DISCORD_TOKEN` |
+
+## Complete Application Bots
+
+| Example | What It Demonstrates | Required Env |
+| :--- | :--- | :--- |
+| [`giveaway-bot`](https://github.com/Darkiee12/effecord/tree/main/examples/giveaway-bot) | `/giveaway create` & `/giveaway end`, Enter/Leave buttons, ephemeral vs public replies, `Schema` `customId`, and `Clock` expiry | `DISCORD_TOKEN` |
+| [`sports-scoreboard`](https://github.com/Darkiee12/effecord/tree/main/examples/sports-scoreboard) | Live `/match` scoreboard with repeatable Refresh button, global `Clock` expiry, per-match cooldown, and `Data.taggedEnum` | `DISCORD_TOKEN` |
+| [`ticket-bot`](https://github.com/Darkiee12/effecord/tree/main/examples/ticket-bot) | Private support threads, role ping, in-memory `Ref` message transcript upload, and 24h `Queue` auto-close worker | `DISCORD_TOKEN`, `SUPPORT_ROLE_ID` |

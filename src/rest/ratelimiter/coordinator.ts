@@ -1,3 +1,16 @@
+/**
+ * Actor-based Discord REST rate-limit coordinator for Effecord.
+ *
+ * Enforces per-route / per-bucket quotas (`X-RateLimit-Bucket`, `X-RateLimit-Remaining`,
+ * `X-RateLimit-Reset-After`), the global bot rate limit (default 50 req/s), sublimits,
+ * and a rolling 10-minute invalid-request guard (`401`/`403`/non-shared `429`, default
+ * cap 9,500) to stay safely below Discord's 10,000/10m Cloudflare IP ban threshold.
+ *
+ * @see https://discord.com/developers/docs/topics/rate-limits
+ * @see https://discord.com/developers/docs/topics/rate-limits#global-rate-limit
+ * @see https://discord.com/developers/docs/topics/rate-limits#invalid-request-limit-aka-cloudflare-bans
+ * @module
+ */
 import {
   Array as Arr,
   Clock,
@@ -17,6 +30,11 @@ import type { RateLimitHeaders } from "./headers";
 import { discoveredKey, provisionalKey, routeKey } from "./route";
 import type { HttpMethod, Route } from "#rest/types";
 
+/**
+ * Reservation handle granted by {@link RateLimitCoordinator} before executing
+ * a bucketed Discord REST request, used to report observed rate-limit headers
+ * and release the in-flight slot.
+ */
 export interface Permit {
   readonly id: number;
   readonly method: HttpMethod;
@@ -816,12 +834,21 @@ const makeCoordinator = Effect.fnUntraced(function* (
 });
 
 /**
- * Scoped Discord REST rate-limit coordinator using the default invalid-request and global budgets.
+ * Scoped Discord REST rate-limit coordinator using Discord's default global budget
+ * (50 req/s) and invalid-request safety cap (9,500 per 10 minutes).
  * Its actor fiber owns all mutable bucket state with at most one request in flight per
  * known bucket while HTTP execution runs in callers' fibers.
+ *
+ * @see https://discord.com/developers/docs/topics/rate-limits
  */
 export const make = makeCoordinator(DEFAULT_INVALID_REQUEST_LIMIT, DEFAULT_GLOBAL_RATE_LIMIT);
 
+/**
+ * Configuration options for {@link makeWithOptions} and
+ * {@link DiscordRateLimitCoordinator.layerWithOptions}.
+ *
+ * @see https://discord.com/developers/docs/topics/rate-limits
+ */
 export interface RateLimitCoordinatorOptions {
   /** Maximum global requests per second (defaults to Discord's 50 req/s). */
   readonly globalLimit?: number;
@@ -829,6 +856,13 @@ export interface RateLimitCoordinatorOptions {
   readonly invalidRequestLimit?: number;
 }
 
+/**
+ * Typed Effect error (`Data.TaggedError`) raised in the Effect error channel when
+ * `invalidRequestLimit` is not a safe integer between `1` and `9_999` (strictly below
+ * Discord's 10,000 invalid requests per 10 minutes Cloudflare ban threshold).
+ *
+ * @see https://discord.com/developers/docs/topics/rate-limits#invalid-request-limit-aka-cloudflare-bans
+ */
 export class InvalidRequestLimitError extends Data.TaggedError("InvalidRequestLimitError")<{
   readonly limit: number;
 }> {
@@ -837,6 +871,12 @@ export class InvalidRequestLimitError extends Data.TaggedError("InvalidRequestLi
   }
 }
 
+/**
+ * Typed Effect error (`Data.TaggedError`) raised in the Effect error channel when
+ * `globalLimit` is not a positive safe integer.
+ *
+ * @see https://discord.com/developers/docs/topics/rate-limits#global-rate-limit
+ */
 export class InvalidGlobalRateLimitError extends Data.TaggedError("InvalidGlobalRateLimitError")<{
   readonly limit: number;
 }> {
@@ -845,11 +885,24 @@ export class InvalidGlobalRateLimitError extends Data.TaggedError("InvalidGlobal
   }
 }
 
+/**
+ * Create a scoped {@link RateLimitCoordinator} with a custom 10-minute invalid-request cap
+ * and the default 50 req/s global limit.
+ *
+ * Fails in the Effect error channel with {@link InvalidRequestLimitError} if `limit` is not
+ * an integer in `[1, 9_999]`.
+ */
 export const makeWithInvalidRequestLimit = (limit: number) =>
   Number.isSafeInteger(limit) && limit >= 1 && limit < 10_000
     ? makeCoordinator(limit, DEFAULT_GLOBAL_RATE_LIMIT)
     : Effect.fail(new InvalidRequestLimitError({ limit }));
 
+/**
+ * Create a scoped {@link RateLimitCoordinator} with custom global and invalid-request caps.
+ *
+ * Fails in the Effect error channel with {@link InvalidRequestLimitError} or
+ * {@link InvalidGlobalRateLimitError} if either limit is out of bounds.
+ */
 export const makeWithOptions = (options: RateLimitCoordinatorOptions = {}) =>
   Effect.gen(function* () {
     const invalidRequestLimit = options.invalidRequestLimit ?? DEFAULT_INVALID_REQUEST_LIMIT;
@@ -870,18 +923,34 @@ export const makeWithOptions = (options: RateLimitCoordinatorOptions = {}) =>
     return yield* makeCoordinator(invalidRequestLimit, globalLimit);
   });
 
+/**
+ * Service interface for coordinating Discord REST rate-limit permits, response
+ * header observations, and invalid-request tracking.
+ */
 export type RateLimitCoordinator = Effect.Success<typeof make>;
 
 /**
- * Context service providing the scoped Discord REST rate-limit coordinator.
+ * Effect `Context.Service` providing the scoped Discord REST rate-limit coordinator.
+ *
+ * @see https://discord.com/developers/docs/topics/rate-limits
  */
 export class DiscordRateLimitCoordinator extends Context.Service<
   DiscordRateLimitCoordinator,
   RateLimitCoordinator
 >()("effecord/DiscordRateLimitCoordinator") {
+  /** Scoped layer using default limits (50 req/s global, 9,500/10m invalid requests). */
   static readonly layer = Layer.effect(DiscordRateLimitCoordinator, make);
+  /**
+   * Scoped layer with a custom 10-minute invalid-request cap.
+   * Fails in the Layer error channel with {@link InvalidRequestLimitError} on invalid input.
+   */
   static layerWithInvalidRequestLimit = (limit: number) =>
     Layer.effect(DiscordRateLimitCoordinator, makeWithInvalidRequestLimit(limit));
+  /**
+   * Scoped layer with custom global and invalid-request limits.
+   * Fails in the Layer error channel with {@link InvalidRequestLimitError} or
+   * {@link InvalidGlobalRateLimitError} on invalid options.
+   */
   static layerWithOptions = (options: RateLimitCoordinatorOptions = {}) =>
     Layer.effect(DiscordRateLimitCoordinator, makeWithOptions(options));
 }

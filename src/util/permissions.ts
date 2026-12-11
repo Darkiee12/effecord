@@ -1,3 +1,19 @@
+/**
+ * Pure Discord v10 permission calculation and overwrite resolution helpers.
+ *
+ * Implements Discord's canonical permission hierarchy:
+ * 1. Guild owner and `Administrator` always receive {@link ALL_PERMISSIONS}.
+ * 2. Base permissions OR `@everyone` (`role.id === guildId`) with all assigned member roles.
+ * 3. Channel overwrites apply in order: `@everyone` overwrite (deny then allow) ->
+ *    combined role overwrites (all denies OR-ed before all allows) -> member overwrite
+ *    (deny then allow).
+ *
+ * All helpers are pure and non-throwing.
+ *
+ * @see https://discord.com/developers/docs/topics/permissions#permission-overwrites
+ * @see https://discord.com/developers/docs/topics/permissions#permission-hierarchy
+ * @module
+ */
 import { HashMap, Option } from "effect";
 
 import type { GuildId } from "#model/guild";

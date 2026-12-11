@@ -1,17 +1,40 @@
+/**
+ * Pure URL builders for Discord OAuth2 authorization and bot invite links.
+ *
+ * @see https://discord.com/developers/docs/topics/oauth2
+ * @module
+ */
 import { Option, Predicate } from "effect";
 
 import type { ApplicationId } from "#model/application";
 import type { GuildId } from "#model/guild";
 import type { PermissionBitSet } from "#model/permission";
 
+/**
+ * Canonical Discord OAuth2 authorization endpoint URL.
+ *
+ * @see https://discord.com/developers/docs/topics/oauth2#shared-resources-oauth2-urls
+ */
 export const DISCORD_OAUTH2_AUTHORIZE_URL = "https://discord.com/oauth2/authorize";
 
+/** OAuth2 `response_type` parameter (`"code"` for Authorization Code Grant, `"token"` for Implicit Grant). */
 export type OAuth2ResponseType = "code" | "token";
 
+/** OAuth2 `prompt` parameter (`"consent"` forces the consent screen; `"none"` skips if already authorized). */
 export type OAuth2Prompt = "consent" | "none";
 
+/**
+ * Discord application install context (`0` = Guild Install, `1` = User Install).
+ *
+ * @see https://discord.com/developers/docs/resources/application#application-object-application-integration-types
+ */
 export type OAuth2IntegrationType = 0 | 1;
 
+/**
+ * Parameters for building a Discord OAuth2 authorization URL via {@link oauth2AuthorizeUrl}.
+ *
+ * @see https://discord.com/developers/docs/topics/oauth2#authorization-code-grant
+ */
 export interface OAuth2AuthorizeUrlOptions {
   readonly clientId: ApplicationId | string;
   readonly scopes: ReadonlyArray<string>;
@@ -25,6 +48,10 @@ export interface OAuth2AuthorizeUrlOptions {
   readonly prompt?: OAuth2Prompt;
 }
 
+/**
+ * Parameters for {@link botInviteUrl}, making `scopes` optional (defaulting to
+ * `["bot", "applications.commands"]`).
+ */
 export interface BotInviteUrlOptions extends Omit<OAuth2AuthorizeUrlOptions, "scopes"> {
   readonly scopes?: ReadonlyArray<string>;
 }
@@ -43,6 +70,9 @@ const formatPermissions = (permissions: PermissionBitSet | bigint | string): str
 
 /**
  * Builds a Discord OAuth2 authorization URL (`https://discord.com/oauth2/authorize?...`).
+ * Pure and non-throwing.
+ *
+ * @see https://discord.com/developers/docs/topics/oauth2#authorization-code-grant
  */
 export const oauth2AuthorizeUrl = (options: OAuth2AuthorizeUrlOptions): string => {
   const params = new URLSearchParams();
@@ -103,6 +133,9 @@ export const oauth2AuthorizeUrl = (options: OAuth2AuthorizeUrlOptions): string =
 
 /**
  * Builds a Discord bot invite URL, defaulting `scopes` to `["bot", "applications.commands"]`.
+ * Pure and non-throwing.
+ *
+ * @see https://discord.com/developers/docs/topics/oauth2#bot-authorization-flow
  */
 export const botInviteUrl = (options: BotInviteUrlOptions): string =>
   oauth2AuthorizeUrl({

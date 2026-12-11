@@ -1,11 +1,26 @@
+/**
+ * Effect `Metric` counters, histograms, and tracing span helpers for Discord
+ * interactions across both HTTP and Gateway transports.
+ *
+ * Metrics are zero-dependency no-ops unless an Effect metrics backend is installed.
+ *
+ * @module
+ */
 import { Effect, Match, Metric } from "effect";
 
 import { type Interaction, InteractionType } from "#model/interaction";
 
+/** Transport over which a Discord interaction was received (`"http"` or `"gateway"`). */
 export type InteractionTransport = "http" | "gateway";
 
+/** Classification of an interaction dispatch outcome for metric tagging. */
 export type InteractionOutcome = "ok" | "error" | "defect";
 
+/**
+ * Map a decoded `Interaction` to a low-cardinality snake_case type name
+ * (`"ping"`, `"application_command"`, `"message_component"`, `"autocomplete"`,
+ * or `"modal_submit"`) for spans and metrics.
+ */
 export const interactionTypeName = (interaction: Interaction): string =>
   Match.value(interaction).pipe(
     Match.when({ type: InteractionType.enums.Ping }, () => "ping"),
@@ -19,6 +34,10 @@ export const interactionTypeName = (interaction: Interaction): string =>
     Match.exhaustive,
   );
 
+/**
+ * Extract the human-readable routing target (command name, component `customId`,
+ * modal `customId`, or `"ping"`) from a decoded `Interaction` for tracing spans.
+ */
 export const interactionTarget = (interaction: Interaction): string =>
   Match.value(interaction).pipe(
     Match.when({ type: InteractionType.enums.Ping }, () => "ping"),
@@ -51,6 +70,10 @@ export const InteractionMetrics = {
   durationMs: interactionDurationMs,
 } as const;
 
+/**
+ * Record interaction count and duration metrics tagged by transport, type, and outcome.
+ * Infallible (`Effect<void>`).
+ */
 export const recordInteractionMetrics = (
   transport: InteractionTransport,
   interaction: Interaction,
@@ -69,6 +92,10 @@ export const recordInteractionMetrics = (
   );
 };
 
+/**
+ * Wrap an interaction handling Effect in an `effecord.interaction.<transport>`
+ * tracing span annotated with `discord.interaction.type` and `discord.interaction.target`.
+ */
 export const withInteractionSpan = (transport: InteractionTransport, interaction: Interaction) =>
   Effect.withSpan(`effecord.interaction.${transport}`, {
     attributes: {
@@ -77,6 +104,10 @@ export const withInteractionSpan = (transport: InteractionTransport, interaction
     },
   });
 
+/**
+ * Wrap a deferred interaction followup Effect in an `effecord.interaction.followup`
+ * tracing span annotated with transport, type, and target.
+ */
 export const withFollowupSpan = (transport: InteractionTransport, interaction: Interaction) =>
   Effect.withSpan("effecord.interaction.followup", {
     attributes: {

@@ -1,3 +1,18 @@
+/**
+ * Discord CDN asset URL builders (`https://cdn.discordapp.com`).
+ *
+ * Automatically selects `"gif"` when an image hash carries Discord's `"a_"`
+ * animated prefix (unless `format` is overridden) and validates the optional
+ * `?size=` query parameter against Discord's allowed power-of-two dimensions
+ * (`16`, `32`, `64`, `128`, `256`, `512`, `1024`, `2048`, `4096`).
+ *
+ * **Throw semantics:** Every image/sticker URL builder that accepts `size`
+ * synchronously `@throws` {@link InvalidCdnSizeError} when `size` is not one of
+ * {@link CdnImageSizes}. {@link soundboardSoundUrl} never throws.
+ *
+ * @see https://discord.com/developers/docs/reference#image-formatting
+ * @module
+ */
 import { Data, Match, Option, Predicate, Schema } from "effect";
 
 import type { EmojiId } from "#model/emoji";
@@ -95,6 +110,9 @@ export interface UserAvatarUrlOptions extends HashAssetOptions {
 /**
  * Build a Discord CDN URL for a user's custom avatar, auto-selecting `gif` when
  * the hash starts with `a_` unless `format` is explicitly provided.
+ *
+ * @throws {@link InvalidCdnSizeError} synchronously if `size` is not a valid power-of-two in {@link CdnImageSizes}.
+ * @see https://discord.com/developers/docs/reference#image-formatting-cdn-endpoints
  */
 export const userAvatarUrl = ({ userId, avatar, format, size }: UserAvatarUrlOptions): string =>
   buildAssetUrl(`avatars/${userId}/${avatar}.${resolveHashFormat(avatar, format)}`, size);
@@ -137,6 +155,9 @@ const resolveDefaultAvatarIndex = (options: DefaultUserAvatarUrlOptions): number
  * Build a Discord CDN URL for a user's default avatar (`embed/avatars/{index}.png`),
  * deriving `index` from `(userId >> 22n) % 6n` for migrated accounts (`discriminator === "0"`
  * or omitted) or `discriminator % 5` for legacy accounts.
+ *
+ * @throws {@link InvalidCdnSizeError} synchronously if `size` is not a valid power-of-two in {@link CdnImageSizes}.
+ * @see https://discord.com/developers/docs/reference#image-formatting-cdn-endpoints
  */
 export const defaultUserAvatarUrl = (options: DefaultUserAvatarUrlOptions): string =>
   buildAssetUrl(`embed/avatars/${resolveDefaultAvatarIndex(options)}.png`, options.size);
@@ -153,6 +174,9 @@ export interface MemberAvatarUrlOptions extends HashAssetOptions {
 /**
  * Build a Discord CDN URL for a guild member's per-guild avatar, auto-selecting `gif`
  * when the hash starts with `a_` unless `format` is explicitly provided.
+ *
+ * @throws {@link InvalidCdnSizeError} synchronously if `size` is not a valid power-of-two in {@link CdnImageSizes}.
+ * @see https://discord.com/developers/docs/reference#image-formatting-cdn-endpoints
  */
 export const memberAvatarUrl = ({
   guildId,
@@ -177,6 +201,9 @@ export interface GuildIconUrlOptions extends HashAssetOptions {
 /**
  * Build a Discord CDN URL for a guild icon, auto-selecting `gif` when the hash
  * starts with `a_` unless `format` is explicitly provided.
+ *
+ * @throws {@link InvalidCdnSizeError} synchronously if `size` is not a valid power-of-two in {@link CdnImageSizes}.
+ * @see https://discord.com/developers/docs/reference#image-formatting-cdn-endpoints
  */
 export const guildIconUrl = ({ guildId, icon, format, size }: GuildIconUrlOptions): string =>
   buildAssetUrl(`icons/${guildId}/${icon}.${resolveHashFormat(icon, format)}`, size);
@@ -192,6 +219,9 @@ export interface GuildBannerUrlOptions extends HashAssetOptions {
 /**
  * Build a Discord CDN URL for a guild banner, auto-selecting `gif` when the hash
  * starts with `a_` unless `format` is explicitly provided.
+ *
+ * @throws {@link InvalidCdnSizeError} synchronously if `size` is not a valid power-of-two in {@link CdnImageSizes}.
+ * @see https://discord.com/developers/docs/reference#image-formatting-cdn-endpoints
  */
 export const guildBannerUrl = ({ guildId, banner, format, size }: GuildBannerUrlOptions): string =>
   buildAssetUrl(`banners/${guildId}/${banner}.${resolveHashFormat(banner, format)}`, size);
@@ -206,6 +236,9 @@ export interface GuildSplashUrlOptions extends HashAssetOptions {
 
 /**
  * Build a Discord CDN URL for a guild invite splash image.
+ *
+ * @throws {@link InvalidCdnSizeError} synchronously if `size` is not a valid power-of-two in {@link CdnImageSizes}.
+ * @see https://discord.com/developers/docs/reference#image-formatting-cdn-endpoints
  */
 export const guildSplashUrl = ({ guildId, splash, format, size }: GuildSplashUrlOptions): string =>
   buildAssetUrl(`splashes/${guildId}/${splash}.${resolveHashFormat(splash, format)}`, size);
@@ -220,6 +253,9 @@ export interface RoleIconUrlOptions extends HashAssetOptions {
 
 /**
  * Build a Discord CDN URL for a guild role icon.
+ *
+ * @throws {@link InvalidCdnSizeError} synchronously if `size` is not a valid power-of-two in {@link CdnImageSizes}.
+ * @see https://discord.com/developers/docs/reference#image-formatting-cdn-endpoints
  */
 export const roleIconUrl = ({ roleId, icon, format, size }: RoleIconUrlOptions): string =>
   buildAssetUrl(`role-icons/${roleId}/${icon}.${resolveHashFormat(icon, format)}`, size);
@@ -235,6 +271,9 @@ export interface CustomEmojiUrlOptions extends HashAssetOptions {
 /**
  * Build a Discord CDN URL for a custom emoji, auto-selecting `gif` when `animated`
  * is `true` unless `format` is explicitly provided.
+ *
+ * @throws {@link InvalidCdnSizeError} synchronously if `size` is not a valid power-of-two in {@link CdnImageSizes}.
+ * @see https://discord.com/developers/docs/reference#image-formatting-cdn-endpoints
  */
 export const customEmojiUrl = ({
   emojiId,
@@ -272,6 +311,9 @@ const formatFromStickerType = (formatType: StickerFormatType): StickerCdnFormat 
  * Build a Discord CDN URL for a sticker asset, mapping {@link StickerFormatType}
  * (`PNG`/`APNG` -> `png`, `Lottie` -> `json`, `GIF` -> `gif`) unless overridden
  * by `format`.
+ *
+ * @throws {@link InvalidCdnSizeError} synchronously if `size` is not a valid power-of-two in {@link CdnImageSizes}.
+ * @see https://discord.com/developers/docs/reference#image-formatting-cdn-endpoints
  */
 export const stickerUrl = ({ stickerId, formatType, format, size }: StickerUrlOptions): string => {
   const resolvedFormat = Option.getOrElse(Option.fromUndefinedOr(format), () =>

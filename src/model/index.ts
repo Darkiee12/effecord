@@ -1,3 +1,13 @@
+/**
+ * Discord v10 domain models, branded Snowflake IDs, and Effect `Schema` codecs.
+ *
+ * Re-exports core entity schemas (`Guild`, `Channel`, `Message`, `User`, `Role`,
+ * `Interaction`, `Permission`, `Snowflake`) directly at the top level and exposes
+ * every Discord resource domain as a namespaced module (`*Models`).
+ *
+ * @see https://discord.com/developers/docs/reference
+ * @module
+ */
 export { ApplicationIntegrationType } from "#model/application";
 
 export { Channel, ChannelId, GatewayChannel } from "#model/channel";

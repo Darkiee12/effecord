@@ -1,0 +1,73 @@
+---
+title: Interactions & Fast Codec
+description: Module reference for effecord/interactions and effecord/interactions/fast — SlashCommand, Context Menus, InteractionRouter, WebFetchHandler, Webhook Events, and fastInteractionCodec.
+---
+
+**Subpaths:** `effecord/interactions`, `effecord/interactions/fast`
+
+Effecord's interaction layer is completely transport-agnostic: define your commands, components, modals, and autocomplete handlers once, then serve them via Cloudflare Workers, `Bun.serve`, or the Gateway.
+
+## Defining Commands
+
+### Slash Commands
+
+Scope commands with `SlashCommand.global`, `SlashCommand.guild`, or `SlashCommand.dm`. Leaf options and subcommands are mutually exclusive at compile time:
+
+- **Option methods:** `.string`, `.integer`, `.number`, `.boolean`, `.user`, `.channel`, `.role`, `.mentionable`, `.attachment`
+- **Inline autocomplete:** attach an `autocomplete` handler directly on `.string`, `.integer`, or `.number` options.
+- **Subcommands:** compose modularly with `.subcommand(SlashSubcommand.make(...))` and `.group(SlashSubcommandGroup.make(...))`.
+
+### Context Menus
+
+Define right-click user and message context menu commands with resolved `ResolvedUserTarget` / `ResolvedMessageTarget` payloads.
+
+### Components, Modals & Autocomplete
+
+Register non-command handlers using `Component.button(...)`, `Component.select(...)`, `Modal.submit(...)` (with typed `ctx.fields` via `ModalFields`), and `Autocomplete.command(...)`.
+
+## Routing (`InteractionRouter`)
+
+Combine all routes into a single router:
+
+```ts
+import { InteractionRouter } from "effecord/interactions";
+
+const router = InteractionRouter.make({
+  commands: [pingCommand, echoCommand],
+  components: [confirmButton],
+  modals: [feedbackModal],
+  onError: (error, interaction) => Effect.logError("Interaction failed", { error, id: interaction.id }),
+});
+```
+
+`InteractionRouterInstance` exposes `dispatch`, `dispatchWithFollowup`, `globalDefinitions`, `guildDefinitions`, and `handleError`.
+
+## Responses & Followups
+
+- **`InteractionResponse`**: `reply`, `ephemeral`, `defer`, `deferAnd`, `deferUpdate`, `deferUpdateAnd`, `update`, `autocomplete`, `modal`, `withFiles`, `respondAnd`.
+- **`InteractionFollowup.for(ctxOrInteraction)`**: `getOriginal`, `editOriginal`, `deleteOriginal`, `send`, `get`, `edit`, `delete` (backed by `DiscordRest` with `Redacted` interaction tokens).
+- **`sendInteractionResponse`**: low-level REST helper for responding outside a router (e.g., inside a component collector).
+
+## HTTP Adapters & Webhook Events
+
+- **`WebFetchHandler.worker(options)`** — Returns `{ fetch(request, env, ctx) }` for Cloudflare Workers. Accepts per-request `layer: (env) => Layer` or a shared `runtime` + optional `requestContext`.
+- **`WebFetchHandler.make(options)`** — Returns `(request, ctx?) => Promise<Response>` for `Bun.serve`, Deno, or Node Fetch servers.
+- **`createInteractionHttpHandler` / `toWebFetchHandler` / `WebFetchHandler.fromRuntime`** — Lower-level Effect HTTP adapters.
+- **`toWebhookEventWebFetchHandler` / `createWebhookEventHttpHandler` / `parseVerifiedWebhookEvent`** — Ed25519-verified handlers for Discord Webhook Events (e.g. `APPLICATION_AUTHORIZED`, `ENTITLEMENT_CREATE`).
+
+## Opt-In Fast Codec
+
+By default, `WebFetchHandler` decodes inbound interactions and encodes outbound responses with full Effect `Schema` validation. On CPU-constrained edge runtimes like Cloudflare Workers Free Tier, import `fastInteractionCodec` from `effecord/interactions/fast`:
+
+```ts
+import { WebFetchHandler } from "effecord/interactions";
+import { fastInteractionCodec } from "effecord/interactions/fast";
+
+export default WebFetchHandler.worker({
+  publicKey: (env: Env) => env.DISCORD_PUBLIC_KEY,
+  codec: fastInteractionCodec,
+  router,
+});
+```
+
+`fastInteractionCodec` (`decodeInteractionJsonFast` + `encodeInteractionResponseJsonFast`) bypasses Effect Schema AST traversal while preserving wire-identical JSON encoding and full inbound forward-compatibility. It intentionally omits redundant outbound length/cardinality checks in favor of compile-time builder bounds and Discord API validation.

@@ -1,3 +1,4 @@
+import { fastInteractionCodec } from "../../src/interactions/fast-codec";
 import { describe, expect, test } from "bun:test";
 import {
   Context,
@@ -18,6 +19,7 @@ import {
   WebFetchHandler as RootWebFetchHandler,
   WorkerHandlerResolver as RootWorkerHandlerResolver,
 } from "#index";
+import type { InteractionCodec } from "#interactions/codec";
 import { InteractionMetrics } from "#interactions/observability";
 import { InteractionResponse } from "#interactions/response";
 import { Autocomplete, Command, Component, InteractionRouter, Modal } from "#interactions/router";
@@ -2031,5 +2033,364 @@ describe("HTTP interactions endpoint adapter", () => {
     } finally {
       await runtime.dispose();
     }
+  });
+
+  test("WebFetchHandler.worker, make, and fromRuntime support zero-Scope requestContext and validation: fast", async () => {
+    const { publicKey, privateKey } = await generateTestKeypair();
+
+    class AppConfig extends Context.Service<AppConfig, { readonly prefix: string }>()(
+      "test/RequestContextAppConfig",
+    ) {}
+
+    class WorkerEnvService extends Context.Service<
+      WorkerEnvService,
+      { readonly envName: string; readonly path: string }
+    >()("test/WorkerEnvService") {}
+
+    const followupEvents: Array<string> = [];
+
+    const router = InteractionRouter.make({
+      commands: [
+        Command.guild({
+          definition: { name: "fast-ctx", description: "Reads requestContext" },
+          handler: () =>
+            Effect.gen(function* () {
+              const app = yield* AppConfig;
+              const reqEnv = yield* WorkerEnvService;
+
+              return InteractionResponse.reply(`${app.prefix}:${reqEnv.envName}:${reqEnv.path}`);
+            }),
+        }),
+        Command.guild({
+          definition: { name: "fast-defer", description: "Defers with requestContext" },
+          handler: () =>
+            Effect.succeed(
+              InteractionResponse.deferAnd(
+                Effect.gen(function* () {
+                  const app = yield* AppConfig;
+                  const reqEnv = yield* WorkerEnvService;
+                  followupEvents.push(`${app.prefix}|${reqEnv.envName}|${reqEnv.path}`);
+                }),
+              ),
+            ),
+        }),
+      ],
+    });
+
+    const longLivedRuntime = ManagedRuntime.make(Layer.succeed(AppConfig, { prefix: "WorkerApp" }));
+
+    try {
+      interface TestWorkerEnv {
+        readonly PUBLIC_KEY: string;
+        readonly ENV_NAME: string;
+      }
+
+      const workerExport = WebFetchHandler.worker({
+        publicKey: (env: TestWorkerEnv) => env.PUBLIC_KEY,
+        router,
+        codec: fastInteractionCodec,
+        runtime: longLivedRuntime,
+        requestContext: (request, env) =>
+          Context.make(WorkerEnvService, {
+            envName: env.ENV_NAME,
+            path: new URL(request.url).pathname,
+          }),
+      });
+
+      const immediateScheduled: Array<Promise<unknown>> = [];
+
+      const ctxImmediate = {
+        waitUntil: (promise: Promise<unknown>) => {
+          immediateScheduled.push(promise);
+        },
+      };
+
+      const immediateRes = await workerExport.fetch(
+        await makeSignedRequest(privateKey, JSON.stringify(guildCommandWire("fast-ctx"))),
+        { PUBLIC_KEY: publicKey, ENV_NAME: "prod" },
+        ctxImmediate,
+      );
+
+      expect(immediateRes.status).toBe(200);
+      expect(await immediateRes.json()).toEqual({
+        type: InteractionCallbackType.enums.ChannelMessageWithSource,
+        data: { content: "WorkerApp:prod:/discord" },
+      });
+      expect(immediateScheduled.length).toBe(0);
+
+      const deferredScheduled: Array<Promise<unknown>> = [];
+
+      const ctxDeferred = {
+        waitUntil: (promise: Promise<unknown>) => {
+          deferredScheduled.push(promise);
+        },
+      };
+
+      const deferredRes = await workerExport.fetch(
+        await makeSignedRequest(privateKey, JSON.stringify(guildCommandWire("fast-defer"))),
+        { PUBLIC_KEY: publicKey, ENV_NAME: "staging" },
+        ctxDeferred,
+      );
+
+      expect(deferredRes.status).toBe(200);
+      expect(deferredScheduled.length).toBe(1);
+      await Promise.all(deferredScheduled);
+      expect(followupEvents).toEqual(["WorkerApp|staging|/discord"]);
+
+      const makeFastHandler = WebFetchHandler.make({
+        publicKey,
+        router,
+        codec: fastInteractionCodec,
+        runtime: longLivedRuntime,
+        requestContext: (request) =>
+          Context.make(WorkerEnvService, {
+            envName: "make",
+            path: new URL(request.url).pathname,
+          }),
+      });
+
+      const makeRes = await makeFastHandler(
+        await makeSignedRequest(privateKey, JSON.stringify(guildCommandWire("fast-ctx"))),
+      );
+
+      expect(makeRes.status).toBe(200);
+      expect(await makeRes.json()).toEqual({
+        type: InteractionCallbackType.enums.ChannelMessageWithSource,
+        data: { content: "WorkerApp:make:/discord" },
+      });
+
+      const fromRuntimeFastHandler = WebFetchHandler.fromRuntime(
+        createInteractionHttpHandler({ publicKey, router, codec: fastInteractionCodec }),
+        longLivedRuntime,
+        {
+          requestContext: (request) =>
+            Context.make(WorkerEnvService, {
+              envName: "fromRuntime",
+              path: new URL(request.url).pathname,
+            }),
+        },
+      );
+
+      const fromRuntimeRes = await fromRuntimeFastHandler(
+        await makeSignedRequest(privateKey, JSON.stringify(guildCommandWire("fast-ctx"))),
+      );
+
+      expect(fromRuntimeRes.status).toBe(200);
+      expect(await fromRuntimeRes.json()).toEqual({
+        type: InteractionCallbackType.enums.ChannelMessageWithSource,
+        data: { content: "WorkerApp:fromRuntime:/discord" },
+      });
+    } finally {
+      await longLivedRuntime.dispose();
+    }
+  });
+
+  test("bypasses codec.encodeResponseJson for trivial callbacks and invokes it for non-trivial callbacks", async () => {
+    const { publicKey, privateKey } = await generateTestKeypair();
+
+    let encodeCalls = 0;
+
+    const spyCodec: InteractionCodec = {
+      decodeInteractionJson: fastInteractionCodec.decodeInteractionJson,
+      encodeResponseJson: (body) => {
+        encodeCalls += 1;
+
+        return fastInteractionCodec.encodeResponseJson(body);
+      },
+    };
+
+    const router = InteractionRouter.make({
+      commands: [
+        Command.guild({
+          definition: { name: "defer-plain", description: "Plain defer" },
+          handler: () => Effect.succeed(InteractionResponse.defer()),
+        }),
+        Command.guild({
+          definition: { name: "defer-ephemeral", description: "Ephemeral defer" },
+          handler: () => Effect.succeed(InteractionResponse.defer({ ephemeral: true })),
+        }),
+        Command.guild({
+          definition: { name: "defer-update", description: "Deferred update" },
+          handler: () => Effect.succeed(InteractionResponse.deferUpdate()),
+        }),
+        Command.guild({
+          definition: { name: "premium", description: "Premium required" },
+          handler: () =>
+            Effect.succeed({
+              type: InteractionCallbackType.enums.PremiumRequired,
+            }),
+        }),
+        Command.guild({
+          definition: { name: "launch", description: "Launch activity" },
+          handler: () =>
+            Effect.succeed({
+              type: InteractionCallbackType.enums.LaunchActivity,
+            }),
+        }),
+        Command.guild({
+          definition: { name: "reply", description: "Channel message" },
+          handler: () => Effect.succeed(InteractionResponse.reply("hello")),
+        }),
+      ],
+    });
+
+    const handler = createInteractionHttpHandler({
+      publicKey,
+      router,
+      codec: spyCodec,
+    });
+
+    const pingRes = await Effect.runPromise(
+      handler(
+        await makeSignedRequest(
+          privateKey,
+          JSON.stringify({ id: "1", application_id: "2", type: 1, token: "tok", version: 1 }),
+        ),
+      ),
+    );
+
+    expect(pingRes.status).toBe(200);
+    expect(await pingRes.json()).toEqual({ type: 1 });
+    expect(encodeCalls).toBe(0);
+
+    const deferPlainRes = await Effect.runPromise(
+      handler(await makeSignedRequest(privateKey, JSON.stringify(guildCommandWire("defer-plain")))),
+    );
+
+    expect(deferPlainRes.status).toBe(200);
+    expect(await deferPlainRes.json()).toEqual({ type: 5 });
+    expect(encodeCalls).toBe(0);
+
+    const deferUpdateRes = await Effect.runPromise(
+      handler(
+        await makeSignedRequest(privateKey, JSON.stringify(guildCommandWire("defer-update"))),
+      ),
+    );
+
+    expect(deferUpdateRes.status).toBe(200);
+    expect(await deferUpdateRes.json()).toEqual({ type: 6 });
+    expect(encodeCalls).toBe(0);
+
+    const premiumRes = await Effect.runPromise(
+      handler(await makeSignedRequest(privateKey, JSON.stringify(guildCommandWire("premium")))),
+    );
+
+    expect(premiumRes.status).toBe(200);
+    expect(await premiumRes.json()).toEqual({ type: 10 });
+    expect(encodeCalls).toBe(0);
+
+    const launchRes = await Effect.runPromise(
+      handler(await makeSignedRequest(privateKey, JSON.stringify(guildCommandWire("launch")))),
+    );
+
+    expect(launchRes.status).toBe(200);
+    expect(await launchRes.json()).toEqual({ type: 12 });
+    expect(encodeCalls).toBe(0);
+
+    const deferEphemeralRes = await Effect.runPromise(
+      handler(
+        await makeSignedRequest(privateKey, JSON.stringify(guildCommandWire("defer-ephemeral"))),
+      ),
+    );
+
+    expect(deferEphemeralRes.status).toBe(200);
+    expect(await deferEphemeralRes.json()).toEqual({ type: 5, data: { flags: 64 } });
+    expect(encodeCalls).toBe(1);
+
+    const replyRes = await Effect.runPromise(
+      handler(await makeSignedRequest(privateKey, JSON.stringify(guildCommandWire("reply")))),
+    );
+
+    expect(replyRes.status).toBe(200);
+    expect(await replyRes.json()).toEqual({ type: 4, data: { content: "hello" } });
+    expect(encodeCalls).toBe(2);
+  });
+
+  test("returns safe 500 without leaking secrets when requestContext throws synchronously", async () => {
+    const { publicKey, privateKey } = await generateTestKeypair();
+
+    class ReqSvc extends Context.Service<ReqSvc, { readonly value: string }>()(
+      "test/ThrowingReqSvc",
+    ) {}
+
+    const router = InteractionRouter.make({
+      commands: [
+        Command.guild({
+          definition: { name: "ctx-boom", description: "Uses ReqSvc" },
+          handler: () =>
+            Effect.gen(function* () {
+              const svc = yield* ReqSvc;
+
+              return InteractionResponse.reply(svc.value);
+            }),
+        }),
+      ],
+    });
+
+    const runtime = ManagedRuntime.make(Layer.empty);
+
+    try {
+      const fetchHandler = WebFetchHandler.fromRuntime(
+        createInteractionHttpHandler({ publicKey, router }),
+        runtime,
+        {
+          requestContext: () => {
+            throw new Error("super-secret-request-context-crash");
+          },
+        },
+      );
+
+      const response = await fetchHandler(
+        await makeSignedRequest(privateKey, JSON.stringify(guildCommandWire("ctx-boom"))),
+      );
+
+      expect(response.status).toBe(500);
+      const bodyText = await response.text();
+      expect(bodyText).not.toContain("super-secret-request-context-crash");
+
+      const workerExport = WebFetchHandler.worker({
+        publicKey: () => publicKey,
+        router,
+        runtime,
+        requestContext: () => {
+          throw new Error("worker-secret-context-crash");
+        },
+      });
+
+      const workerResponse = await workerExport.fetch(
+        await makeSignedRequest(privateKey, JSON.stringify(guildCommandWire("ctx-boom"))),
+        {},
+        { waitUntil: () => undefined },
+      );
+
+      expect(workerResponse.status).toBe(500);
+      const workerBodyText = await workerResponse.text();
+      expect(workerBodyText).not.toContain("worker-secret-context-crash");
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  test("returns 400 Bad Request when request.arrayBuffer() fails with InteractionBodyReadError", async () => {
+    const { publicKey } = await generateTestKeypair();
+    const handler = createInteractionHttpHandler({ publicKey });
+
+    const badRequest = new Request("https://example.com/discord", {
+      method: "POST",
+      headers: {
+        "x-signature-ed25519": "00".repeat(64),
+        "x-signature-timestamp": "1700000000",
+      },
+      body: "{}",
+    });
+
+    Object.defineProperty(badRequest, "arrayBuffer", {
+      value: () => Promise.reject(new Error("simulated body stream failure")),
+    });
+
+    const response = await Effect.runPromise(handler(badRequest));
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "Bad Request" });
   });
 });

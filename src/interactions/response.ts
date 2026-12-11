@@ -1,3 +1,21 @@
+/**
+ * Synchronous builders for initial Discord interaction callback responses
+ * (`CreateInteractionResponseBody`), multipart file-upload responses, and
+ * deferred-with-followup responses.
+ *
+ * Discord requires every interaction to be acknowledged within **3 seconds** via
+ * one of the callback types in {@link InteractionResponse} (`reply`, `update`,
+ * `defer`, `deferUpdate`, `deferThen`, `deferUpdateThen`, `autocomplete`, `modal`).
+ *
+ * **Throw semantics:** Helpers in {@link InteractionResponse} that accept a
+ * `MessageBuilder`, `EmbedBuilder`, or `ModalBuilder` call `.build()` synchronously
+ * and therefore `@throws` `EmbedValidationError` or `ModalValidationError` if an
+ * invalid builder is supplied.
+ *
+ * @see https://discord.com/developers/docs/interactions/receiving-and-responding#interaction-response-object
+ * @see https://discord.com/developers/docs/interactions/receiving-and-responding#responding-to-an-interaction
+ * @module
+ */
 import { Array as Arr, Effect, Option, Predicate, Struct } from "effect";
 
 import {
@@ -506,8 +524,13 @@ const deferUpdateAnd = <E = never, R = never>(
 ): DeferredInteractionResponse<E, R> => respondAnd(deferUpdate(), followup);
 
 /**
- * Pure constructors for initial Discord interaction callback responses (`CreateInteractionResponseBody`),
- * multipart file responses, and deferred post-ACK `DeferredInteractionResponse` pairs.
+ * Pure synchronous constructors for initial Discord interaction callback responses
+ * (`CreateInteractionResponseBody`), multipart file responses, and deferred post-ACK
+ * `DeferredInteractionResponse` pairs (must be returned within Discord's 3-second ACK window).
+ *
+ * @throws `EmbedValidationError` or `ModalValidationError` synchronously when a supplied
+ * `MessageBuilder`, `EmbedBuilder`, or `ModalBuilder` fails validation during `.build()`.
+ * @see https://discord.com/developers/docs/interactions/receiving-and-responding#interaction-response-object
  */
 export const InteractionResponse = {
   reply,

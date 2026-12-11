@@ -1,3 +1,16 @@
+/**
+ * Single Discord Gateway shard state machine and connection supervisor.
+ *
+ * Manages the WebSocket lifecycle for one `[shard_id, num_shards]` connection:
+ * Hello/Heartbeat/Identify/Resume handshakes, transport decompression, sequence
+ * tracking, 120 events / 60s outbound command rate limiting (4,096-byte payload
+ * limit), exponential-backoff reconnects on resumable closes, and fatal-close
+ * propagation (`4004`, `4010`, `4011`, `4012`, `4013`, `4014`).
+ *
+ * @see https://discord.com/developers/docs/events/gateway#connections
+ * @see https://discord.com/developers/docs/topics/opcodes-and-status-codes#gateway-gateway-close-event-codes
+ * @module
+ */
 import {
   Array as Arr,
   Clock,
@@ -58,6 +71,9 @@ class Reconnect extends Data.TaggedError("Reconnect")<{
   readonly invalidSession: boolean;
 }> {}
 
+/**
+ * Schema for the lifecycle states of a Discord Gateway shard.
+ */
 export const ShardStatus = Schema.Literals([
   "Connecting",
   "Identifying",
@@ -67,8 +83,12 @@ export const ShardStatus = Schema.Literals([
   "Closed",
 ]);
 
+/** Lifecycle state of a Discord Gateway shard. */
 export type ShardStatus = typeof ShardStatus.Type;
 
+/**
+ * Point-in-time health and progress snapshot of a single Gateway shard.
+ */
 export interface ShardSnapshot {
   readonly shardId: number;
   readonly status: ShardStatus;
@@ -77,10 +97,17 @@ export interface ShardSnapshot {
   readonly reconnectAttempts: number;
 }
 
+/**
+ * Options for manually restarting a shard via `shard.restart` or
+ * `DiscordGateway.restartShard`.
+ */
 export interface ShardRestartOptions {
   readonly resume?: boolean;
 }
 
+/**
+ * Configuration and callbacks passed to {@link startShard} when spawning a shard.
+ */
 export interface ShardOptions {
   readonly id: number;
   readonly count: number;
@@ -219,6 +246,18 @@ const makeWriter = Effect.fnUntraced(function* (id: number, writer: Socket.Write
     });
 });
 
+/**
+ * Spawn a scoped Discord Gateway shard fiber with automatic heartbeating,
+ * session resuming, outbound rate limiting, and reconnect supervision.
+ *
+ * Returns a {@link Shard} handle whose `send` method fails in the Effect error
+ * channel with `GatewaySendError` or `GatewaySocketError`, and whose `awaitFailure`
+ * Effect fails with `GatewayFatalClose` if Discord terminates the shard with a
+ * non-resumable close code (`4004`, `4010`–`4014`).
+ *
+ * @see https://discord.com/developers/docs/events/gateway#connections
+ * @see https://discord.com/developers/docs/topics/opcodes-and-status-codes#gateway-gateway-close-event-codes
+ */
 export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
   const store = yield* ShardStateStore;
   const transport = yield* GatewayTransport;
@@ -796,4 +835,5 @@ export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
   };
 });
 
+/** Handle returned by {@link startShard} for interacting with a live shard. */
 export type Shard = Effect.Success<ReturnType<typeof startShard>>;

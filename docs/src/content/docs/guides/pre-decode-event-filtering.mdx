@@ -1,0 +1,52 @@
+---
+title: Pre-Decode Event Filtering
+description: Skip Schema decoding and PubSub fan-out for unused Gateway dispatches using GatewayEventBitSet.
+---
+
+import { Aside } from "@astrojs/starlight/components";
+
+Discord bundles many distinct Gateway dispatch events under broad intents. When possible, omit unneeded Gateway `intents` first so Discord never sends those events over the wire. For noisy sibling events bundled under an intent you must keep (like `TypingStart` or `UnknownEvent`), pass `eventTypes` on `DiscordConfig` / `DiscordClient`.
+
+## Allowlist vs. Denylist
+
+`GatewayEventBitSet` supports both allowlists and denylists (inspired by Twilight's `EventTypeFlags`):
+
+```ts
+import { DiscordClient, GatewayEventBitSet, GatewayIntentBitSet } from "effecord";
+
+// Allowlist: only decode and publish MessageCreate and InteractionCreate
+const allowlist = GatewayEventBitSet.of("MessageCreate", "InteractionCreate");
+
+// Denylist: keep everything except TypingStart and unrecognized wire events
+const denylist = GatewayEventBitSet.except("TypingStart", "UnknownEvent");
+
+await DiscordClient.run(bot, {
+  intents: GatewayIntentBitSet.of("Guilds", "GuildMessages"),
+  eventTypes: denylist,
+});
+```
+
+## Protocol Invariants
+
+- Sequence numbers (`s`) and internal `READY` / `RESUMED` shard lifecycle state (session persistence, `"Ready"` status transitions, outbound `shard.send(...)`) **always run**, even when `"Ready"` or `"Resumed"` is excluded from `eventTypes`.
+- When `eventTypes` is omitted, all events (including `UnknownEvent`) are decoded and published.
+
+<Aside type="caution">
+  `effecord/gateway` does **not** automatically re-enable events for `DiscordCache` or collectors. If you filter out events required by an active cache store or helper, those stores will drift out of sync or those collectors will time out.
+</Aside>
+
+## Required Events by Consumer
+
+| Consumer | Required `GatewayEventType` Events |
+| :--- | :--- |
+| **`DiscordCache` lifecycle & `guilds`** | `Ready`, `GuildCreate`, `GuildUpdate`, `GuildDelete`, `GuildEmojisUpdate`, `GuildStickersUpdate` |
+| **`DiscordCache` `channels`** | `GuildCreate`, `ChannelCreate`, `ChannelUpdate`, `ChannelDelete`, `ThreadCreate`, `ThreadUpdate`, `ThreadDelete`, `ThreadListSync` |
+| **`DiscordCache` `roles`** | `GuildCreate`, `GuildUpdate`, `GuildRoleCreate`, `GuildRoleUpdate`, `GuildRoleDelete` |
+| **`DiscordCache` `members`** | `GuildCreate`, `GuildMemberAdd`, `GuildMemberUpdate`, `GuildMemberRemove`, `GuildMembersChunk`, `GuildRoleDelete` |
+| **`DiscordCache` `messages`** | `MessageCreate`, `MessageUpdate`, `MessageDelete`, `MessageDeleteBulk`, `ChannelDelete`, `ThreadDelete`, `GuildDelete` |
+| **`DiscordCache` `voiceStates`** | `GuildCreate`, `VoiceStateUpdate`, `GuildMemberRemove`, `GuildDelete` |
+| **`DiscordCache` `presences`** | `GuildCreate`, `PresenceUpdate`, `GuildMembersChunk`, `GuildMemberRemove`, `GuildDelete` |
+| **`DiscordCache` `users`** | `Ready`, `GuildCreate`, `UserUpdate`, `GuildMemberAdd`, `GuildMemberUpdate`, `GuildMembersChunk`, `MessageCreate`, `MessageUpdate`, `PresenceUpdate` |
+| **`chunkGuild(...)`** | `GuildMembersChunk` |
+| **`handleGatewayInteractions` / `collectInteractions` / `awaitInteraction` / `awaitMessageComponent`** | `InteractionCreate` |
+| **`collectMessages` / `awaitMessage`** | `MessageCreate` |

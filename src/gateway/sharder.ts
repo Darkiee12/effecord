@@ -1,3 +1,14 @@
+/**
+ * Multi-shard Discord Gateway coordinator and typed event bus.
+ *
+ * Owns {@link GatewayEventBus}, {@link GatewaySharder}, and {@link shardForGuild}.
+ * Discovers Gateway info via `GET /gateway/bot`, spawns shards across the configured
+ * `shardCount` / `shardRange` respecting `max_concurrency`, and routes guild-scoped
+ * commands using Discord's canonical sharding formula `(guild_id >> 22) % num_shards`.
+ *
+ * @see https://discord.com/developers/docs/events/gateway#sharding
+ * @module
+ */
 import { Context, Effect, Layer, Option, PubSub, Schema, Semaphore, Stream } from "effect";
 
 import { DiscordConfig } from "#config";
@@ -19,13 +30,23 @@ type EventTag = GatewayEvent["_tag"];
 
 type EventOf<Tag extends EventTag> = Extract<GatewayEvent, { readonly _tag: Tag }>;
 
+/**
+ * Input payload for updating the bot's voice channel state via Gateway Opcode 4.
+ *
+ * @see https://discord.com/developers/docs/events/gateway-events#update-voice-state
+ */
 export interface UpdateVoiceStateInput {
   readonly guildId: GuildId;
+  /** Target voice channel ID, or `null` to disconnect from voice. */
   readonly channelId: ChannelId | null;
   readonly selfMute?: boolean;
   readonly selfDeaf?: boolean;
 }
 
+/**
+ * Sequenced Gateway dispatch envelope published onto {@link GatewayEventBus}
+ * with the originating `shardId` and monotonic process-local `index`.
+ */
 export interface GatewayDispatch {
   readonly index: number;
   readonly shardId: number;
@@ -71,13 +92,26 @@ const makeEventBus = Effect.gen(function* () {
   return { dispatches: dispatchStream, events, fromEvent, handleEvent, publish, subscribe };
 });
 
+/**
+ * Effect `Context.Service` providing sliding PubSub streams (`dispatches`, `events`,
+ * `fromEvent`, `handleEvent`, `subscribe`) for decoded Discord Gateway dispatches.
+ */
 export class GatewayEventBus extends Context.Service<
   GatewayEventBus,
   Effect.Success<typeof makeEventBus>
 >()("effecord/GatewayEventBus") {
+  /** Scoped layer that allocates and cleanly shuts down the Gateway event PubSubs. */
   static readonly layer = Layer.effect(GatewayEventBus, makeEventBus);
 }
 
+/**
+ * Compute the zero-based shard ID owning `guildId` using Discord's canonical
+ * sharding formula: `(guild_id >> 22) % num_shards`.
+ *
+ * Pure and non-throwing for positive integer `shardCount`.
+ *
+ * @see https://discord.com/developers/docs/events/gateway#sharding-sharding-formula
+ */
 export const shardForGuild = (guildId: GuildId, shardCount: number): number =>
   Number((guildId >> 22n) % BigInt(shardCount));
 
@@ -242,9 +276,23 @@ const makeSharder = Effect.gen(function* () {
   };
 });
 
+/**
+ * Effect `Context.Service` managing the lifecycle of all Gateway shards owned by
+ * this process (`send`, `sendForGuild`, `shardStatus`, `restartShard`, `setPresence`,
+ * `updateVoiceState`, and `awaitFailure`).
+ *
+ * Layer construction fails in the Effect error channel with {@link GatewayDiscoveryError}
+ * or {@link GatewayConfigurationError}. Per-shard methods fail in the Effect error channel
+ * with {@link GatewaySendError} (e.g. `UnknownShard`, `Disconnected`, `RateLimited`) or
+ * `GatewaySocketError`, while `awaitFailure` fails with `GatewayFatalClose` if any shard
+ * encounters a fatal close code.
+ *
+ * @see https://discord.com/developers/docs/events/gateway#sharding
+ */
 export class GatewaySharder extends Context.Service<
   GatewaySharder,
   Effect.Success<typeof makeSharder>
 >()("effecord/GatewaySharder") {
+  /** Scoped layer that discovers Gateway info and launches all managed shards. */
   static readonly layer = Layer.effect(GatewaySharder, makeSharder);
 }

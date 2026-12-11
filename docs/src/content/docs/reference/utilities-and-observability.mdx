@@ -1,0 +1,47 @@
+---
+title: Utilities & Observability
+description: Module reference for effecord/util (Stream paginators, permissions, formatting, CDN, OAuth2) and zero-overhead Effect spans & metrics.
+---
+
+**Subpath:** `effecord/util` (plus `RestMetrics`, `InteractionMetrics`, `GatewayMetrics`)
+
+## Cursor-Paginated REST Streams
+
+Effecord turns Discord's cursor-paginated endpoints into lazy Effect `Stream`s backed by `DiscordRest`:
+
+- `paginateChannelMessages`
+- `paginateGuildMembers`
+- `paginateGuildBans`
+- `paginateAuditLog`
+- `paginateReactions`
+- `paginateArchivedThreads`
+
+```ts
+import { Effect, Stream } from "effect";
+import { paginateChannelMessages } from "effecord/util";
+import type { ChannelId } from "effecord/model/channel";
+
+const latest500 = (channelId: ChannelId) =>
+  paginateChannelMessages(channelId, { pageSize: 100 }).pipe(
+    Stream.take(500),
+    Stream.runCollect,
+  );
+```
+
+## Permissions, Formatting, CDN & OAuth2
+
+- **Permissions:** `computeBasePermissions`, `computeOverwrites`, `computeChannelPermissions`, `hasEffectivePermission`, `hasEffectivePermissions`, `appCan`, `appCanAll`, `ALL_PERMISSIONS`, `NONE_PERMISSIONS`.
+- **Markdown & Mentions:** `userMention`, `channelMention`, `roleMention`, `commandMention`, `customEmoji`, `timestamp` (`TimestampStyle`), `escapeMarkdown`, `codeBlock`, `inlineCode`, `spoiler`, `quote`, `hyperlink`.
+- **CDN URLs:** `userAvatarUrl`, `defaultUserAvatarUrl`, `memberAvatarUrl`, `guildIconUrl`, `guildBannerUrl`, `guildSplashUrl`, `roleIconUrl`, `customEmojiUrl`, `stickerUrl`, `soundboardSoundUrl`.
+- **OAuth2:** `oauth2AuthorizeUrl`, `botInviteUrl`, `DISCORD_OAUTH2_AUTHORIZE_URL`.
+- **Primitives:** `BitSet`, `Num` (`decodeNumber`, `decodeInteger`).
+
+## Zero-Overhead Observability
+
+Effecord instruments hot paths using Effect's built-in `Effect.withSpan` and `Metric` primitives with **zero external dependencies**. They are zero-cost no-ops unless your application provides a `Tracer` or `MetricRegistry` layer (such as OpenTelemetry).
+
+| Subsystem | Spans | Metrics |
+| :--- | :--- | :--- |
+| **REST (`RestMetrics`)** | `effecord.rest.request` (`http.request.method`, `discord.route`, `url.template`, `http.response.status_code`) | `effecord_rest_requests_total`, `effecord_rest_rate_limited_total`, `effecord_rest_request_duration_ms` |
+| **Interactions (`InteractionMetrics`)** | `effecord.interaction.http`, `effecord.interaction.gateway`, child `effecord.interaction.followup` | `effecord_interactions_total`, `effecord_interaction_duration_ms` |
+| **Gateway (`GatewayMetrics`)** | `effecord.gateway.connect`, `effecord.gateway.identify`, `effecord.gateway.resume` | `effecord_gateway_dispatches_total`, `effecord_gateway_decode_errors_total`, `effecord_gateway_reconnects_total`, `effecord_gateway_heartbeat_rtt_ms` |

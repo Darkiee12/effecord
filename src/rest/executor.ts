@@ -1,3 +1,12 @@
+/**
+ * Low-level Discord REST HTTP executor with rate-limit permit acquisition,
+ * automatic `429` retries, OpenTelemetry-compatible Effect tracing spans, and
+ * Effect `Metric` instrumentation.
+ *
+ * @see https://discord.com/developers/docs/reference#api-versioning
+ * @see https://discord.com/developers/docs/topics/rate-limits
+ * @module
+ */
 import {
   Clock,
   Data,
@@ -17,8 +26,18 @@ import { parseRateLimitHeaders, type RateLimitHeaders } from "#rest/ratelimiter/
 import type { RateLimitCoordinator } from "#rest/ratelimiter/coordinator";
 import type { Request } from "./request";
 
+/**
+ * Default Discord REST API v10 base URL.
+ *
+ * @see https://discord.com/developers/docs/reference#api-versioning
+ */
 export const DISCORD_API_URL = "https://discord.com/api/v10";
 
+/**
+ * Discord-compliant `User-Agent` header sent on every REST request.
+ *
+ * @see https://discord.com/developers/docs/reference#user-agent
+ */
 export const DISCORD_USER_AGENT = "DiscordBot (https://github.com/Darkiee12/Effecord, 0.1.0)";
 
 const restRequestsTotal = Metric.counter("effecord_rest_requests_total", {
@@ -46,11 +65,18 @@ export const RestMetrics = {
   requestDurationMs: restRequestDurationMs,
 } as const;
 
+/**
+ * Typed Effect error (`Data.TaggedError`) raised in the Effect error channel
+ * when a REST executor option (such as `baseUrl`) fails validation.
+ */
 export class InvalidRestOptionsError extends Data.TaggedError("InvalidRestOptionsError")<{
   readonly field: string;
   readonly message: string;
 }> {}
 
+/**
+ * Options accepted by {@link RestExecutor.make} and `DiscordRest.layerWithCoordinator`.
+ */
 export interface RestExecutorOptions {
   /** Override the Discord REST API base URL (e.g. a shared HTTP proxy). */
   readonly baseUrl?: string;
@@ -58,6 +84,13 @@ export interface RestExecutorOptions {
 
 const stripTrailingSlashes = (value: string): string => value.replace(/\/+$/, "");
 
+/**
+ * Validate and normalize an optional REST `baseUrl`, defaulting to
+ * {@link DISCORD_API_URL} when `None`.
+ *
+ * Fails in the Effect error channel with {@link InvalidRestOptionsError} if the
+ * provided string is not a valid `http:` or `https:` URL.
+ */
 export const resolveBaseUrl = (
   input: Option.Option<string>,
 ): Effect.Effect<string, InvalidRestOptionsError> =>
@@ -100,6 +133,16 @@ const maxDuration = (
       ),
   });
 
+/**
+ * Construct a low-level {@link RestExecutor} bound to an `HttpClient`, bot token,
+ * and `RateLimitCoordinator`.
+ *
+ * Every request acquires a rate-limit permit, injects `User-Agent` (and `Bot`
+ * `Authorization` when `request.auth` is `true`), records invalid responses
+ * (`401`/`403`/`429`) and rate-limit headers, retries `429` responses up to 3
+ * times via the coordinator, and fails in the Effect error channel with
+ * `DiscordApiError`, `HttpClientError.HttpClientError`, or `Schema.SchemaError`.
+ */
 const make = (
   http: HttpClient.HttpClient,
   token: Redacted.Redacted<string>,
@@ -234,8 +277,10 @@ const make = (
   };
 };
 
+/** Factory namespace for creating {@link RestExecutor} instances. */
 export const RestExecutor = {
   make,
 };
 
+/** Low-level Discord REST executor type returned by {@link RestExecutor.make}. */
 export type RestExecutor = ReturnType<typeof make>;

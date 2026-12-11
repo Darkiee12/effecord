@@ -1,3 +1,30 @@
+/**
+ * Constructors, validators, and pipeable modifiers for Discord Message Components
+ * (both legacy Action Rows and Components V2: `Section`, `TextDisplay`, `Thumbnail`,
+ * `MediaGallery`, `File`, `Separator`, `Container`) and Modal Components (`Label`,
+ * `TextInput`, `FileUpload`, `RadioGroup`, `CheckboxGroup`, `Checkbox`).
+ *
+ * **Components V2 rules:** Messages using Components V2 must set the `IS_COMPONENTS_V2`
+ * (`1 << 15`) message flag (handled automatically by `MessageBuilder`), may contain at
+ * most **40 total components** (including nested children), and cannot combine V2 layout
+ * components with `content`, `embeds`, `stickers`, or `poll`.
+ *
+ * **Throw vs non-throwing `Result` semantics:**
+ * - Strict constructors and helpers (`stringSelect`, `actionRow`, `fileUpload`, `radioGroup`,
+ *   `checkboxGroup`, `section`, `mediaGallery`, `container`, `withAccentColor`,
+ *   `addRowComponents`, `addSectionTexts`, `addMediaItems`, `addSelectOptions`, `build`,
+ *   `buildModalComponent`) **synchronously `@throws` {@link ComponentValidationError}**
+ *   when runtime bounds or schema checks fail.
+ * - Non-throwing `*Of` and `validate*` counterparts (`stringSelectOf`, `actionRowOf`,
+ *   `fileUploadOf`, `radioGroupOf`, `checkboxGroupOf`, `sectionOf`, `mediaGalleryOf`,
+ *   `containerOf`, `addRowComponentsOf`, `addSectionTextsOf`, `addMediaItemsOf`,
+ *   `addSelectOptionsOf`, `validateMessageComponent`, `validateModalComponent`,
+ *   `validateMessageComponents`) return `Result.Result<T, ComponentValidationError>` instead.
+ *
+ * @see https://discord.com/developers/docs/components/reference
+ * @see https://discord.com/developers/docs/components/overview
+ * @module
+ */
 import { Array as Arr, Option, Predicate, Result, Schema } from "effect";
 
 import type { ChannelId } from "#model/channel";
@@ -258,7 +285,10 @@ const validateActionRowChildren = (
 };
 
 /**
- * Validate a message component tree against the Discord schemas via round-trip encode/decode.
+ * Non-throwing validator for a single Discord message component tree via round-trip schema
+ * encode/decode. Returns `Result.Result<MessageComponent, ComponentValidationError>` without throwing.
+ *
+ * @see https://discord.com/developers/docs/components/reference
  */
 export const validateMessageComponent = (
   component: MessageComponent,
@@ -297,7 +327,12 @@ export const validateModalComponent = (
   );
 
 /**
- * Validate a list of message components, short-circuiting on the first failure.
+ * Non-throwing validator for a top-level message `components` array, enforcing
+ * Discord's 40-component total tree cap and per-component schema constraints,
+ * short-circuiting on the first failure.
+ * Returns `Result.Result<ReadonlyArray<MessageComponent>, ComponentValidationError>`.
+ *
+ * @see https://discord.com/developers/docs/components/reference
  */
 export const validateMessageComponents = (
   components: ReadonlyArray<MessageComponent>,
@@ -2001,13 +2036,21 @@ export const addSelectOptionsOf =
     appendSelectOptionsResult(select, options);
 
 /**
- * Validate and materialize a message component via round-trip schema encode/decode.
+ * Validate and materialize a single {@link MessageComponent} tree via round-trip schema encode/decode.
+ * Prefer {@link validateMessageComponent} for non-throwing `Result` validation.
+ *
+ * @throws {@link ComponentValidationError} synchronously when the component tree fails validation.
+ * @see https://discord.com/developers/docs/components/reference
  */
 export const build = (component: MessageComponent): MessageComponent =>
   unwrapValidation(validateMessageComponent(component));
 
 /**
- * Validate and materialize a modal component via round-trip schema encode/decode.
+ * Validate and materialize a single {@link ModalComponent} tree via round-trip schema encode/decode.
+ * Prefer {@link validateModalComponent} for non-throwing `Result` validation.
+ *
+ * @throws {@link ComponentValidationError} synchronously when the modal component fails validation.
+ * @see https://discord.com/developers/docs/components/reference
  */
 export const buildModalComponent = (component: ModalComponent): ModalComponent =>
   unwrapValidation(validateModalComponent(component));
@@ -2019,7 +2062,15 @@ export const descriptionOf = (item: ThumbnailComponent | MediaGalleryItem): Opti
   Option.flatMap(Option.fromUndefinedOr(item.description), Option.fromNullishOr);
 
 /**
- * Namespace grouping all V1 and V2 component constructors and immutable helpers.
+ * Consolidated namespace grouping all V1 and V2 component constructors, non-throwing `*Of`
+ * Result constructors, pipeable modifiers, and validators.
+ *
+ * Strict constructors (`actionRow`, `stringSelect`, `section`, `mediaGallery`, `container`,
+ * `fileUpload`, `radioGroup`, `checkboxGroup`, `withAccentColor`, `add*`, `build`,
+ * `buildModalComponent`) `@throws` {@link ComponentValidationError} synchronously; use the
+ * `*Of` and `validate*` members for non-throwing `Result` handling.
+ *
+ * @see https://discord.com/developers/docs/components/reference
  */
 export const Components = {
   actionRow,

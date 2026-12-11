@@ -1,3 +1,12 @@
+/**
+ * Cache retention policies, per-store capacity/TTL settings, and validation for
+ * {@link DiscordCache}.
+ *
+ * Validation failures in {@link resolveCacheSettings} and {@link DiscordCacheSettings}
+ * layers surface in the Effect error channel as {@link InvalidCacheOptionsError}.
+ *
+ * @module
+ */
 import {
   Context,
   Data,
@@ -30,6 +39,7 @@ export interface StoreRetention {
   readonly ttl?: Duration.Input;
 }
 
+/** Normalized per-store cache policy resolved from user {@link CacheOptions}. */
 export interface ResolvedStorePolicy {
   readonly enabled: boolean;
   readonly maxEntries: number;
@@ -71,6 +81,7 @@ export interface CacheOptions {
   readonly resolveGuildPolicy?: (guildId: GuildId) => Option.Option<GuildCachePolicyOptions>;
 }
 
+/** Fully resolved and validated cache settings consumed by `DiscordCacheDrivers` and `CacheUpdater`. */
 export interface CacheSettings {
   readonly guilds: boolean;
   readonly users: ResolvedStorePolicy;
@@ -262,6 +273,7 @@ const resolveGuildPolicyResult = (
     };
   });
 
+/** Evaluate the active {@link GuildCachePolicy} for a specific `guildId`. Pure and non-throwing. */
 export const resolveGuildCachePolicy = (
   input: GuildCachePolicyOptions,
   base: GuildCachePolicy = DEFAULT_GUILD_POLICY,
@@ -269,6 +281,10 @@ export const resolveGuildCachePolicy = (
 ): Effect.Effect<GuildCachePolicy, InvalidCacheOptionsError> =>
   Effect.fromResult(resolveGuildPolicyResult(input, base, prefix));
 
+/**
+ * Validate and normalize user {@link CacheOptions} into {@link CacheSettings}.
+ * Fails in the Effect error channel with {@link InvalidCacheOptionsError} on invalid limits or TTLs.
+ */
 export const resolveCacheSettings = (
   options: CacheOptions = {},
 ): Effect.Effect<CacheSettings, InvalidCacheOptionsError> =>
@@ -366,6 +382,7 @@ export const resolveCacheSettings = (
     ),
   );
 
+/** Effect `Context.Service` holding validated {@link CacheSettings} for `DiscordCache`. */
 export class DiscordCacheSettings extends Context.Service<DiscordCacheSettings, CacheSettings>()(
   "effecord/DiscordCacheSettings",
 ) {

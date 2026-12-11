@@ -1,0 +1,78 @@
+---
+title: Effect Error & Layer Model
+description: How Effecord models Discord services as Effect v4 Context.Services, composable Layers, and typed TaggedErrors.
+---
+
+Effecord is built natively on **Effect v4** (`effect` `^4.1.7`). Every runtime capability is a `Context.Service`, every dependency graph is a `Layer`, and every expected failure is a typed `TaggedError`.
+
+## Services & Layers
+
+Instead of mutating global singletons or class instances with hidden state, Effecord separates service interfaces from implementations:
+
+| Service | Subpath | Default Layer | Swappable Alternatives |
+| :--- | :--- | :--- | :--- |
+| `DiscordConfig` | `effecord/config` | `DiscordConfig.fromEnv()` / `DiscordConfig.layer(opts)` | Any custom `Layer` reading secrets from Vault/Cloudflare env |
+| `DiscordRest` | `effecord/rest` | `DiscordRest.layerConfig` / `DiscordRest.layerFetch(token)` | `DiscordRest.layerWithCoordinator(token)` with custom `DiscordRateLimitCoordinator` or `HttpClient` |
+| `DiscordRateLimitCoordinator` | `effecord/rest` | In-memory per-bucket coordinator | Custom coordinator Layer (e.g., distributed proxy) |
+| `DiscordGateway` | `effecord/gateway` | `DiscordGateway.layer` | `DiscordGateway.layerWithDependencies` with custom `GatewayTransport` & `ShardStateStore` |
+| `ShardStateStore` | `effecord/gateway` | `ShardStateStore.memory` | `ShardStateStore.redis(client)` |
+| `GatewayTransport` | `effecord/gateway` | `GatewayTransport.layerWebSocket` | Mock socket transport for deterministic unit tests |
+| `DiscordCache` | `effecord/cache` | `DiscordCache.layer(opts)` | `DiscordCache.layerWithDrivers(opts)` + `redisCacheDriversLayer(client)` |
+
+### Composing a Custom Layer Graph
+
+```ts
+import { Layer, Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { DiscordClient, GatewayIntentBitSet, ShardStateStore } from "effecord";
+
+const live = DiscordClient.layer({
+  token: Redacted.make(process.env.DISCORD_TOKEN ?? ""),
+  intents: GatewayIntentBitSet.of("Guilds", "GuildMessages"),
+  shardState: ShardStateStore.redis(Bun.redis),
+  cache: {
+    defaultGuild: {
+      messages: { maxEntries: 50, ttl: "10 minutes" },
+      presences: false,
+    },
+  },
+}).pipe(Layer.provide(FetchHttpClient.layer));
+```
+
+## Typed Errors (`TaggedError` vs. Sync Throws)
+
+Effecord **never** hides expected operational failures behind untyped runtime throws:
+
+- **REST errors:** `DiscordApiError` (`status`, `method`, `route`, `body` with `code`, `message`, `errors`, `retryAfter`, `global`), `InvalidRestOptionsError`, `InvalidGlobalRateLimitError`, `InvalidRequestLimitError`, plus `HttpClientError` and `Schema.SchemaError`.
+- **Gateway errors:** `GatewaySocketError`, `GatewayFatalClose`, `GatewayZombieConnection`, `GatewaySendError`, `GatewayConfigurationError`, `GatewayDiscoveryError`, `GatewayDecodeError`, `GatewayDecompressionError`, `ChunkGuildTimeoutError`.
+- **Cache errors:** `CacheDriverError`, `InvalidCacheOptionsError`.
+- **Interaction errors:** `InteractionVerificationError`, `InteractionNotFoundError`, `InteractionContextError`, `MissingCommandOptionError`, `InvalidCommandOptionError`, `UnknownSubcommandError`, `MissingCommandTargetError`.
+- **Builder errors:** `EmbedValidationError`, `ComponentValidationError`, `ModalValidationError`.
+
+Handle failures exhaustively with `Effect.catchTag` or `Effect.catchTags`:
+
+```ts
+import { Effect } from "effect";
+import { DiscordRest } from "effecord/rest";
+import type { ChannelId } from "effecord/model/channel";
+
+const sendGreeting = (channelId: ChannelId) =>
+  Effect.gen(function* () {
+    const rest = yield* DiscordRest;
+    return yield* rest.messages.create({
+      channelId,
+      body: { content: "Hello from Effecord!" },
+    });
+  }).pipe(
+    Effect.catchTag("DiscordApiError", (err) =>
+      err.status === 403
+        ? Effect.logWarning("Missing permission to post in channel", { channelId })
+        : Effect.fail(err),
+    ),
+  );
+```
+
+### Static vs. Dynamic Validation
+
+- **Static literals & tuples:** Builders (`EmbedBuilder`, `Components`, `ModalBuilder`) enforce Discord structural bounds (field counts, 24-bit colors, button row limits, select option caps) at **compile time**.
+- **Dynamic runtime data:** Every bounded builder provides a `Result`-returning `*Of` / `buildResult` / `buildEffect` variant so invalid runtime inputs surface as typed errors rather than exceptions.

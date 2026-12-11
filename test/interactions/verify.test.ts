@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { fastInteractionCodec } from "../../src/interactions/fast-codec";
+import { describe, expect, spyOn, test } from "bun:test";
 import { Effect, Redacted, Schema } from "effect";
 
 import {
@@ -243,5 +244,277 @@ describe("Ed25519 interaction signature verification", () => {
     );
 
     expect(schemaError).toBeInstanceOf(Schema.SchemaError);
+  });
+
+  test("caches imported Ed25519 CryptoKey across calls with case-insensitive hex normalization", async () => {
+    const { publicKey, privateKey } = await generateTestKeypair();
+    const timestamp = "1733011200";
+    const rawBody = JSON.stringify(pingInteractionWire);
+    const signature = await signPayload(privateKey, timestamp, rawBody);
+
+    const importSpy = spyOn(globalThis.crypto.subtle, "importKey");
+
+    try {
+      const first = await Effect.runPromise(
+        verifyInteractionSignature({
+          publicKey,
+          signature,
+          timestamp,
+          rawBody,
+        }),
+      );
+
+      const second = await Effect.runPromise(
+        verifyInteractionSignature({
+          publicKey: publicKey.toUpperCase(),
+          signature,
+          timestamp,
+          rawBody,
+        }),
+      );
+
+      expect(first).toBe(true);
+      expect(second).toBe(true);
+      expect(importSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      importSpy.mockRestore();
+    }
+  });
+
+  test("evicts rejected importKey promises so transient failures do not poison the cache", async () => {
+    const { publicKey, privateKey } = await generateTestKeypair();
+    const timestamp = "1733011200";
+    const rawBody = JSON.stringify(pingInteractionWire);
+    const signature = await signPayload(privateKey, timestamp, rawBody);
+
+    const importSpy = spyOn(globalThis.crypto.subtle, "importKey").mockRejectedValueOnce(
+      new Error("transient importKey failure"),
+    );
+
+    try {
+      const firstFailure = await Effect.runPromise(
+        verifyInteractionSignature({
+          publicKey,
+          signature,
+          timestamp,
+          rawBody,
+        }).pipe(Effect.flip),
+      );
+
+      expect(firstFailure).toBeInstanceOf(InteractionVerificationError);
+
+      const secondResult = await Effect.runPromise(
+        verifyInteractionSignature({
+          publicKey,
+          signature,
+          timestamp,
+          rawBody,
+        }),
+      );
+
+      expect(secondResult).toBe(true);
+      expect(importSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      importSpy.mockRestore();
+    }
+  });
+
+  test("parseVerifiedInteraction supports fast validation mode", async () => {
+    const { publicKey, privateKey } = await generateTestKeypair();
+    const timestamp = "1733011200";
+    const rawBody = JSON.stringify(commandInteractionWire);
+    const signature = await signPayload(privateKey, timestamp, rawBody);
+
+    const strict = await Effect.runPromise(
+      parseVerifiedInteraction({
+        publicKey,
+        signature,
+        timestamp,
+        rawBody,
+      }),
+    );
+
+    const fast = await Effect.runPromise(
+      parseVerifiedInteraction(
+        {
+          publicKey,
+          signature,
+          timestamp,
+          rawBody: new TextEncoder().encode(rawBody),
+        },
+        { codec: fastInteractionCodec },
+      ),
+    );
+
+    expect(fast).toEqual(strict);
+    expect(Redacted.value(fast.token)).toBe("cmd-token");
+  });
+
+  test("evicts oldest cached Ed25519 key FIFO once ED25519_KEY_CACHE_MAX_SIZE (64) is exceeded", async () => {
+    const keypairs = await Promise.all(Array.from({ length: 65 }, () => generateTestKeypair()));
+    const timestamp = "1733011200";
+    const rawBody = JSON.stringify(pingInteractionWire);
+
+    const signatures = await Promise.all(
+      keypairs.map((kp) => signPayload(kp.privateKey, timestamp, rawBody)),
+    );
+
+    const importSpy = spyOn(globalThis.crypto.subtle, "importKey");
+
+    try {
+      const verifiedAll = await Effect.runPromise(
+        Effect.forEach(keypairs, (kp, i) => {
+          const sig = signatures[i];
+
+          if (sig === undefined) {
+            return Effect.die(new Error("Expected generated signature"));
+          }
+
+          return verifyInteractionSignature({
+            publicKey: kp.publicKey,
+            signature: sig,
+            timestamp,
+            rawBody,
+          });
+        }),
+      );
+
+      for (const ok of verifiedAll) {
+        expect(ok).toBe(true);
+      }
+
+      expect(importSpy).toHaveBeenCalledTimes(65);
+
+      const lastKp = keypairs[64];
+      const lastSig = signatures[64];
+
+      if (lastKp === undefined || lastSig === undefined) {
+        throw new Error("Expected 65th keypair");
+      }
+
+      const cachedLast = await Effect.runPromise(
+        verifyInteractionSignature({
+          publicKey: lastKp.publicKey,
+          signature: lastSig,
+          timestamp,
+          rawBody,
+        }),
+      );
+
+      expect(cachedLast).toBe(true);
+      expect(importSpy).toHaveBeenCalledTimes(65);
+
+      const firstKp = keypairs[0];
+      const firstSig = signatures[0];
+
+      if (firstKp === undefined || firstSig === undefined) {
+        throw new Error("Expected 1st keypair");
+      }
+
+      const reimportedFirst = await Effect.runPromise(
+        verifyInteractionSignature({
+          publicKey: firstKp.publicKey,
+          signature: firstSig,
+          timestamp,
+          rawBody,
+        }),
+      );
+
+      expect(reimportedFirst).toBe(true);
+      expect(importSpy).toHaveBeenCalledTimes(66);
+    } finally {
+      importSpy.mockRestore();
+    }
+  });
+
+  test("parseVerifiedInteraction fails with InteractionVerificationError on invalid UTF-8 Uint8Array body", async () => {
+    const { publicKey, privateKey } = await generateTestKeypair();
+    const timestamp = "1733011200";
+    const invalidUtf8 = new Uint8Array([0xff, 0xfe, 0xfd]);
+    const timestampBytes = new TextEncoder().encode(timestamp);
+    const message = new Uint8Array(timestampBytes.byteLength + invalidUtf8.byteLength);
+    message.set(timestampBytes, 0);
+    message.set(invalidUtf8, timestampBytes.byteLength);
+
+    const signature = toHex(
+      new Uint8Array(await crypto.subtle.sign("Ed25519", privateKey, message)),
+    );
+
+    const error = await Effect.runPromise(
+      parseVerifiedInteraction({
+        publicKey,
+        signature,
+        timestamp,
+        rawBody: invalidUtf8,
+      }).pipe(Effect.flip),
+    );
+
+    expect(error).toBeInstanceOf(InteractionVerificationError);
+
+    if (error instanceof InteractionVerificationError) {
+      expect(error.reason).toContain("UTF-8");
+    }
+  });
+
+  test("verifyInteractionSignature fails with InteractionVerificationError when subtle.verify rejects", async () => {
+    const { publicKey, privateKey } = await generateTestKeypair();
+    const timestamp = "1733011200";
+    const rawBody = JSON.stringify(pingInteractionWire);
+    const signature = await signPayload(privateKey, timestamp, rawBody);
+
+    const verifySpy = spyOn(globalThis.crypto.subtle, "verify").mockRejectedValueOnce(
+      new Error("subtle verify rejected"),
+    );
+
+    try {
+      const error = await Effect.runPromise(
+        verifyInteractionSignature({
+          publicKey,
+          signature,
+          timestamp,
+          rawBody,
+        }).pipe(Effect.flip),
+      );
+
+      expect(error).toBeInstanceOf(InteractionVerificationError);
+    } finally {
+      verifySpy.mockRestore();
+    }
+  });
+
+  test("parseVerifiedInteraction delegates codec decode errors directly", async () => {
+    const { publicKey, privateKey } = await generateTestKeypair();
+    const timestamp = "1733011200";
+    const rawBody = JSON.stringify(pingInteractionWire);
+    const signature = await signPayload(privateKey, timestamp, rawBody);
+
+    const expectedError = await Effect.runPromise(
+      Schema.decodeUnknownEffect(Schema.Finite)("not-a-number").pipe(Effect.flip),
+    );
+
+    let receivedRaw = "";
+
+    const error = await Effect.runPromise(
+      parseVerifiedInteraction(
+        {
+          publicKey,
+          signature,
+          timestamp,
+          rawBody,
+        },
+        {
+          codec: {
+            decodeInteractionJson: (raw) => {
+              receivedRaw = raw;
+
+              return Effect.fail(expectedError);
+            },
+          },
+        },
+      ).pipe(Effect.flip),
+    );
+
+    expect(receivedRaw).toBe(rawBody);
+    expect(error).toBe(expectedError);
   });
 });

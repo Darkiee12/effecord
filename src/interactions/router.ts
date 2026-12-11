@@ -1,3 +1,19 @@
+/**
+ * Composable, type-safe Discord interaction router and route constructors.
+ *
+ * Owns {@link InteractionRouter}, {@link Command}, {@link Component}, {@link Modal},
+ * {@link Autocomplete}, typed option extractors (`getStringOption`, `getSubcommand`,
+ * `getFocusedOption`, etc.), and dispatch error classes ({@link InteractionNotFoundError},
+ * {@link InteractionContextError}).
+ *
+ * Routing failures surface in the Effect error channel as {@link InteractionDispatchError}.
+ * Calling a `Component.button` or `Component.select` route's `.handle()` directly with
+ * mismatched or unknown component interaction data (bypassing `.matches()`) terminates
+ * with an unrecoverable `Effect.die` defect.
+ *
+ * @see https://discord.com/developers/docs/interactions/receiving-and-responding
+ * @module
+ */
 import { Array as Arr, Data, Effect, Match, Option, Predicate, Struct } from "effect";
 
 import {
@@ -225,6 +241,7 @@ export interface InteractionDispatchResult<out E = never, out R = never> {
   readonly followup: Option.Option<Effect.Effect<void, E, R>>;
 }
 
+/** Compiled application command route registered on an {@link InteractionRouter}. */
 export interface CommandRoute<out E = never, out R = never> {
   readonly scope: CommandScope;
   readonly definition: CreateApplicationCommandBody;
@@ -236,6 +253,7 @@ export interface CommandRoute<out E = never, out R = never> {
   ) => Effect.Effect<CreateInteractionResponseBody, InteractionNotFoundError | E, R>;
 }
 
+/** Compiled message component (button or select menu) route registered on an {@link InteractionRouter}. */
 export interface ComponentRoute<out E = never, out R = never> {
   readonly matches: (interaction: MessageComponentInteraction) => boolean;
   readonly handle: (
@@ -243,6 +261,7 @@ export interface ComponentRoute<out E = never, out R = never> {
   ) => Effect.Effect<InteractionHandlerOutput<E, R>, E, R>;
 }
 
+/** Compiled modal submission route registered on an {@link InteractionRouter}. */
 export interface ModalRoute<out E = never, out R = never> {
   readonly matches: (interaction: ModalSubmitInteraction) => boolean;
   readonly handle: (
@@ -250,6 +269,7 @@ export interface ModalRoute<out E = never, out R = never> {
   ) => Effect.Effect<InteractionHandlerOutput<E, R>, E, R>;
 }
 
+/** Compiled application command autocomplete route registered on an {@link InteractionRouter}. */
 export interface AutocompleteRoute<out E = never, out R = never> {
   readonly matches: (interaction: ApplicationCommandAutocompleteInteraction) => boolean;
   readonly handle: (
@@ -642,7 +662,15 @@ const buildMessageComponentContext = <Data extends MessageComponentInteractionDa
 });
 
 /**
- * Message component route constructors for buttons and select menus.
+ * Message component route constructors for buttons and select menus (`Component.button`,
+ * `Component.select`).
+ *
+ * **Defect semantics:** The returned route's `handle` method expects `matches(interaction)` to
+ * have passed first. Invoking `handle` directly with unknown or mismatched component data
+ * (for example, passing a select menu interaction to a button route) fails as an unrecoverable
+ * fiber defect via `Effect.die`.
+ *
+ * @see https://discord.com/developers/docs/components/reference
  */
 export const Component = {
   button: <E = never, R = never>(
@@ -771,6 +799,7 @@ const toGuildCommandDefinitions = <E, R>(
       : [Struct.omit(command.definition, ["contexts", "integrationTypes"])],
   );
 
+/** Typed Effect error union produced by `DiscordRest.interactions.createResponse`. */
 export type CreateResponseError = Effect.Error<
   ReturnType<DiscordRest["Service"]["interactions"]["createResponse"]>
 >;

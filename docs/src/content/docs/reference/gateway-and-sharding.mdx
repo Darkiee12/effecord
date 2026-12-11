@@ -1,0 +1,68 @@
+---
+title: Gateway & Sharding
+description: Module reference for effecord/gateway — DiscordGateway, sharding, compression, ShardStateStore, collectors, chunkGuild, and handleGatewayInteractions.
+---
+
+**Subpath:** `effecord/gateway`
+
+`DiscordGateway` manages one or more compressed Discord Gateway WebSocket shards, coordinated `IDENTIFY` pacing, heartbeat RTT monitoring, automatic session resumption, and a typed event bus.
+
+## Consuming Events (`DiscordGateway`)
+
+Yield `DiscordGateway` in any Effect to subscribe to typed Gateway dispatches:
+
+- **`gateway.fromEvent("MessageCreate")`** — Returns a typed `Stream` of dispatches for a single event tag.
+- **`gateway.handleEvent("MessageCreate", handler)`** — Runs `handler` concurrently for every matching event and logs/isolates defects.
+- **`gateway.events`** — `Stream` of all decoded `GatewayEvent`s across shards.
+- **`gateway.dispatches`** — Indexed `Stream` of `GatewayDispatch` (`{ index, shardId, event }`) used internally by `DiscordCache` for gap detection.
+- **`gateway.awaitFailure`** — Fails if the sharder encounters a fatal unrecoverable error (e.g. `GatewayFatalClose` from disallowed intents or invalid token).
+
+```ts
+import { Effect } from "effect";
+import { DiscordGateway } from "effecord/gateway";
+
+const logMessages = Effect.gen(function* () {
+  const gateway = yield* DiscordGateway;
+
+  yield* gateway.handleEvent("MessageCreate", ({ shardId, data: message }) =>
+    Effect.logInfo("Message received", { shardId, author: message.author.username }),
+  );
+});
+```
+
+## Sharding, Compression & Operations
+
+- **Automatic or explicit sharding:** Omit `shardCount` in `DiscordConfig` to auto-discover via `GET /gateway/bot`, or specify `shardCount` and `shardRange: { start, end }` for multi-process horizontal sharding.
+- **Transport compression:** Supports `"zlib-stream"` (default), `"zstd-stream"`, or `"none"`.
+- **Shard observability & control:**
+  - `gateway.shardStatus(shardId)` / `gateway.shardStatuses` / `gateway.shardChanges(shardId)` returning `ShardSnapshot`s (`ShardStatus` + heartbeat RTT latency).
+  - `gateway.restartShard(shardId, { resume })`
+  - `gateway.setPresence(presence, shardId?)`
+  - `gateway.updateVoiceState(input)`
+  - `shardForGuild(guildId, shardCount)`
+
+## Persistent Resume State
+
+By default, `DiscordGateway.layer` stores shard session IDs, resume URLs, and sequence numbers in memory (`ShardStateStore.memory`). For zero-downtime restarts across deploys, pass `ShardStateStore.redis(client)`:
+
+```ts
+import { DiscordClient, GatewayIntentBitSet, ShardStateStore } from "effecord";
+
+await DiscordClient.run(bot, {
+  intents: GatewayIntentBitSet.of("Guilds"),
+  shardState: ShardStateStore.redis(Bun.redis, { keyPrefix: "mybot:shard:" }),
+});
+```
+
+`ShardStateRedisClient` is client-agnostic and works with `Bun.redis`, `ioredis`, `node-redis`, and `@upstash/redis`.
+
+## Interactions, Collectors & Chunking
+
+- **`handleGatewayInteractions(router)`** — Subscribes to `InteractionCreate`, dispatches through `InteractionRouter`, sends immediate responses via `DiscordRest`, runs deferred followups strictly after ACK, and isolates defects per interaction.
+- **Collectors:** `collectInteractions`, `collectMessages`, `awaitInteraction`, `awaitMessage`, and `awaitMessageComponent` build bounded, timeout-aware interactive flows directly on `DiscordGateway`.
+- **Guild Member Chunking:** `gateway.chunkGuild(...)` (and `GuildChunker`) sends `RequestGuildMembers` and assembles `GuildMembersChunk` responses with `ChunkGuildTimeoutError` protection.
+
+## Errors & Metrics
+
+- **Errors (`GatewayError`):** `GatewaySocketError`, `GatewayFatalClose`, `GatewayZombieConnection`, `GatewaySendError`, `GatewayConfigurationError`, `GatewayDiscoveryError`, `GatewayDecodeError`, `GatewayDecompressionError`.
+- **`GatewayMetrics`:** `dispatchesTotal`, `decodeErrorsTotal`, `reconnectsTotal`, and `heartbeatRttMs`, plus lifecycle spans `effecord.gateway.connect`, `effecord.gateway.identify`, and `effecord.gateway.resume`.

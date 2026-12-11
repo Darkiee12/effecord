@@ -1,3 +1,16 @@
+/**
+ * Effect helpers for sending initial interaction callbacks over REST and managing
+ * original responses and followup messages using Discord's interaction webhook token.
+ *
+ * Interaction tokens remain valid for **15 minutes** after the interaction is received
+ * and do not require bot `Authorization` headers. All network and schema errors surface
+ * in the Effect error channel (`DiscordApiError`, `HttpClientError`, `Schema.SchemaError`);
+ * however, passing an invalid `MessageBuilder` or `EmbedBuilder` may synchronously throw
+ * `EmbedValidationError` during `.build()` before the REST call executes.
+ *
+ * @see https://discord.com/developers/docs/interactions/receiving-and-responding#followup-messages
+ * @module
+ */
 import { Array as Arr, Effect, Option, Predicate, Struct } from "effect";
 
 import { isMessageBuilder, type MessageBuilder } from "#builders";
@@ -475,7 +488,16 @@ const buildEditBody = (
 };
 
 /**
- * Stateless `DiscordRest`-backed helpers for managing interaction original responses and followup messages.
+ * Stateless `DiscordRest`-backed helpers for managing interaction original responses and followup
+ * messages (`send`, `editOriginal`, `deleteOriginal`, `getOriginal`, `edit`, `delete`, `get`,
+ * `forInteraction`), valid for 15 minutes after the initial interaction acknowledgment.
+ *
+ * Fails in the Effect error channel with `DiscordApiError`, `HttpClientError`, or
+ * `Schema.SchemaError`.
+ *
+ * @throws `EmbedValidationError` synchronously if a `MessageBuilder` or `EmbedBuilder`
+ * argument fails validation during `.build()`.
+ * @see https://discord.com/developers/docs/interactions/receiving-and-responding#followup-messages
  */
 export const InteractionFollowup = {
   for: (ctxOrInteraction: FollowupTarget): InteractionFollowupClient => {

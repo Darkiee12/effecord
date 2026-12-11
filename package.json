@@ -1,6 +1,29 @@
 {
   "name": "effecord",
   "version": "0.1.0",
+  "description": "Effect v4 client for the Discord API v10 — schema-validated REST, multi-shard Gateway, compile-time bounded builders, HTTP/Gateway interactions, and tiered caching.",
+  "keywords": [
+    "bun",
+    "cloudflare-workers",
+    "discord",
+    "discord-api",
+    "discord-bot",
+    "effect",
+    "effect-ts",
+    "gateway",
+    "interactions",
+    "rest",
+    "typescript"
+  ],
+  "homepage": "https://darkiee12.github.io/effecord",
+  "bugs": {
+    "url": "https://github.com/Darkiee12/effecord/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Darkiee12/effecord.git"
+  },
   "type": "module",
   "sideEffects": false,
   "main": "./src/index.ts",
@@ -50,13 +73,14 @@
     "./model/*": "./src/model/*/index.ts",
     "./builders": "./src/builders/index.ts",
     "./interactions": "./src/interactions/index.ts",
+    "./interactions/fast": "./src/interactions/fast-codec.ts",
     "./util": "./src/util/index.ts"
   },
   "publishConfig": {
     "directory": "dist"
   },
   "scripts": {
-    "build": "bun scripts/build.ts",
+    "build": "bun ./scripts/build.ts",
     "pack:dist": "bun run build && cd dist && bun pm pack",
     "prepublishOnly": "echo 'Publish from dist/: run bun run build && npm publish ./dist' >&2 && exit 1",
     "typecheck": "tsc -p tsconfig.json --noEmit",
@@ -68,14 +92,17 @@
     "check": "bun run typecheck && bun run lint && bun run fmt:check",
     "prepare": "[ -x ./node_modules/.bin/effect-tsgo ] && ./node_modules/.bin/effect-tsgo patch --typescript --oxlint || true",
     "validate": "bun run check && bun test",
-    "test:types": "tstyche",
-    "test:pack": "bun scripts/smoke-pack.ts"
+    "test:types": "tstyche --root .",
+    "test:pack": "bun ./scripts/smoke-pack.ts",
+    "docs:dev": "bun run --cwd docs dev",
+    "docs:build": "bun run --cwd docs build",
+    "docs:preview": "bun run --cwd docs preview"
   },
   "devDependencies": {
     "@effect/tsgo": "0.67.4",
     "@oxlint/plugins": "1.91.0",
     "@types/bun": "latest",
-    "effect": "^4.1.7",
+    "effect": "^4.2.1",
     "oxfmt": "0.81.0",
     "oxlint": "1.91.0",
     "oxlint-tsgolint": "7.0.2006",
@@ -84,5 +111,9 @@
   },
   "peerDependencies": {
     "effect": "^4.1.7"
+  },
+  "engines": {
+    "bun": ">=1.2.0",
+    "node": ">=20.0.0"
   }
 }

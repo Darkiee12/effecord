@@ -1,0 +1,59 @@
+---
+title: Custom Cache Drivers & Redis
+description: Back DiscordCache and ShardStateStore with Redis (Bun.redis, ioredis, node-redis, Upstash) or custom CacheDriver implementations.
+---
+
+Effecord decouples cache semantics (`DiscordCache`, `DiscordCacheSettings`) from physical storage (`DiscordCacheDrivers`), letting you swap in Redis or a custom store without changing a single line of bot logic.
+
+## Redis-Backed `DiscordCache`
+
+`redisCacheDriversLayer` accepts any client satisfying `RedisClientLike` (`hget`, `hset`, `hdel`, `hgetall`, `del`, `sadd`, `srem`, `smembers`, optional `pexpire`)—including `Bun.redis`, `ioredis`, `node-redis`, and `@upstash/redis`—with zero bundled Redis dependencies.
+
+```ts
+import { Layer, Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { DiscordClient, GatewayIntentBitSet, ShardStateStore } from "effecord";
+import { DiscordCache, DiscordCacheSettings, redisCacheDriversLayer } from "effecord/cache";
+
+const cacheOptions = {
+  defaultGuild: {
+    messages: { maxEntries: 100, ttl: "15 minutes" as const },
+    presences: false,
+  },
+};
+
+const baseClient = DiscordClient.layer({
+  token: Redacted.make(process.env.DISCORD_TOKEN ?? ""),
+  intents: GatewayIntentBitSet.of("Guilds", "GuildMessages"),
+  shardState: ShardStateStore.redis(Bun.redis),
+});
+
+const redisCache = DiscordCache.layerWithDrivers(cacheOptions).pipe(
+  Layer.provide(redisCacheDriversLayer(Bun.redis, { keyPrefix: "mybot:cache" })),
+  Layer.provide(DiscordCacheSettings.layer(cacheOptions)),
+);
+
+const live = redisCache.pipe(
+  Layer.provideMerge(baseClient),
+  Layer.provide(FetchHttpClient.layer),
+);
+```
+
+## Writing a Custom `CacheDriver`
+
+Every store in `DiscordCacheDrivers` implements either `CacheDriver<CacheDriverError, K, V>` (for top-level stores: `guilds`, `channels`, `users`) or `ParentCacheDriver<CacheDriverError, P, K, V>` (for parent-scoped stores: `roles`, `members`, `messages`, `voiceStates`, `presences`):
+
+```ts
+import type { CacheDriver, CacheDriverError } from "effecord/cache";
+import { Effect, Option } from "effect";
+
+export const makeNoopDriver = <K, V>(): CacheDriver<CacheDriverError, K, V> => ({
+  get: () => Effect.succeed(Option.none()),
+  set: () => Effect.void,
+  delete: () => Effect.void,
+  entries: Effect.succeed([]),
+  clear: Effect.void,
+});
+```
+
+Provide your custom `DiscordCacheDrivers` service to `DiscordCache.layerWithDrivers(options)` and wrap any storage failures in `new CacheDriverError({ store, operation, cause })` so `DiscordCache.awaitFailure` and `DiscordClient.supervise` can detect unhealthy backends.
