@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { Effect } from "effect";
+import { Cause, Context, Data, Effect, Layer, ManagedRuntime } from "effect";
 
 import {
   createWebhookEventHttpHandler,
@@ -194,5 +194,213 @@ describe("Discord HTTP Webhook Events", () => {
     expect(waited).toHaveLength(1);
     await Promise.all(waited);
     expect(seen).toEqual(["APPLICATION_DEAUTHORIZED"]);
+  });
+
+  it("returns 401 when signature headers are missing and 400 for malformed JSON, invalid envelope, or unreadable body", async () => {
+    const { publicKey, sign } = await makeSignedFixture();
+    const handler = createWebhookEventHttpHandler({ publicKey });
+
+    const missingBoth = await Effect.runPromise(
+      handler(
+        new Request("https://bot.example.com/webhooks/discord", {
+          method: "POST",
+          body: "{}",
+        }),
+      ),
+    );
+
+    expect(missingBoth.status).toBe(401);
+
+    const missingTimestamp = await Effect.runPromise(
+      handler(
+        new Request("https://bot.example.com/webhooks/discord", {
+          method: "POST",
+          headers: { "x-signature-ed25519": "00".repeat(64) },
+          body: "{}",
+        }),
+      ),
+    );
+
+    expect(missingTimestamp.status).toBe(401);
+
+    const signedMalformedJson = await sign("{not-json");
+    const malformedJsonRes = await Effect.runPromise(handler(signedMalformedJson.request));
+    expect(malformedJsonRes.status).toBe(400);
+
+    const signedInvalidEnvelope = await sign(
+      JSON.stringify({ version: 1, application_id: "not-a-snowflake", type: 99 }),
+    );
+
+    const invalidEnvelopeRes = await Effect.runPromise(handler(signedInvalidEnvelope.request));
+    expect(invalidEnvelopeRes.status).toBe(400);
+
+    const unreadableRequest = new Request("https://bot.example.com/webhooks/discord", {
+      method: "POST",
+      headers: {
+        "x-signature-ed25519": "00".repeat(64),
+        "x-signature-timestamp": "1700000000",
+      },
+      body: "{}",
+    });
+
+    Object.defineProperty(unreadableRequest, "arrayBuffer", {
+      value: () => Promise.reject(new Error("body stream failed")),
+    });
+
+    const unreadableRes = await Effect.runPromise(handler(unreadableRequest));
+    expect(unreadableRes.status).toBe(400);
+  });
+
+  it("routes onEvent typed errors and defects to onError without crashing delivery", async () => {
+    class WebhookHandlerError extends Data.TaggedError("WebhookHandlerError")<{
+      readonly detail: string;
+    }> {}
+
+    const { publicKey, sign } = await makeSignedFixture();
+    const recordedCauses: Array<Cause.Cause<WebhookHandlerError>> = [];
+
+    const eventBody = JSON.stringify({
+      version: 1,
+      application_id: "123456789012345678",
+      type: 1,
+      event: {
+        type: "APPLICATION_DEAUTHORIZED",
+        timestamp: "2026-01-01T00:00:02.000Z",
+        data: {
+          user: {
+            id: "222222222222222222",
+            username: "darkiee",
+            discriminator: "0",
+            avatar: null,
+          },
+        },
+      },
+    });
+
+    const failingHandler = createWebhookEventHttpHandler({
+      publicKey,
+      onEvent: () => Effect.fail(new WebhookHandlerError({ detail: "db write failed" })),
+      onError: (cause) =>
+        Effect.sync(() => {
+          recordedCauses.push(cause);
+        }),
+    });
+
+    const failRes = await Effect.runPromise(failingHandler((await sign(eventBody)).request));
+    expect(failRes.status).toBe(204);
+    expect(recordedCauses).toHaveLength(1);
+    expect(recordedCauses[0]?.reasons[0]?._tag).toBe("Fail");
+
+    const defectHandler = createWebhookEventHttpHandler({
+      publicKey,
+      onEvent: () => Effect.die(new Error("unexpected-defect")),
+      onError: (cause) =>
+        Effect.sync(() => {
+          recordedCauses.push(cause);
+        }),
+    });
+
+    const defectRes = await Effect.runPromise(defectHandler((await sign(eventBody)).request));
+    expect(defectRes.status).toBe(204);
+    expect(recordedCauses).toHaveLength(2);
+    expect(recordedCauses[1]?.reasons[0]?._tag).toBe("Die");
+
+    const backgroundCauses: Array<Cause.Cause<WebhookHandlerError>> = [];
+    const waited: Array<Promise<unknown>> = [];
+
+    const bgFetchHandler = toWebhookEventWebFetchHandler({
+      publicKey,
+      acknowledgeImmediately: true,
+      onEvent: () => Effect.fail(new WebhookHandlerError({ detail: "bg failure" })),
+      onError: (cause) =>
+        Effect.sync(() => {
+          backgroundCauses.push(cause);
+        }),
+    });
+
+    const bgRes = await bgFetchHandler((await sign(eventBody)).request, {
+      waitUntil: (promise) => {
+        waited.push(promise);
+      },
+    });
+
+    expect(bgRes.status).toBe(204);
+    await Promise.all(waited);
+    expect(backgroundCauses).toHaveLength(1);
+    expect(backgroundCauses[0]?.reasons[0]?._tag).toBe("Fail");
+  });
+
+  it("supports Layer and ManagedRuntime service injection and synchronous toWebhookEventWebFetchHandler", async () => {
+    class AuditSink extends Context.Service<
+      AuditSink,
+      { readonly record: (entry: string) => void }
+    >()("test/WebhookAuditSink") {}
+
+    const { publicKey, sign } = await makeSignedFixture();
+    const recorded: Array<string> = [];
+
+    const layer = Layer.succeed(AuditSink, {
+      record: (entry) => {
+        recorded.push(entry);
+      },
+    });
+
+    const handler = createWebhookEventHttpHandler({
+      publicKey,
+      onEvent: (envelope) =>
+        Effect.gen(function* () {
+          const sink = yield* AuditSink;
+          sink.record(envelope.event.type);
+        }),
+    });
+
+    const eventBody = JSON.stringify({
+      version: 1,
+      application_id: "123456789012345678",
+      type: 1,
+      event: {
+        type: "APPLICATION_DEAUTHORIZED",
+        timestamp: "2026-01-01T00:00:02.000Z",
+        data: {
+          user: {
+            id: "222222222222222222",
+            username: "darkiee",
+            discriminator: "0",
+            avatar: null,
+          },
+        },
+      },
+    });
+
+    const layerRes = await Effect.runPromise(
+      handler((await sign(eventBody)).request).pipe(Effect.provide(layer)),
+    );
+
+    expect(layerRes.status).toBe(204);
+
+    const runtime = ManagedRuntime.make(layer);
+
+    try {
+      const runtimeRes = await runtime.runPromise(handler((await sign(eventBody)).request));
+      expect(runtimeRes.status).toBe(204);
+    } finally {
+      await runtime.dispose();
+    }
+
+    const syncFetchHandler = toWebhookEventWebFetchHandler({
+      publicKey,
+      onEvent: (envelope) =>
+        Effect.sync(() => {
+          recorded.push(`fetch:${envelope.event.type}`);
+        }),
+    });
+
+    const fetchRes = await syncFetchHandler((await sign(eventBody)).request);
+    expect(fetchRes.status).toBe(204);
+    expect(recorded).toEqual([
+      "APPLICATION_DEAUTHORIZED",
+      "APPLICATION_DEAUTHORIZED",
+      "fetch:APPLICATION_DEAUTHORIZED",
+    ]);
   });
 });

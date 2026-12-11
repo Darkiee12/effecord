@@ -14,6 +14,7 @@ import {
   MessageBitSet,
   UnfurledMediaBitSet,
 } from "#model/message";
+import { EmojiId } from "#model/emoji";
 import { RoleId } from "#model/role";
 import { SkuId, UserId } from "#model/user";
 import { CreateInteractionResponseBody } from "#rest/payloads/interactions";
@@ -960,6 +961,223 @@ describe("fast-codec forward-compatibility and poll parity", () => {
           allowMultiselect: true,
           layoutType: 1,
         },
+      },
+    });
+  });
+});
+
+describe("fast-codec negative equivalence and remaining encoder branches", () => {
+  const assertDecodeRejectsEquivalently = async (json: string): Promise<void> => {
+    const strictErr = await Effect.runPromise(decodeInteractionStrict(json).pipe(Effect.flip));
+    const fastErr = await Effect.runPromise(decodeInteractionJsonFast(json).pipe(Effect.flip));
+
+    expect(strictErr).toBeInstanceOf(Schema.SchemaError);
+    expect(fastErr).toBeInstanceOf(Schema.SchemaError);
+  };
+
+  test("rejects malformed nested snowflakes, invalid timestamps, invalid types, negative flags, and non-string tokens equivalently", async () => {
+    const baseCommand = {
+      id: "900000000000000002",
+      application_id: "920000000000000001",
+      type: 2,
+      token: "valid-token",
+      version: 1,
+      guild_id: "200000000000000001",
+      member: sampleMemberWire,
+      data: {
+        id: "910000000000000001",
+        name: "ping",
+        type: 1,
+      },
+    };
+
+    const invalidPayloads: ReadonlyArray<string> = [
+      JSON.stringify({ ...baseCommand, guild_id: "not-a-snowflake" }),
+      JSON.stringify({
+        ...baseCommand,
+        member: { ...sampleMemberWire, roles: ["bad-role-id"] },
+      }),
+      JSON.stringify({
+        ...baseCommand,
+        member: { ...sampleMemberWire, user: { ...sampleUserWire, id: "18446744073709551616" } },
+      }),
+      JSON.stringify({
+        ...baseCommand,
+        member: { ...sampleMemberWire, joined_at: "not-a-timestamp" },
+      }),
+      JSON.stringify({
+        ...baseCommand,
+        member: { ...sampleMemberWire, premium_since: "2025-99-99T99:99:99.000Z" },
+      }),
+      JSON.stringify({
+        ...baseCommand,
+        data: {
+          id: "910000000000000001",
+          name: "ping",
+          type: 1,
+          options: [{ name: "bad", type: 99, value: "oops" }],
+        },
+      }),
+      JSON.stringify({
+        id: "900000000000000003",
+        application_id: "920000000000000001",
+        type: 3,
+        token: "comp-token",
+        version: 1,
+        data: {
+          custom_id: "btn:bad",
+          component_type: -1,
+        },
+      }),
+      JSON.stringify({
+        id: "900000000000000003",
+        application_id: "920000000000000001",
+        type: 3,
+        token: "comp-token",
+        version: 1,
+        message: {
+          id: "500000000000000002",
+          channel_id: "400000000000000001",
+          author: sampleUserWire,
+          content: "hi",
+          timestamp: "2025-01-01T00:00:00.000Z",
+          edited_timestamp: null,
+          tts: false,
+          mention_everyone: false,
+          mentions: [],
+          mention_roles: [],
+          attachments: [],
+          embeds: [],
+          pinned: false,
+          type: 0,
+          components: [
+            {
+              type: 1,
+              components: [{ type: 2, style: 99, custom_id: "btn:invalid-style", label: "Bad" }],
+            },
+          ],
+        },
+        data: {
+          custom_id: "btn:invalid-style",
+          component_type: 2,
+        },
+      }),
+      JSON.stringify({
+        ...baseCommand,
+        member: { ...sampleMemberWire, flags: -1 },
+      }),
+      JSON.stringify({
+        ...baseCommand,
+        member: { ...sampleMemberWire, user: { ...sampleUserWire, flags: -4 } },
+      }),
+      JSON.stringify({ ...baseCommand, token: 12345 }),
+      JSON.stringify({ ...baseCommand, token: null }),
+    ];
+
+    await Promise.all(invalidPayloads.map(assertDecodeRejectsEquivalently));
+  });
+
+  test("matches Schema encoding for UserSelect/RoleSelect/MentionableSelect defaultValues, Modal select in Label, and Button custom animated emoji", async () => {
+    const userId = Schema.decodeSync(UserId)("100000000000000001");
+    const roleId = Schema.decodeSync(RoleId)("300000000000000001");
+    const emojiId = Schema.decodeSync(EmojiId)("700000000000000001");
+
+    await assertEncodeEquivalent({
+      type: InteractionCallbackType.enums.ChannelMessageWithSource,
+      data: {
+        content: "Select entities and click animated button",
+        components: [
+          {
+            type: 1,
+            components: [
+              {
+                type: 2,
+                style: 2,
+                customId: "btn:animated",
+                label: "Party",
+                emoji: { id: emojiId, name: "party", animated: true },
+              },
+            ],
+          },
+          {
+            type: 1,
+            components: [
+              {
+                type: 5,
+                customId: "select:user",
+                placeholder: "Pick users",
+                minValues: 1,
+                maxValues: 2,
+                defaultValues: [{ id: userId, type: "user" }],
+              },
+            ],
+          },
+          {
+            type: 1,
+            components: [
+              {
+                type: 6,
+                customId: "select:role",
+                placeholder: "Pick roles",
+                defaultValues: [{ id: roleId, type: "role" }],
+              },
+            ],
+          },
+          {
+            type: 1,
+            components: [
+              {
+                type: 7,
+                customId: "select:mentionable",
+                placeholder: "Pick mentionables",
+                defaultValues: [
+                  { id: userId, type: "user" },
+                  { id: roleId, type: "role" },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    await assertEncodeEquivalent({
+      type: InteractionCallbackType.enums.Modal,
+      data: {
+        customId: "modal:select-labels",
+        title: "Assign Reviewers",
+        components: [
+          {
+            type: 18,
+            id: 1,
+            label: "Priority",
+            description: "Choose a priority tier",
+            component: {
+              type: 3,
+              customId: "priority",
+              placeholder: "Select priority",
+              options: [
+                {
+                  label: "High",
+                  value: "high",
+                  emoji: { id: emojiId, name: "party", animated: true },
+                  default: true,
+                },
+                { label: "Normal", value: "normal" },
+              ],
+            },
+          },
+          {
+            type: 18,
+            id: 2,
+            label: "Reviewers",
+            component: {
+              type: 5,
+              customId: "reviewers",
+              defaultValues: [{ id: userId, type: "user" }],
+            },
+          },
+        ],
       },
     });
   });
