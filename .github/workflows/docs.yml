@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "docs/**"
+      - "src/**"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
@@ -28,6 +29,9 @@ jobs:
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
+
+      - name: Install root dependencies (for TypeDoc source resolution)
+        run: bun install --frozen-lockfile
 
       - name: Install docs dependencies
         run: bun --cwd docs install --frozen-lockfile

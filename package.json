@@ -94,8 +94,9 @@
     "validate": "bun run check && bun test",
     "test:types": "tstyche --root .",
     "test:pack": "bun ./scripts/smoke-pack.ts",
-    "docs:dev": "bun --cwd docs dev",
-    "docs:build": "bun --cwd docs build"
+    "docs:dev": "bun run --cwd docs dev",
+    "docs:build": "bun run --cwd docs build",
+    "docs:preview": "bun run --cwd docs preview"
   },
   "devDependencies": {
     "@effect/tsgo": "0.67.4",
