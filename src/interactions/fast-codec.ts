@@ -1,3 +1,15 @@
+/**
+ * Zero-overhead, hand-written JSON codec for Discord HTTP Interactions
+ * (`effecord/interactions/fast`).
+ *
+ * Implements {@link InteractionCodec} with specialized parsing and serialization
+ * optimized for cold-start-sensitive runtimes such as Cloudflare Workers, while
+ * still returning typed `Schema.SchemaError` failures in the Effect error channel
+ * (never throwing synchronously on malformed input).
+ *
+ * @see https://discord.com/developers/docs/interactions/receiving-and-responding#interaction-object
+ * @module
+ */
 import {
   Brand,
   DateTime,
@@ -4223,6 +4235,8 @@ export const encodeInteractionResponseJsonFast = (
  * Note: Intentionally omits outbound length/cardinality validation (such as `content <= 2000`
  * or `embeds <= 10`) in favor of compile-time linting and Discord API validation, while preserving
  * wire-identical JSON encoding and full inbound forward-compatibility.
+ *
+ * Both methods fail in the Effect error channel with `Schema.SchemaError` on invalid input.
  */
 export const fastInteractionCodec: InteractionCodec = {
   decodeInteractionJson: decodeInteractionJsonFast,

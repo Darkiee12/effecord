@@ -1,3 +1,21 @@
+/**
+ * Immutable, pipeable {@link EmbedBuilder} for Discord message embeds.
+ *
+ * Enforces Discord's embed constraints both at the type level (where possible) and
+ * at runtime: up to **6,000 total characters** across `title` (<= 256), `description`
+ * (<= 4,096), `fields` (up to **25 fields**, name <= 256, value <= 1,024), `footer.text`
+ * (<= 2,048), and `author.name` (<= 256).
+ *
+ * **Throw vs Result/Effect semantics:**
+ * - `EmbedBuilder.build()` synchronously `@throws` {@link EmbedValidationError} if any
+ *   Discord limit or schema constraint is violated.
+ * - `EmbedBuilder.buildResult()` returns `Result.Result<Embed, EmbedValidationError>`.
+ * - `EmbedBuilder.buildEffect()` returns `Effect.Effect<Embed, EmbedValidationError>`.
+ *
+ * @see https://discord.com/developers/docs/resources/message#embed-object
+ * @see https://discord.com/developers/docs/resources/message#embed-object-embed-limits
+ * @module
+ */
 import {
   Array as Arr,
   DateTime,
@@ -795,7 +813,12 @@ export class EmbedBuilder<
   }
 
   /**
-   * Validate and materialize a domain {@link Embed}, throwing {@link EmbedValidationError} if invalid.
+   * Validate and materialize a domain {@link Embed}.
+   * Use {@link buildResult} or {@link buildEffect} for non-throwing validation.
+   *
+   * @throws {@link EmbedValidationError} synchronously when any Discord embed limit
+   * (6,000 total chars, 25 fields, field/title/description lengths, or URL/color bounds) fails.
+   * @see https://discord.com/developers/docs/resources/message#embed-object-embed-limits
    */
   build(): Embed {
     const result = this.buildResult();

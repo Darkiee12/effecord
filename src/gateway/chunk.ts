@@ -1,3 +1,14 @@
+/**
+ * Guild member chunking via Discord Gateway Opcode 8 (Request Guild Members).
+ *
+ * Subscribes to `GUILD_MEMBERS_CHUNK` dispatches before sending the command,
+ * correlates every chunk using a unique `nonce`, and reassembles ordered
+ * members, presences, and `notFound` IDs with a configurable timeout.
+ *
+ * @see https://discord.com/developers/docs/events/gateway-events#request-guild-members
+ * @see https://discord.com/developers/docs/events/gateway-events#guild-members-chunk
+ * @module
+ */
 import {
   Array as Arr,
   Duration,
@@ -19,6 +30,11 @@ import type { GatewaySendError, GatewaySocketError } from "./error";
 
 const DEFAULT_TIMEOUT: Duration.Input = "30 seconds";
 
+/**
+ * Typed Effect error (`Schema.TaggedError`) raised in the Effect error channel
+ * when a `chunkGuild` request does not receive all expected `GUILD_MEMBERS_CHUNK`
+ * dispatches within its configured `timeout` (default 30 seconds).
+ */
 export class ChunkGuildTimeoutError extends Schema.TaggedError<
   ChunkGuildTimeoutError,
   { readonly brand: unique symbol }
@@ -36,6 +52,13 @@ interface ChunkGuildBase {
   readonly timeout?: Duration.Input;
 }
 
+/**
+ * Request guild members matching a username prefix (`query`) up to `limit`
+ * (`query: ""` with `limit: 0` requests all members and requires the privileged
+ * `GuildMembers` intent).
+ *
+ * @see https://discord.com/developers/docs/events/gateway-events#request-guild-members
+ */
 export interface ChunkGuildByQuery extends ChunkGuildBase {
   /** Username prefix to match; the empty string with `limit: 0` requests every member. */
   readonly query?: string;
@@ -43,14 +66,23 @@ export interface ChunkGuildByQuery extends ChunkGuildBase {
   readonly userIds?: never;
 }
 
+/**
+ * Request specific guild members by one or more `userIds` (up to 100 IDs per request).
+ *
+ * @see https://discord.com/developers/docs/events/gateway-events#request-guild-members
+ */
 export interface ChunkGuildByUsers extends ChunkGuildBase {
   readonly userIds: UserId | ReadonlyArray<UserId>;
   readonly query?: never;
   readonly limit?: never;
 }
 
+/** Discriminated input union for {@link GuildChunker} / `DiscordGateway.chunkGuild`. */
 export type ChunkGuildRequest = ChunkGuildByQuery | ChunkGuildByUsers;
 
+/**
+ * Reassembled result of all `GUILD_MEMBERS_CHUNK` dispatches for a single nonce.
+ */
 export interface GuildMembersChunkResult {
   readonly guildId: GuildId;
   readonly members: ReadonlyArray<GatewayGuildMember>;
@@ -59,6 +91,9 @@ export interface GuildMembersChunkResult {
   readonly chunkCount: number;
 }
 
+/**
+ * Minimal Gateway transport interface required by {@link makeChunkGuild}.
+ */
 export interface ChunkGuildTransport {
   readonly send: (
     guildId: GuildId,
@@ -136,6 +171,11 @@ const makeCommand = (request: ChunkGuildRequest, nonce: string): GatewayCommand 
  *
  * The event subscription is opened before the command is sent, so a chunk can never arrive between
  * the send and the first read.
+ *
+ * The returned function fails in the Effect error channel with `GatewaySendError`,
+ * `GatewaySocketError`, or {@link ChunkGuildTimeoutError}.
+ *
+ * @see https://discord.com/developers/docs/events/gateway-events#request-guild-members
  */
 export const makeChunkGuild = (transport: ChunkGuildTransport) =>
   Effect.gen(function* () {
@@ -171,6 +211,7 @@ export const makeChunkGuild = (transport: ChunkGuildTransport) =>
       });
   });
 
+/** Factory namespace for creating guild member chunking helpers. */
 export const GuildChunker = {
   make: makeChunkGuild,
 };

@@ -1,8 +1,24 @@
+/**
+ * Typed Discord REST API error schema, tagged error class, and HTTP response decoders.
+ *
+ * Converts non-2xx Discord REST HTTP responses into {@link DiscordApiError} values
+ * in the Effect typed error channel.
+ *
+ * @see https://discord.com/developers/docs/topics/opcodes-and-status-codes#http
+ * @see https://discord.com/developers/docs/topics/opcodes-and-status-codes#json
+ * @module
+ */
 import { Effect, Schema } from "effect";
 import { HttpClientResponse } from "effect/http";
 import type { Request } from "./request";
 import { HttpMethod } from "./types";
 
+/**
+ * Schema for Discord's JSON error payload (including optional JSON error `code`,
+ * validation `errors` tree, and `429` rate-limit `retry_after` / `global` fields).
+ *
+ * @see https://discord.com/developers/docs/reference#error-messages
+ */
 export const DiscordErrorBody = Schema.Struct({
   code: Schema.optionalKey(Schema.Int),
   message: Schema.String,
@@ -15,8 +31,16 @@ export const DiscordErrorBody = Schema.Struct({
   }),
 );
 
+/** Decoded Discord REST JSON error body type. */
 export type DiscordErrorBody = typeof DiscordErrorBody.Type;
 
+/**
+ * Typed Effect error (`Schema.TaggedError`) raised in the Effect error channel
+ * whenever the Discord REST API returns a non-2xx HTTP response (or when a `429`
+ * response exhausts automatic retries in `RestExecutor`).
+ *
+ * @see https://discord.com/developers/docs/topics/opcodes-and-status-codes#http-http-response-codes
+ */
 export class DiscordApiError extends Schema.TaggedError<
   DiscordApiError,
   { readonly brand: unique symbol }
@@ -27,6 +51,12 @@ export class DiscordApiError extends Schema.TaggedError<
   body: DiscordErrorBody,
 }) {}
 
+/**
+ * Attempt to decode a Discord JSON error body from an `HttpClientResponse`.
+ * Never fails in the Effect error channel; falls back to `{ message: fallbackMessage }`
+ * if the response body is empty or not valid Discord error JSON (for example, a
+ * Cloudflare HTML error page).
+ */
 export const decodeErrorBody = (
   response: HttpClientResponse.HttpClientResponse,
   fallbackMessage = "Discord returned an unrecognized error response",
@@ -37,6 +67,10 @@ export const decodeErrorBody = (
     })),
   );
 
+/**
+ * Construct a {@link DiscordApiError} from a REST request, HTTP response, and
+ * decoded {@link DiscordErrorBody}. Pure and non-throwing.
+ */
 export const apiError = (
   request: Request,
   response: HttpClientResponse.HttpClientResponse,
@@ -49,6 +83,10 @@ export const apiError = (
     body,
   });
 
+/**
+ * Decode an error response body and fail in the Effect error channel with
+ * {@link DiscordApiError}.
+ */
 export const failFromResponse = (
   request: Request,
   response: HttpClientResponse.HttpClientResponse,

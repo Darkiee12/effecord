@@ -1,3 +1,20 @@
+/**
+ * Immutable, pipeable {@link ModalBuilder} for Discord interaction modals
+ * (`InteractionCallbackType.Modal`, type `9`).
+ *
+ * Enforces Discord's modal constraints: `title` (1–45 chars), `customId` (1–100 chars),
+ * and **1–5 top-level components** (Action Rows with `TextInput` or Components V2 `Label`
+ * / `TextDisplay` blocks).
+ *
+ * **Throw vs Result/Effect semantics:**
+ * - `ModalBuilder.build()` and `ModalBuilder.toResponse()` (plus their static pipeable
+ *   equivalents) synchronously `@throws` {@link ModalValidationError} on invalid modals.
+ * - `buildResult()`, `buildEffect()`, `toResponseResult()`, and `toResponseEffect()`
+ *   return non-throwing `Result` or `Effect` values in the typed error channel.
+ *
+ * @see https://discord.com/developers/docs/interactions/receiving-and-responding#interaction-response-object-modal
+ * @module
+ */
 import { Effect, Option, Pipeable, Predicate, Result, Schema } from "effect";
 
 import { InteractionCallbackType } from "#model/interaction";
@@ -521,8 +538,13 @@ export class ModalBuilder<Slots extends ReadonlyArray<BuilderSlot> = ReadonlyArr
   }
 
   /**
-   * Validate and materialize {@link InteractionModalCallbackData}, throwing {@link ModalValidationError} if invalid.
+   * Validate and materialize {@link InteractionModalCallbackData}.
    * Requires at least 1 component when statically tracked.
+   * Prefer {@link buildResult} or {@link buildEffect} for non-throwing validation.
+   *
+   * @throws {@link ModalValidationError} synchronously when title, customId, or
+   * top-level component count/schema rules fail.
+   * @see https://discord.com/developers/docs/interactions/receiving-and-responding#interaction-response-object-modal
    */
   build(this: ModalBuilder<NonEmptySlots<Slots>>): InteractionModalCallbackData {
     return unwrapValidation(this.buildResult());
@@ -546,8 +568,12 @@ export class ModalBuilder<Slots extends ReadonlyArray<BuilderSlot> = ReadonlyArr
   }
 
   /**
-   * Validate and wrap the modal payload into a {@link ModalResponseBody}, throwing {@link ModalValidationError} if invalid.
+   * Validate and wrap the modal payload into a {@link ModalResponseBody} (`type: 9`).
    * Requires at least 1 component when statically tracked.
+   * Prefer {@link toResponseResult} or {@link toResponseEffect} for non-throwing validation.
+   *
+   * @throws {@link ModalValidationError} synchronously when modal validation fails.
+   * @see https://discord.com/developers/docs/interactions/receiving-and-responding#interaction-response-object-modal
    */
   toResponse(this: ModalBuilder<NonEmptySlots<Slots>>): ModalResponseBody {
     return unwrapValidation(this.toResponseResult());

@@ -1,3 +1,13 @@
+/**
+ * Bot configuration service and option types for Effecord.
+ *
+ * Owns {@link DiscordConfig}, the Effect `Context.Service` consumed by
+ * `DiscordRest` and `DiscordGateway` to resolve the bot token, Gateway intents,
+ * sharding topology, transport compression, and REST rate-limit overrides.
+ *
+ * @see https://discord.com/developers/docs/reference
+ * @module
+ */
 import { Config, Context, type Effect, Layer, Option, type Redacted } from "effect";
 
 import type { GatewayCompression } from "#gateway/compression";
@@ -5,32 +15,89 @@ import type { GatewayDecodeError, PresenceData } from "#model/gateway";
 import type { GatewayEventBitSet } from "#model/gateway/event-types";
 import { GatewayIntentBitSet } from "#model/gateway/intents";
 
+/**
+ * Half-open `[start, end)` range of zero-based Discord Gateway shard IDs assigned
+ * to this process for multi-process or distributed sharding.
+ *
+ * @see https://discord.com/developers/docs/events/gateway#sharding
+ */
 export interface ShardRange {
+  /** Inclusive starting shard ID (`0 <= start < end`). */
   readonly start: number;
+  /** Exclusive ending shard ID (`end <= totalShards`). */
   readonly end: number;
 }
 
+/**
+ * Optional overrides for the Discord REST client and its rate-limit coordinator.
+ *
+ * @see https://discord.com/developers/docs/topics/rate-limits
+ */
 export interface DiscordRestOptions {
-  /** Override the Discord REST API base URL (e.g. a shared HTTP rate-limit proxy). */
+  /**
+   * Override the Discord REST API base URL (for example, a shared HTTP rate-limit
+   * proxy or local mock server). Defaults to `https://discord.com/api/v10`.
+   */
   readonly baseUrl?: string;
-  /** Override the global rate limit in requests per second (defaults to Discord's 50 req/s). */
+  /**
+   * Override the global rate limit in requests per second.
+   * Defaults to Discord's standard 50 requests/second bot limit.
+   *
+   * @see https://discord.com/developers/docs/topics/rate-limits#global-rate-limit
+   */
   readonly globalRateLimit?: number;
-  /** Override the invalid-request safety cap per 10-minute window (defaults to 9,500). */
+  /**
+   * Override the invalid-request (`401`/`403`/`429`) safety cap per 10-minute window.
+   * Defaults to `9_500`, leaving headroom below Discord's `10,000` invalid requests
+   * per 10 minutes Cloudflare IP ban threshold.
+   *
+   * @see https://discord.com/developers/docs/topics/rate-limits#invalid-request-limit-aka-cloudflare-bans
+   */
   readonly invalidRequestLimit?: number;
 }
 
+/**
+ * Configuration options for `DiscordGateway` shard connections and dispatch handling.
+ *
+ * @see https://discord.com/developers/docs/events/gateway
+ */
 export interface DiscordGatewayOptions {
+  /**
+   * Gateway intents bitmask sent during Identify.
+   * Defaults to `GatewayIntentBitSet.of("Guilds")`.
+   *
+   * @see https://discord.com/developers/docs/events/gateway#gateway-intents
+   */
   readonly intents?: GatewayIntentBitSet;
+  /**
+   * Explicit total shard count. When omitted, `DiscordGateway` queries
+   * `GET /gateway/bot` and uses Discord's recommended shard count.
+   *
+   * @see https://discord.com/developers/docs/events/gateway#sharding
+   */
   readonly shardCount?: number;
   /** A half-open range of shard IDs to run in this process. */
   readonly shardRange?: ShardRange;
-  /** Initial presence included in the Gateway Identify payload. */
+  /**
+   * Initial presence included in the Gateway Identify payload.
+   *
+   * @see https://discord.com/developers/docs/events/gateway-events#update-presence
+   */
   readonly presence?: PresenceData;
-  /** Member count threshold (50–250) where Discord stops sending offline members in `GUILD_CREATE`. */
+  /**
+   * Member count threshold (`50`–`250`) where Discord stops sending offline members
+   * in `GUILD_CREATE` payloads.
+   *
+   * @see https://discord.com/developers/docs/events/gateway-events#identify-identify-structure
+   */
   readonly largeThreshold?: number;
   /** Optional handler invoked when an inbound Gateway dispatch fails schema decoding. */
   readonly onDecodeError?: (error: GatewayDecodeError) => Effect.Effect<void>;
-  /** Gateway transport compression negotiated with `compress=` (defaults to `"zlib-stream"`). */
+  /**
+   * Gateway transport compression negotiated with `compress=` (defaults to `"zlib-stream"`).
+   *
+   * @see https://discord.com/developers/docs/events/gateway#transport-compression
+   */
   readonly compression?: GatewayCompression;
   /**
    * Optional pre-decode filter controlling which Gateway dispatches are schema-decoded and
@@ -43,11 +110,21 @@ export interface DiscordGatewayOptions {
   readonly eventTypes?: GatewayEventBitSet;
 }
 
+/**
+ * Configuration options accepted by {@link DiscordConfig.fromEnv}, where the bot
+ * token is loaded from the `DISCORD_TOKEN` environment variable.
+ */
 export interface DiscordEnvConfigOptions extends DiscordGatewayOptions {
+  /** Optional REST client and rate-limiter overrides. */
   readonly rest?: DiscordRestOptions;
 }
 
+/**
+ * Full configuration options accepted by {@link DiscordConfig.layer}, including
+ * an explicit redacted bot token.
+ */
 export interface DiscordConfigOptions extends DiscordEnvConfigOptions {
+  /** Bot token wrapped in Effect's `Redacted` container to prevent accidental logging. */
   readonly token: Redacted.Redacted<string>;
 }
 
@@ -76,11 +153,25 @@ const values = (options: DiscordConfigOptions) => {
   };
 };
 
+/**
+ * Effect `Context.Service` providing normalized Discord bot credentials, Gateway
+ * settings, and REST overrides to `DiscordRest` and `DiscordGateway`.
+ */
 export class DiscordConfig extends Context.Service<DiscordConfig, ReturnType<typeof values>>()(
   "effecord/DiscordConfig",
 ) {
+  /**
+   * Construct an infallible `Layer<DiscordConfig>` from explicit options.
+   */
   static layer = (options: DiscordConfigOptions) => Layer.succeed(DiscordConfig, values(options));
 
+  /**
+   * Construct a `Layer<DiscordConfig, Config.ConfigError>` that reads the bot token
+   * from the `DISCORD_TOKEN` environment variable via Effect's `Config` provider.
+   *
+   * Fails in the Effect error channel with `Config.ConfigError` if `DISCORD_TOKEN`
+   * is missing or cannot be read.
+   */
   static fromEnv = (options: DiscordEnvConfigOptions = {}) =>
     Layer.effect(
       DiscordConfig,

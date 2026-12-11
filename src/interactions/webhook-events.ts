@@ -1,3 +1,13 @@
+/**
+ * Discord HTTP Webhook Events verification and Web Fetch endpoint adapters.
+ *
+ * Handles Ed25519 request verification, `type: 0` (`PING`) acknowledgments with
+ * `204 No Content`, and `type: 1` (`EVENT`) dispatch delivery (including optional
+ * `executionCtx.waitUntil` background execution for serverless runtimes).
+ *
+ * @see https://discord.com/developers/docs/events/webhook-events
+ * @module
+ */
 import { Cause, Effect, Option, Predicate, Schema } from "effect";
 
 import {
@@ -35,6 +45,12 @@ const decodeUtf8Body = (
 
 /**
  * Verify a Discord HTTP Webhook Event Ed25519 signature and decode the JSON envelope.
+ *
+ * Fails in the Effect error channel with {@link InteractionVerificationError} on an
+ * invalid/malformed signature or invalid UTF-8 body, or with `Schema.SchemaError` if
+ * the JSON payload does not match `WebhookEventEnvelope`.
+ *
+ * @see https://discord.com/developers/docs/events/webhook-events#preparing-for-events
  */
 export const parseVerifiedWebhookEvent = (
   input: VerifyInteractionInput,
@@ -53,6 +69,9 @@ export const parseVerifiedWebhookEvent = (
     return yield* decodeWebhookEventJson(rawJson);
   });
 
+/**
+ * Configuration options for {@link createWebhookEventHttpHandler}.
+ */
 export interface WebhookEventHttpHandlerOptions<E = never, R = never> {
   /** Application public key (64 hex chars) from the Discord Developer Portal. */
   readonly publicKey: string;
@@ -77,6 +96,12 @@ const textResponse = (status: number, body: string, headers?: Record<string, str
 /**
  * Creates a Web-standard Effect HTTP handler for Discord's HTTP Webhook Events endpoint.
  * Handles Ed25519 verification, `type: 0` PING (`204 No Content`), and `type: 1` EVENT dispatch.
+ *
+ * The returned handler is infallible in the Effect error channel (`E = never`): HTTP protocol
+ * errors return `405`/`401`/`400` `Response` objects and `onEvent` failures are routed to
+ * `options.onError` (or `Effect.logError`).
+ *
+ * @see https://discord.com/developers/docs/events/webhook-events#receiving-events
  */
 export const createWebhookEventHttpHandler = <E = never, R = never>(
   options: WebhookEventHttpHandlerOptions<E, R>,
@@ -163,6 +188,9 @@ export const createWebhookEventHttpHandler = <E = never, R = never>(
     });
 };
 
+/**
+ * Configuration options for {@link toWebhookEventWebFetchHandler}.
+ */
 export interface WebhookEventWebFetchOptions<E = never> extends WebhookEventHttpHandlerOptions<
   E,
   never
@@ -175,8 +203,10 @@ export interface WebhookEventWebFetchOptions<E = never> extends WebhookEventHttp
 }
 
 /**
- * Adapts `createWebhookEventHttpHandler` into a Web Fetch handler compatible with `Bun.serve`,
- * Cloudflare Workers, Deno, and Node 20+.
+ * Adapts {@link createWebhookEventHttpHandler} into a Web Fetch handler compatible with
+ * `Bun.serve`, Cloudflare Workers, Deno, and Node 20+.
+ *
+ * @see https://discord.com/developers/docs/events/webhook-events#receiving-events
  */
 export const toWebhookEventWebFetchHandler = <E = never>(
   options: WebhookEventWebFetchOptions<E>,

@@ -1,3 +1,14 @@
+/**
+ * High-level `DiscordRest` Effect service and layer constructors.
+ *
+ * Wires {@link RestExecutor} and {@link DiscordRateLimitCoordinator} to every
+ * typed Discord REST endpoint namespace so callers can yield `DiscordRest` and
+ * invoke endpoints with automatic rate-limit coordination, schema decoding, and
+ * typed Effect error handling.
+ *
+ * @see https://discord.com/developers/docs/reference
+ * @module
+ */
 import { Context, Effect, Layer, Option, Redacted } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
 
@@ -54,18 +65,33 @@ const coordinatorOptionsFromRest = (options: DiscordRestOptions): RateLimitCoord
 });
 
 /**
- * Centralized Discord REST service.
- *
- * The service type is inferred from makeClient,
- * avoiding a duplicated interface.
+ * Service interface exposed by {@link DiscordRest}: all bound Discord REST
+ * endpoint namespaces plus the underlying low-level {@link RestExecutor}.
  */
 export interface DiscordRestService extends BoundEndpoints<typeof Endpoints> {
+  /** Low-level REST executor for custom or raw Discord HTTP requests. */
   readonly executor: RestExecutor;
 }
 
+/**
+ * Effect `Context.Service` providing rate-limited, schema-validated access to
+ * the Discord v10 REST API.
+ *
+ * Endpoint calls fail in the Effect error channel with `DiscordApiError`,
+ * `HttpClientError.HttpClientError`, or `Schema.SchemaError` rather than throwing.
+ *
+ * @see https://discord.com/developers/docs/reference
+ */
 export class DiscordRest extends Context.Service<DiscordRest, DiscordRestService>()(
   "effecord/DiscordRest",
 ) {
+  /**
+   * Build `DiscordRest` using an externally provided `DiscordRateLimitCoordinator`
+   * and `HttpClient.HttpClient`.
+   *
+   * Fails in the Layer error channel with {@link InvalidRestOptionsError} if
+   * `options.baseUrl` is not a valid `http:` or `https:` URL.
+   */
   static layerWithCoordinator = (
     token: Redacted.Redacted<string>,
     options: RestExecutorOptions = {},
@@ -81,6 +107,13 @@ export class DiscordRest extends Context.Service<DiscordRest, DiscordRestService
       }),
     );
 
+  /**
+   * Build `DiscordRest` with its own scoped `DiscordRateLimitCoordinator`,
+   * requiring only `HttpClient.HttpClient`.
+   *
+   * Fails in the Layer error channel with {@link InvalidRestOptionsError},
+   * `InvalidGlobalRateLimitError`, or `InvalidRequestLimitError` on invalid options.
+   */
   static layer = (token: Redacted.Redacted<string>, options: DiscordRestOptions = {}) => {
     const executorOptions: RestExecutorOptions = Option.match(
       Option.fromUndefinedOr(options.baseUrl),
@@ -99,6 +132,13 @@ export class DiscordRest extends Context.Service<DiscordRest, DiscordRestService
     );
   };
 
+  /**
+   * Build a self-contained `DiscordRest` layer backed by `FetchHttpClient`
+   * (optionally overriding `fetch` for custom transports or tests).
+   *
+   * Fails in the Layer error channel with {@link InvalidRestOptionsError},
+   * `InvalidGlobalRateLimitError`, or `InvalidRequestLimitError` on invalid options.
+   */
   static layerFetch = (
     token: Redacted.Redacted<string>,
     options: DiscordRestOptions = {},
@@ -113,6 +153,14 @@ export class DiscordRest extends Context.Service<DiscordRest, DiscordRestService
     return DiscordRest.layer(token, options).pipe(Layer.provide(httpLayer));
   };
 
+  /**
+   * Build `DiscordRest` from an already-provided `DiscordConfig` service and
+   * `HttpClient.HttpClient`.
+   *
+   * Fails in the Layer error channel with {@link InvalidRestOptionsError},
+   * `InvalidGlobalRateLimitError`, or `InvalidRequestLimitError` if configured
+   * REST overrides are invalid.
+   */
   static readonly layerConfig = Layer.unwrap(
     Effect.map(DiscordConfig, (config) => {
       const restOptions: DiscordRestOptions = {

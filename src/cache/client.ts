@@ -1,3 +1,16 @@
+/**
+ * High-level {@link DiscordCache} Effect service providing typed lookups,
+ * cache-or-REST fallbacks (`getOrFetch*`), and background Gateway dispatch
+ * synchronization via `CacheUpdater`.
+ *
+ * All storage errors surface in the Effect error channel as `CacheDriverError`
+ * (and REST fallbacks additionally surface `DiscordApiError` / `HttpClientError` /
+ * `Schema.SchemaError`). Background updater failures propagate through
+ * `DiscordCache.awaitFailure`, which `DiscordClient.supervise` monitors automatically.
+ *
+ * @see https://discord.com/developers/docs/events/gateway-events
+ * @module
+ */
 import {
   Cause,
   Context,
@@ -392,6 +405,15 @@ const makeCache = Effect.gen(function* () {
   };
 });
 
+/**
+ * Effect `Context.Service` providing cached Discord entity stores (guilds, channels,
+ * roles, members, users, messages, voice states, presences, emojis, stickers, stage
+ * instances, scheduled events) synchronized with `DiscordGateway`.
+ *
+ * Layer construction fails in the Effect error channel with `InvalidCacheOptionsError`
+ * or `CacheDriverError`; entity queries fail with `CacheDriverError` (plus REST errors
+ * on `getOrFetch*` helpers).
+ */
 export class DiscordCache extends Context.Service<DiscordCache, Effect.Success<typeof makeCache>>()(
   "effecord/DiscordCache",
 ) {

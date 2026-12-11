@@ -1,3 +1,11 @@
+/**
+ * Pure, non-throwing Discord message formatting helpers for mentions, slash-command
+ * mentions, custom emojis, dynamic `<t:unix:style>` timestamps, markdown escaping,
+ * code blocks, spoilers, blockquotes, and masked hyperlinks.
+ *
+ * @see https://discord.com/developers/docs/reference#message-formatting
+ * @module
+ */
 import { DateTime, Option, Predicate } from "effect";
 
 import type { ChannelId } from "#model/channel";

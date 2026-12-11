@@ -1,3 +1,14 @@
+/**
+ * Discord Gateway Identify concurrency and daily session-start-limit coordinator.
+ *
+ * Enforces Discord's `max_concurrency` bucketing (`shard_id % max_concurrency`,
+ * 1 Identify per bucket per 5 seconds) and tracks `remaining` / `reset_after`
+ * from `GET /gateway/bot`, refreshing the quota automatically once the window resets.
+ *
+ * @see https://discord.com/developers/docs/events/gateway#session-start-limit-object
+ * @see https://discord.com/developers/docs/events/gateway#sharding-max-concurrency
+ * @module
+ */
 import { Cause, Clock, Data, Deferred, Effect, Exit, Iterable, Option, Semaphore } from "effect";
 
 import type { GatewayBotInfo } from "#rest/payloads";
@@ -22,6 +33,16 @@ type Reservation = Data.TaggedEnum<{
 
 const Reservation = Data.taggedEnum<Reservation>();
 
+/**
+ * Create an Identify rate limiter initialized with `sessionStartLimit` from
+ * `GET /gateway/bot` and a `refresh` Effect used when the reset window elapses.
+ *
+ * The returned runner gates `write` per `shardId % maxConcurrency` bucket with
+ * a 5-second cooldown and fails in the Effect error channel with `E | GatewayDiscoveryError`
+ * if either `write` or a quota `refresh` fails.
+ *
+ * @see https://discord.com/developers/docs/events/gateway#sharding-max-concurrency
+ */
 const make = Effect.fnUntraced(function* (
   initial: GatewayBotInfo["sessionStartLimit"],
   refresh: Effect.Effect<GatewayBotInfo["sessionStartLimit"], GatewayDiscoveryError>,
@@ -153,6 +174,7 @@ const make = Effect.fnUntraced(function* (
     });
 });
 
+/** Factory namespace for creating Gateway Identify rate limiters. */
 export const IdentifyLimiter = {
   make,
 };

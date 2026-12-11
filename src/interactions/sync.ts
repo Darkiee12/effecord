@@ -1,3 +1,17 @@
+/**
+ * Declarative Discord application command diffing and bulk-overwrite synchronization.
+ *
+ * Compares desired command definitions against Discord's currently registered global
+ * or guild commands ({@link diffApplicationCommands}) and performs a bulk overwrite
+ * only when changes are detected ({@link syncGlobalIfChanged}, {@link syncGuildIfChanged},
+ * {@link syncGlobal}, {@link syncGuild}, {@link syncRouterGlobal}, {@link syncRouterGuild}).
+ *
+ * All REST errors surface in the Effect error channel as {@link CommandSyncError}.
+ *
+ * @see https://discord.com/developers/docs/interactions/application-commands#bulk-overwrite-global-application-commands
+ * @see https://discord.com/developers/docs/interactions/application-commands#bulk-overwrite-guild-application-commands
+ * @module
+ */
 import { Array as Arr, Effect, HashMap, HashSet, Option, Order, Predicate } from "effect";
 
 import { type ApplicationId, ApplicationIntegrationType } from "#model/application";
@@ -55,10 +69,12 @@ type CommandsEndpoints = DiscordRest["Service"]["commands"];
 
 type ListGlobalError = Effect.Error<ReturnType<CommandsEndpoints["listGlobal"]>>;
 
+/** Typed Effect error union from `DiscordRest.commands.bulkOverwriteGlobal`. */
 export type OverwriteGlobalError = Effect.Error<
   ReturnType<CommandsEndpoints["bulkOverwriteGlobal"]>
 >;
 
+/** Typed Effect error union from `DiscordRest.commands.bulkOverwriteGuild`. */
 export type OverwriteGuildError = Effect.Error<ReturnType<CommandsEndpoints["bulkOverwriteGuild"]>>;
 
 /**

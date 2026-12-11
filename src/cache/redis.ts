@@ -1,3 +1,12 @@
+/**
+ * Redis-backed {@link CacheDriver} and {@link ParentCacheDriver} implementations
+ * compatible with `Bun.redis`, `ioredis`, `node-redis`, and `@upstash/redis`.
+ *
+ * All Redis transport, serialization, and schema-decoding failures surface in the
+ * Effect error channel as {@link CacheDriverError} rather than throwing.
+ *
+ * @module
+ */
 import { Clock, Effect, Layer, Option, Predicate, Schema } from "effect";
 
 import { ChannelId, GatewayChannel } from "#model/channel";
@@ -26,6 +35,7 @@ import { DiscordCacheSettings, type CacheSettings, type ResolvedStorePolicy } fr
  */
 export type RedisCommandResult = number | string | boolean | null | void;
 
+/** Minimal Redis client contract accepted by {@link redisDriver}, {@link redisParentDriver}, and {@link redisCacheDriversLayer}. */
 export interface RedisClientLike {
   readonly hget: (key: string, field: string) => Promise<string | null>;
   readonly hset: (key: string, field: string, value: string) => Promise<RedisCommandResult>;
@@ -38,15 +48,18 @@ export interface RedisClientLike {
   readonly pexpire?: (key: string, milliseconds: number) => Promise<RedisCommandResult>;
 }
 
+/** Options for configuring key prefixes on Redis-backed Effecord cache drivers. */
 export interface RedisCacheOptions {
   readonly keyPrefix?: string;
 }
 
+/** String serialization codec for storing typed values in Redis (failing with `CacheDriverError`). */
 export interface RedisCodec<A> {
   readonly encode: (value: A) => string;
   readonly decode: (raw: string) => A;
 }
 
+/** Configuration options for a single-key {@link redisDriver}. */
 export interface RedisDriverOptions<K, V> {
   readonly key: string;
   readonly encodeKey: (key: K) => string;
@@ -58,6 +71,7 @@ export interface RedisDriverOptions<K, V> {
   };
 }
 
+/** Configuration options for a parent-scoped {@link redisParentDriver}. */
 export interface RedisParentDriverOptions<P, K, V> {
   readonly keyPrefix: string;
   readonly encodeParent: (parent: P) => string;

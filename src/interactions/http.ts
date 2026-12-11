@@ -1,3 +1,17 @@
+/**
+ * Web-standard HTTP and Cloudflare Worker adapters for Discord Interactions.
+ *
+ * Verifies Ed25519 signatures (`X-Signature-Ed25519` / `X-Signature-Timestamp`),
+ * responds to `PING` (`type: 1`) with `PONG`, enforces Discord's 3-second initial
+ * acknowledgment window via immediate JSON/multipart responses or deferred
+ * `executionCtx.waitUntil(...)` background followups (valid for 15 minutes), and
+ * exposes Effect handlers ({@link createInteractionHttpHandler}) plus Web Fetch
+ * adapters ({@link toWebFetchHandler}, {@link WebFetchHandler}, {@link WorkerHandlerResolver}).
+ *
+ * @see https://discord.com/developers/docs/interactions/receiving-and-responding#receiving-an-interaction
+ * @see https://discord.com/developers/docs/interactions/receiving-and-responding#security-and-authorization
+ * @module
+ */
 import {
   Clock,
   Context,
@@ -419,6 +433,12 @@ const dispatchToResponse = <E, R>(
  * Create a zero-Node Web Fetch Effect handler for Discord HTTP Interactions endpoints.
  * Validates POST method, Ed25519 signature headers, and `Interaction` JSON schema before
  * answering Ping with Pong or dispatching through the configured `InteractionRouter`.
+ *
+ * Never fails in the Effect error channel (`E = never`): missing/invalid Ed25519 signatures
+ * return HTTP `401`, malformed payloads return `400`, unhandled route errors invoke `onError`
+ * (or return `500`), and deferred responses run their background followup via `executionCtx.waitUntil`.
+ *
+ * @see https://discord.com/developers/docs/interactions/receiving-and-responding#receiving-an-interaction
  */
 export const createInteractionHttpHandler = <E = never, R = never>(
   options: InteractionHttpHandlerOptions<E, R>,
@@ -1099,7 +1119,10 @@ function worker<Env, AppR = never, ReqR = never, E = never, AppE = never, ReqE =
 }
 
 /**
- * Companion constructors for building Web Fetch and Cloudflare Worker Discord interaction handlers.
+ * Companion constructors for building Web Fetch and Cloudflare Worker Discord interaction handlers
+ * (`fromLayer`, `fromRuntime`, `fromWorker`, `fromWorkerLayer`, `fromWorkerRuntime`).
+ *
+ * @see https://discord.com/developers/docs/interactions/receiving-and-responding#receiving-an-interaction
  */
 export const WebFetchHandler = {
   from: toWebFetchHandler,

@@ -1,20 +1,51 @@
+/**
+ * Discord Gateway transport compression (`none`, `zlib-stream`, and `zstd-stream`).
+ *
+ * Manages per-connection streaming decompression contexts (`node:zlib`) and
+ * `zlib-stream` `0x00 0x00 0xFF 0xFF` sync-flush frame reassembly.
+ *
+ * @see https://discord.com/developers/docs/events/gateway#transport-compression
+ * @module
+ */
 import { Effect, Match, Option, Predicate, Schema, type Scope } from "effect";
 
+/**
+ * Schema for supported Discord Gateway `compress=` query parameter modes:
+ * `"none"`, `"zlib-stream"` (default in `DiscordConfig`), or `"zstd-stream"`.
+ *
+ * @see https://discord.com/developers/docs/events/gateway#transport-compression
+ */
 export const GatewayCompression = Schema.Literals(["none", "zlib-stream", "zstd-stream"]);
 
+/** Supported Discord Gateway transport compression mode. */
 export type GatewayCompression = typeof GatewayCompression.Type;
 
+/**
+ * Typed Effect error (`Schema.TaggedError`) raised in the Effect error channel
+ * when a compressed Gateway WebSocket frame fails decompression, UTF-8 decoding,
+ * or when `node:zlib` / `zstd` is unavailable in the current runtime.
+ */
 export class GatewayDecompressionError extends Schema.TaggedError<
   GatewayDecompressionError,
   { readonly brand: unique symbol }
 >()("GatewayDecompressionError", { cause: Schema.Unknown }) {}
 
+/** Raw WebSocket frame delivered by `GatewayTransport` (UTF-8 text or binary bytes). */
 export type GatewayTransportFrame = string | Uint8Array;
 
+/**
+ * Stateful per-connection Gateway frame decompressor.
+ *
+ * @see https://discord.com/developers/docs/events/gateway#transport-compression
+ */
 export interface GatewayDecompressor {
   /**
    * Feeds one WebSocket frame into the per-connection decompressor. Returns `Option.none()` while a
-   * `zlib-stream` payload is still incomplete, and the UTF-8 JSON text once a full payload arrived.
+   * `zlib-stream` payload is still incomplete (waiting for the `0x00 0x00 0xFF 0xFF` sync-flush
+   * suffix), and the UTF-8 JSON text once a full payload arrives.
+   *
+   * Fails in the Effect error channel with {@link GatewayDecompressionError} on corrupt frames,
+   * invalid UTF-8, or missing runtime compression support.
    */
   readonly decode: (
     frame: GatewayTransportFrame,
@@ -240,6 +271,11 @@ const makeZstdStream = Effect.gen(function* () {
  * Opens a decompressor bound to the current `Scope`. Open exactly one per WebSocket connection:
  * `zlib-stream` and `zstd-stream` keep a persistent compression context that Discord resets on every
  * new connection, so a reconnect must never reuse the previous decompressor.
+ *
+ * Construction itself is infallible (`E = never`); runtime unavailability or frame corruption
+ * surfaces in the Effect error channel of `decode` as {@link GatewayDecompressionError}.
+ *
+ * @see https://discord.com/developers/docs/events/gateway#transport-compression
  */
 export const makeGatewayDecompressor = (
   compression: GatewayCompression,
@@ -251,6 +287,7 @@ export const makeGatewayDecompressor = (
     Match.exhaustive,
   );
 
+/** Factory namespace for creating scoped {@link GatewayDecompressor} instances. */
 export const GatewayDecompressor = {
   make: makeGatewayDecompressor,
 };

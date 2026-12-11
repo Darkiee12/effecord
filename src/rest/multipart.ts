@@ -1,3 +1,13 @@
+/**
+ * Discord `multipart/form-data` upload encoding (`payload_json` + `files[n]`).
+ *
+ * Validates 1–10 {@link UploadFile} entries, appends matching `UploadAttachment`
+ * descriptors (`id: 0..n-1`) after any retained attachments, serializes the JSON
+ * payload into `payload_json`, and attaches each `Blob` under `files[n]`.
+ *
+ * @see https://discord.com/developers/docs/reference#uploading-files
+ * @module
+ */
 import { Effect, Match, Option, Schema } from "effect";
 
 import { InteractionCallbackType } from "#model/interaction";
@@ -11,6 +21,12 @@ import { CreateMessageMultipartBody } from "./payloads/messages";
 
 export { UploadAttachment };
 
+/**
+ * Schema for a single file uploaded to Discord via `multipart/form-data`.
+ * Requires a `Blob`, a well-formed Unicode `filename`, and an optional alt-text `description`.
+ *
+ * @see https://discord.com/developers/docs/reference#uploading-files
+ */
 export const UploadFile = Schema.Struct({
   data: Schema.instanceOf(Blob),
   filename: Schema.String.check(
@@ -19,8 +35,10 @@ export const UploadFile = Schema.Struct({
   description: Schema.optionalKey(Schema.String),
 });
 
+/** Validated file upload entry for Discord multipart requests. */
 export type UploadFile = typeof UploadFile.Type;
 
+/** Alias for {@link UploadFile} used on message upload helpers. */
 export type MessageUpload = UploadFile;
 
 const UploadFiles = Schema.Array(UploadFile).check(Schema.isBetweenLength(1, 10));
@@ -68,6 +86,11 @@ const buildMultipartForm = (payload: string, uploads: ReadonlyArray<UploadFile>)
  * Create a Discord `multipart/form-data` builder for any payload schema whose `attachments`
  * field accepts `UploadAttachment` entries. Existing caller-supplied `attachments` (such as
  * retained attachments on message or webhook edits) are preserved before newly uploaded files.
+ *
+ * The returned encoder fails in the Effect error channel with `Schema.SchemaError` if `files`
+ * does not contain 1–10 valid {@link UploadFile} entries or if `body` fails schema encoding.
+ *
+ * @see https://discord.com/developers/docs/reference#uploading-files
  */
 const builder = <const M extends BodySchema>(
   multipartBodySchema: M & AcceptsUploadAttachments<M>,
@@ -98,6 +121,12 @@ const builder = <const M extends BodySchema>(
     });
 };
 
+/**
+ * Encode a `CreateMessageMultipartBody` together with 1–10 {@link UploadFile} entries into
+ * `multipart/form-data` (`payload_json` + `files[0..n-1]`).
+ *
+ * Fails in the Effect error channel with `Schema.SchemaError` on invalid files or body fields.
+ */
 const formData = builder(CreateMessageMultipartBody);
 
 /**
@@ -105,6 +134,12 @@ const formData = builder(CreateMessageMultipartBody);
  * together with 1–10 file uploads into a `multipart/form-data` `FormData` payload.
  * Preserves any existing `data.attachments` before newly uploaded files for
  * `ChannelMessageWithSource` and `UpdateMessage` callbacks.
+ *
+ * Fails in the Effect error channel with `Schema.SchemaError` if `files` is outside 1–10
+ * valid {@link UploadFile} entries or `body` fails schema encoding.
+ *
+ * @see https://discord.com/developers/docs/interactions/receiving-and-responding#create-interaction-response
+ * @see https://discord.com/developers/docs/reference#uploading-files
  */
 const interactionResponseFormData = (
   body: CreateInteractionResponseBody,
@@ -155,6 +190,11 @@ const interactionResponseFormData = (
     return buildMultipartForm(payload, uploads);
   });
 
+/**
+ * Namespace of Discord `multipart/form-data` builders (`payload_json` + `files[n]`).
+ *
+ * @see https://discord.com/developers/docs/reference#uploading-files
+ */
 export const Multipart = {
   builder,
   formData,

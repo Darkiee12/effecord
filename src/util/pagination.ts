@@ -1,3 +1,15 @@
+/**
+ * Lazy Effect `Stream` paginators for cursor-paginated Discord REST endpoints
+ * (channel messages, guild members, guild bans, audit log entries, reactions,
+ * and archived threads).
+ *
+ * Each paginator requires `DiscordRest` in the Stream environment and surfaces
+ * REST/HTTP/Schema failures in the Stream's typed error channel (`DiscordApiError`,
+ * `HttpClientError`, `Schema.SchemaError`) rather than throwing.
+ *
+ * @see https://discord.com/developers/docs/resources/message#get-channel-messages
+ * @module
+ */
 import { Array as Arr, type DateTime, Effect, Option, Order, Result, Stream } from "effect";
 
 import type { AuditLogEntry, AuditLogEntryId, AuditLogEvent } from "#model/audit-log";

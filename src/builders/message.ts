@@ -1,3 +1,20 @@
+/**
+ * Immutable, pipeable {@link MessageBuilder} for composing Discord messages,
+ * interaction responses, and webhook payloads with embeds, files, flags, and
+ * Components V1 or V2.
+ *
+ * Automatically sets Discord's `IS_COMPONENTS_V2` (`1 << 15`) flag when V2 layout
+ * components (`Section`, `TextDisplay`, `MediaGallery`, `File`, `Separator`,
+ * `Container`) are attached.
+ *
+ * **Throw semantics:** {@link MessageBuilder.build} calls `.build()` on every attached
+ * `EmbedBuilder` / {@link BuildableMessageEmbed} and therefore synchronously `@throws`
+ * `EmbedValidationError` if any embed fails validation.
+ *
+ * @see https://discord.com/developers/docs/resources/message#create-message
+ * @see https://discord.com/developers/docs/components/reference
+ * @module
+ */
 import { Array as Arr, Option, Pipeable, Predicate, Struct } from "effect";
 
 import {
@@ -24,8 +41,10 @@ import type { UploadFile } from "#rest/multipart";
 import type { CreateMessageBody, InteractionMessageCallbackData } from "#rest/payloads";
 import { EmbedBuilder } from "./embed";
 
+/** Brand symbol identifying {@link MessageBuilder} instances across realms. */
 export const MessageBuilderSymbol: unique symbol = Symbol.for("effecord/MessageBuilder");
 
+/** Union of Discord select menu components that can be placed inside an Action Row. */
 export type MessageSelectComponent =
   | StringSelectComponent
   | UserSelectComponent
@@ -33,12 +52,15 @@ export type MessageSelectComponent =
   | MentionableSelectComponent
   | ChannelSelectComponent;
 
+/** Structural contract for any embed builder exposing a synchronous `.build(): Embed` method. */
 export interface BuildableMessageEmbed {
   readonly build: () => Embed;
 }
 
+/** Accepted embed input for {@link MessageBuilder}: a built `Embed`, `EmbedBuilder`, or custom buildable embed. */
 export type MessageEmbedInput = Embed | EmbedBuilder | BuildableMessageEmbed;
 
+/** File upload input accepted by {@link MessageBuilder.addFile} / {@link MessageBuilder.addFiles}. */
 export interface MessageFileInput {
   readonly filename: string;
   readonly data: Blob | Uint8Array<ArrayBuffer> | ArrayBuffer | string;
@@ -46,6 +68,7 @@ export interface MessageFileInput {
   readonly description?: string;
 }
 
+/** Initial field snapshot accepted by `MessageBuilder.make`. */
 export interface MessageBuilderInit {
   readonly content?: string;
   readonly tts?: boolean;
@@ -61,6 +84,7 @@ export interface MessageBuilderInit {
   readonly componentsV2?: boolean;
 }
 
+/** Materialized Discord message payload and file upload list returned by {@link MessageBuilder.build}. */
 export interface BuiltMessage {
   readonly content?: string;
   readonly tts?: boolean;
@@ -439,6 +463,14 @@ export class MessageBuilder extends Pipeable.Class {
     });
   }
 
+  /**
+   * Materialize the accumulated message payload and file uploads into a {@link BuiltMessage}.
+   * Automatically attaches `MessageBitSet.of("IsComponentsV2")` when V2 components are present.
+   *
+   * @throws `EmbedValidationError` synchronously if any attached `EmbedBuilder` or
+   * {@link BuildableMessageEmbed} fails validation during `.build()`.
+   * @see https://discord.com/developers/docs/resources/message#create-message
+   */
   build(): BuiltMessage {
     return buildState(this.#state);
   }
@@ -554,6 +586,7 @@ export class MessageBuilder extends Pipeable.Class {
   }
 }
 
+/** Type guard checking whether `value` is a {@link MessageBuilder} instance. */
 export const isMessageBuilder = (value: unknown): value is MessageBuilder =>
   value instanceof MessageBuilder ||
   (Predicate.isObject(value) &&

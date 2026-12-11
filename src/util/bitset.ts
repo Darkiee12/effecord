@@ -1,5 +1,19 @@
+/**
+ * Type-safe `bigint`-backed bitfield factory and Effect `Schema` codecs
+ * (`fromString` for Discord decimal permission strings, `fromNumber` for JSON
+ * integer flags such as message, channel, and user flags).
+ *
+ * **Throw semantics:** {@link make} synchronously `@throws` `Error` if `definitions`
+ * is empty. Bitset lookup/mutation methods (`of`, `except`, `has`, `add`, `remove`,
+ * `without`) assume valid flag keys from `definitions` and throw if an unknown key
+ * is passed at runtime bypassing TypeScript.
+ *
+ * @see https://discord.com/developers/docs/topics/permissions#permissions-bitwise-permission-flags
+ * @module
+ */
 import { HashMap, Record, Schema, SchemaGetter, SchemaTransformation } from "effect";
 
+/** Immutable bitfield instance supporting bitwise inspection, set algebra, and flag enumeration. */
 export interface BitSetInstance<Id extends string, Name extends string> {
   readonly _bitSetId?: Id;
   readonly bits: bigint;
@@ -17,6 +31,7 @@ export interface BitSetInstance<Id extends string, Name extends string> {
   toString(): string;
 }
 
+/** Effect `Schema.Class` constructor and static flag helpers produced by {@link make}. */
 export type BitSetConstructor<Id extends string, Name extends string> = Schema.Codec<
   BitSetInstance<Id, Name>,
   { readonly bits: bigint }
@@ -29,6 +44,7 @@ export type BitSetConstructor<Id extends string, Name extends string> = Schema.C
   readonly except: (...flags: ReadonlyArray<Name>) => BitSetInstance<Id, Name>;
 };
 
+/** Complete bitset bundle returned by {@link make}, including `fromString` and `fromNumber` codecs. */
 export interface BitSetModule<Id extends string, Name extends string> {
   readonly BitSet: BitSetConstructor<Id, Name>;
   readonly empty: BitSetInstance<Id, Name>;
@@ -40,6 +56,12 @@ export interface BitSetModule<Id extends string, Name extends string> {
   readonly fromNumber: Schema.Codec<BitSetInstance<Id, Name>, number>;
 }
 
+/**
+ * Construct a nominal `bigint`-backed bitset class, flag table, and Effect `Schema`
+ * codecs (`fromString` for decimal strings, `fromNumber` for safe integers).
+ *
+ * @throws `Error` synchronously if `definitions` is empty (`BitSet "<id>" requires at least one flag definition`).
+ */
 export const make = <const Id extends string, Name extends string>(
   identifier: Id,
   definitions: HashMap.HashMap<Name, number | bigint>,

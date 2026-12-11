@@ -1,3 +1,14 @@
+/**
+ * Gateway dispatch consumer that keeps {@link DiscordCacheDrivers} synchronized
+ * with live Discord Gateway events (`GUILD_CREATE`, `CHANNEL_*`, `MESSAGE_*`,
+ * `GUILD_MEMBER_*`, `VOICE_STATE_UPDATE`, `PRESENCE_UPDATE`, etc.).
+ *
+ * Storage failures during dispatch handling surface in the Effect error channel
+ * as `CacheDriverError` and propagate to `DiscordCache.awaitFailure`.
+ *
+ * @see https://discord.com/developers/docs/events/gateway-events
+ * @module
+ */
 import { Context, Effect, Layer, Match, Option, Schema } from "effect";
 import { DiscordGateway } from "#gateway/client";
 import {
@@ -25,6 +36,7 @@ import { DiscordCacheSettings, type CacheSettings, type GuildCachePolicy } from 
 
 const decodeGuildId = Schema.decodeUnknownOption(GuildId);
 
+/** Extract the owning `GuildId` from a `GatewayChannel`, returning `Option.none()` for DM channels. */
 export const channelGuild = (channel: GatewayChannel): Option.Option<GuildId> =>
   Match.value(channel).pipe(
     Match.tag("Unknown", (unknown) => decodeGuildId(unknown["guild_id"])),
@@ -33,6 +45,10 @@ export const channelGuild = (channel: GatewayChannel): Option.Option<GuildId> =>
     Match.orElse(() => Option.none()),
   );
 
+/**
+ * Evict cached child stores for `guildId` that are disabled by `policy`.
+ * Fails in the Effect error channel with `CacheDriverError` if a driver clear fails.
+ */
 export const purgeDisabledGuildStores = Effect.fnUntraced(function* (
   drivers: CacheDrivers,
   guildId: GuildId,
@@ -63,6 +79,10 @@ export const purgeDisabledGuildStores = Effect.fnUntraced(function* (
   if (!policy.presences.enabled) yield* drivers.presences.deleteParent(guildId);
 });
 
+/**
+ * Create a {@link CacheUpdater} function that applies a single `GatewayEvent` to
+ * `drivers` according to `settings`. Fails in the Effect error channel with `CacheDriverError`.
+ */
 export const makeCacheUpdater = (
   drivers: CacheDrivers,
   settings: CacheSettings,
@@ -568,6 +588,7 @@ export const makeCacheUpdater = (
     );
 };
 
+/** Effect `Context.Service` exposing the Gateway-to-cache dispatch updater function. */
 export class CacheUpdater extends Context.Service<
   CacheUpdater,
   (event: GatewayEvent, shardId: number) => Effect.Effect<void, CacheDriverError>

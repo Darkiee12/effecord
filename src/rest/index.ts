@@ -1,3 +1,16 @@
+/**
+ * Discord REST API client, typed endpoints, multipart upload helpers, and
+ * adaptive rate-limit coordinator for Effecord.
+ *
+ * Exposes {@link DiscordRest} (Effect `Context.Service` with bound endpoint
+ * namespaces), {@link RestExecutor}, {@link DiscordRateLimitCoordinator},
+ * {@link DiscordApiError}, {@link Multipart}, high-level ops (`ChannelOps`,
+ * `MessageOps`, `UserOps`), and all REST request/response payload schemas.
+ *
+ * @see https://discord.com/developers/docs/reference
+ * @see https://discord.com/developers/docs/topics/rate-limits
+ * @module
+ */
 export { editChannel, type ChannelEditedFor, type ChannelEditedMap } from "./channel-ops";
 
 export {

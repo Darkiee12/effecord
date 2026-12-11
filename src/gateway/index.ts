@@ -1,3 +1,15 @@
+/**
+ * Discord WebSocket Gateway subsystem for Effecord.
+ *
+ * Exposes {@link DiscordGateway}, sharding ({@link GatewaySharder}, {@link shardForGuild}),
+ * transport compression ({@link GatewayDecompressor}), guild member chunking
+ * ({@link GuildChunker}), shard resume state persistence ({@link ShardStateStore}),
+ * collectors, Gateway interaction helpers, metrics ({@link GatewayMetrics}), and
+ * typed Gateway error classes.
+ *
+ * @see https://discord.com/developers/docs/events/gateway
+ * @module
+ */
 export * from "#model/gateway";
 
 export * from "./chunk";
