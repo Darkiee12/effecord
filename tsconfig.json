@@ -56,5 +56,5 @@
       }
     ]
   },
-  "exclude": ["dist", "docs"]
+  "exclude": ["dist", "docs", "examples/cloudflare-worker/cloudflare.config.ts"]
 }

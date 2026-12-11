@@ -9,7 +9,7 @@ The Effecord repository includes **14 self-contained, runnable examples** under 
 
 | Example | What It Demonstrates | Required Env |
 | :--- | :--- | :--- |
-| [`cloudflare-worker`](https://github.com/Darkiee12/effecord/tree/main/examples/cloudflare-worker) | Deployable Cloudflare Worker (`wrangler.toml`) serving `/interactions` (`WebFetchHandler.worker`) and `/webhooks/discord` (`toWebhookEventWebFetchHandler`) | `DISCORD_PUBLIC_KEY`, `DISCORD_TOKEN` |
+| [`cloudflare-worker`](https://github.com/Darkiee12/effecord/tree/main/examples/cloudflare-worker) | Deployable Cloudflare Worker (`cloudflare.config.ts`) serving `/interactions` (`WebFetchHandler.worker`) and `/webhooks/discord` (`toWebhookEventWebFetchHandler`) | `DISCORD_PUBLIC_KEY`, `DISCORD_TOKEN` |
 | [`http-interactions`](https://github.com/Darkiee12/effecord/tree/main/examples/http-interactions) | Gateway-less `Bun.serve` HTTP Interactions server with Ed25519 verification (`WebFetchHandler.make`) | `DISCORD_PUBLIC_KEY` |
 
 ## Slash Commands, Subcommands & Modals

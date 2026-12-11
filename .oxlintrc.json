@@ -12,6 +12,7 @@
   "ignorePatterns": [
     "dist/**",
     "docs/**",
+    "examples/cloudflare-worker/cloudflare.config.ts",
     "out/**",
     "coverage/**",
     ".agent/**",

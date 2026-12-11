@@ -99,21 +99,48 @@ export default {
   If your Worker only handles `/interactions`, you can `export default interactionsWorker;` directly—`WebFetchHandler.worker` returns a standard `{ fetch(request, env, ctx) }` ES Module export.
 </Aside>
 
-## 2. Configure `wrangler.toml`
+## 2. Configure `cloudflare.config.ts` & Deploy with `cf`
 
-```toml
-name = "effecord-worker"
-main = "src/index.ts"
-compatibility_date = "2026-01-01"
-```
-
-Set your Discord secrets with Wrangler:
+Install the unified Cloudflare CLI (`cf`) globally and add it as a dev dependency so TypeScript resolves `cf/config` (projects scaffolded with `cf init` already include it):
 
 ```bash
-npx wrangler secret put DISCORD_PUBLIC_KEY
-npx wrangler secret put DISCORD_TOKEN
-npx wrangler deploy
+npm install --global cf
+npm install --save-dev cf
 ```
+
+Create `cloudflare.config.ts` (with `"type": "module"` in `package.json`):
+
+```ts
+import { bindings, defineConfig } from "cf/config";
+import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
+
+export default defineConfig({
+  worker: {
+    name: "effecord-worker",
+    entrypoint,
+    compatibilityDate: "2026-12-01",
+    env: {
+      DISCORD_PUBLIC_KEY: bindings.secret(),
+      DISCORD_TOKEN: bindings.secret(),
+    },
+  },
+});
+```
+
+Sign in, upload your Discord secrets, and deploy:
+
+```bash
+cf auth login
+cf workers secrets update DISCORD_PUBLIC_KEY --worker effecord-worker
+cf workers secrets update DISCORD_TOKEN --worker effecord-worker
+cf deploy
+```
+
+For local development, put `DISCORD_PUBLIC_KEY` and `DISCORD_TOKEN` in `.dev.vars` and run `cf dev`. You can also upload secrets alongside a deployment via `cf deploy --secrets-file <path>`.
+
+<Aside type="tip">
+  **Migrating from Wrangler?** Run `cf migrate --dry-run` (then `cf migrate`) to convert an existing `wrangler.toml` or `wrangler.jsonc` into `cloudflare.config.ts`. Note that `cf` requires Node.js to load `cloudflare.config.ts` (Bun is not yet supported by `cf`).
+</Aside>
 
 Then set **Interactions Endpoint URL** in the Discord Developer Portal to `https://<your-worker>.workers.dev/interactions`. Effecord automatically verifies Ed25519 signatures and answers Discord's `PING` handshake with `{"type":1}`.
 
