@@ -91,11 +91,15 @@ const sign = async (body, tamper = false) => {
 
 for (const scriptPath of ["./worker-strict.mjs", "./worker-fast.mjs"]) {
   const mf = new Miniflare({
-    modules: true,
-    scriptPath,
-    compatibilityDate: "2026-01-01",
-    compatibilityFlags: [],
-    bindings: { DISCORD_PUBLIC_KEY: publicKeyHex },
+    workers: [
+      {
+        modules: true,
+        scriptPath,
+        compatibilityDate: "2026-01-01",
+        compatibilityFlags: [],
+        bindings: { DISCORD_PUBLIC_KEY: publicKeyHex },
+      },
+    ],
   });
 
   try {
