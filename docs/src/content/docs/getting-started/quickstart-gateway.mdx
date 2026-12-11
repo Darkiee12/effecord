@@ -170,7 +170,7 @@ const bot = Effect.gen(function* () {
 
 const discordLayer = Layer.unwrap(
   Effect.gen(function* () {
-    const token = yield* Config.redacted("DISCORD_TOKEN");
+    const token = yield* Config.Redacted("DISCORD_TOKEN");
 
     return DiscordClient.layer({
       token,
