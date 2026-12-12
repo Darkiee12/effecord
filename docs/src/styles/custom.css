@@ -450,8 +450,39 @@ starlight-tabs [role="tab"][aria-selected="true"] {
   color: var(--eff-accent);
 }
 
-.expressive-code pre {
+/* Signature accent border on all code blocks (gold in dark mode, sky blue in light mode) */
+:root {
+  --ec-brdCol: rgba(250, 204, 21, 0.36);
+  --ec-frm-edTabBarBrdCol: rgba(250, 204, 21, 0.28);
+  --ec-frm-trmTtbBrdBtmCol: rgba(250, 204, 21, 0.24);
+}
+
+:root[data-theme="light"] {
+  --ec-brdCol: rgba(2, 132, 199, 0.38);
+  --ec-frm-edTabBarBrdCol: rgba(2, 132, 199, 0.28);
+  --ec-frm-trmTtbBrdBtmCol: rgba(2, 132, 199, 0.24);
+}
+
+.expressive-code .frame {
   border-radius: 0.65rem;
+}
+
+.expressive-code pre {
+  border-color: var(--ec-brdCol) !important;
+  border-radius: 0.65rem;
+}
+
+/* External link direct icon in prose */
+.sl-markdown-content a[href^="http"]:not(.sl-link-button):not(.st-link)::after {
+  content: "↗";
+  display: inline-block;
+  margin-left: 0.24em;
+  font-size: 0.78em;
+  line-height: 1;
+  color: var(--eff-accent);
+  text-decoration: none;
+  vertical-align: 0.08em;
+  opacity: 0.85;
 }
 
 .sl-markdown-content table {
