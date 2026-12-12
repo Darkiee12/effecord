@@ -383,7 +383,12 @@ starlight-tabs [role="tab"][aria-selected="true"] {
   color: transparent;
 }
 
-/* Primary action button */
+/* Action buttons (subtle rounded corners + generous horizontal padding) */
+.sl-link-button {
+  border-radius: 0.55rem;
+  padding: 0.72rem 1.35rem;
+}
+
 .sl-link-button.primary {
   background-color: var(--eff-banner-bg);
   border-color: var(--eff-banner-border);
@@ -399,6 +404,11 @@ starlight-tabs [role="tab"][aria-selected="true"] {
   background-color: var(--eff-banner-bg-hover);
   border-color: var(--eff-banner-bg-hover);
   transform: translateY(-1px);
+}
+
+.sl-link-button.minimal {
+  border: 1px solid transparent;
+  padding-inline: 1.35rem;
 }
 
 .sl-link-button.minimal,
@@ -536,6 +546,10 @@ starlight-tabs [role="tab"][aria-selected="true"] {
 
 .quick-install-box > starlight-tabs {
   margin-top: 0;
+}
+
+.quick-install-box > starlight-tabs > [role="tabpanel"] {
+  min-height: 9.75rem;
 }
 
 .quick-install-note {

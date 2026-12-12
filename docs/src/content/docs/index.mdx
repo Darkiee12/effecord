@@ -18,7 +18,8 @@ hero:
       variant: minimal
 ---
 
-import { CardGrid, FileTree, LinkCard, TabItem, Tabs } from "@astrojs/starlight/components";
+import { CardGrid, LinkCard, TabItem, Tabs } from "@astrojs/starlight/components";
+import SubpathTree from "../../components/SubpathTree.astro";
 import TypeHoverPreview from "../../components/TypeHoverPreview.astro";
 
 <div class="quick-install-box">
@@ -45,7 +46,15 @@ import TypeHoverPreview from "../../components/TypeHoverPreview.astro";
           bun add effecord effect
           ```
         </TabItem>
+        <TabItem label="Deno">
+          ```bash
+          deno add npm:effecord npm:effect
+          ```
+        </TabItem>
       </Tabs>
+      <p class="quick-install-note">
+        Peer dependency: <code>effect</code> v4 &middot; runs on Node 20+, Bun, Deno &amp; Cloudflare Workers.
+      </p>
     </TabItem>
     <TabItem label="For agents">
       <Tabs syncKey="pkg">
@@ -67,6 +76,11 @@ import TypeHoverPreview from "../../components/TypeHoverPreview.astro";
         <TabItem label="Bun">
           ```bash
           bunx skills add Darkiee12/effecord
+          ```
+        </TabItem>
+        <TabItem label="Deno">
+          ```bash
+          deno run -A npm:skills add Darkiee12/effecord
           ```
         </TabItem>
       </Tabs>
@@ -95,10 +109,11 @@ Effecord is a composable Discord library built on Effect, not a rigid bot framew
     <div class="feature-visual">
       <Tabs>
         <TabItem label="Cloudflare Worker">
-          ```ts {8-12}
-          const ping = SlashCommand.global("ping", "Check latency").handle(() =>
-            Effect.succeed(InteractionResponse.reply("Pong!")),
-          );
+          ```ts {9-13}
+          const ping = SlashCommand.global("ping", "Check latency")
+            .handle(() =>
+              Effect.succeed(InteractionResponse.reply("Pong!")),
+            );
 
           const router = InteractionRouter.make({ commands: [ping] });
 
@@ -111,16 +126,19 @@ Effecord is a composable Discord library built on Effect, not a rigid bot framew
           ```
         </TabItem>
         <TabItem label="Gateway Server">
-          ```ts {8-11}
-          const ping = SlashCommand.global("ping", "Check latency").handle(() =>
-            Effect.succeed(InteractionResponse.reply("Pong!")),
-          );
+          ```ts {9-13}
+          const ping = SlashCommand.global("ping", "Check latency")
+            .handle(() =>
+              Effect.succeed(InteractionResponse.reply("Pong!")),
+            );
 
           const router = InteractionRouter.make({ commands: [ping] });
 
           // Or run the exact same router on a multi-shard Gateway bot
-          await DiscordClient.run(handleGatewayInteractions(router), {
+          const bot = handleGatewayInteractions(router);
+          await DiscordClient.run(bot, {
             intents: GatewayIntentBitSet.of("Guilds"),
+            events: GatewayEventBitSet.of("InteractionCreate"),
           });
           ```
         </TabItem>
@@ -138,16 +156,7 @@ Effecord is a composable Discord library built on Effect, not a rigid bot framew
       </p>
     </div>
     <div class="feature-visual">
-      <FileTree>
-        - effecord/
-          - interactions Slash commands, routers &amp; HTTP webhooks
-            - fast Zero-overhead edge interaction decoder
-          - builders Embeds, buttons, select menus &amp; layouts
-          - rest Rate-limited Discord API client
-          - gateway Multi-shard WebSocket client &amp; supervision
-          - cache Pluggable in-memory &amp; Redis-ready store
-          - model/ Granular Discord v10 schemas
-      </FileTree>
+      <SubpathTree />
     </div>
   </section>
 
