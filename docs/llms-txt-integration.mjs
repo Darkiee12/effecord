@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -7,6 +7,14 @@ const SECTION_ORDER = [
   { dir: "architecture", heading: "Architecture" },
   { dir: "reference", heading: "Module Overviews" },
   { dir: "guides", heading: "Guides & Examples" },
+];
+
+const SKILL_FILES = [
+  "SKILL.md",
+  "references/gateway-bots.md",
+  "references/cloudflare-workers.md",
+  "references/builders-and-interactions.md",
+  "references/rest-cache-observability.md",
 ];
 
 function parseFrontmatter(raw) {
@@ -22,17 +30,79 @@ function parseFrontmatter(raw) {
   return { title: get("title"), description: get("description"), body };
 }
 
-function cleanMdxBody(body) {
-  return body
+function stripLeadingIndent(line, indent) {
+  if (indent === 0) return line;
+  let count = 0;
+  while (count < indent && count < line.length && line[count] === " ") {
+    count += 1;
+  }
+  return line.slice(count);
+}
+
+function cleanOutsideFenceBlock(text, siteOrigin, basePath) {
+  const escapedBase = basePath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const relativeLinkPattern = new RegExp(`\\]\\((${escapedBase}\\/[^)]*)\\)`, "g");
+
+  return text
     .replace(/^import\s+[\s\S]*?from\s+["'][^"']+["'];?\s*$/gm, "")
     .replace(/<\/?(?:Tabs|FileTree|CardGrid|Card|LinkCard|Aside)[^>]*>/g, "")
     .replace(/<TabItem\s+label=["']([^"']+)["'][^>]*>/g, "\n**$1**\n")
     .replace(/<\/TabItem>/g, "")
+    .replace(relativeLinkPattern, `](${siteOrigin}$1)`);
+}
+
+function cleanMdxBody(body, siteOrigin, basePath) {
+  const lines = body.split(/\r?\n/);
+  const output = [];
+  let outsideBuffer = [];
+  let inFence = false;
+  let fenceMarker = "";
+  let fenceIndent = 0;
+
+  const flushOutside = () => {
+    if (outsideBuffer.length === 0) return;
+    const cleaned = cleanOutsideFenceBlock(outsideBuffer.join("\n"), siteOrigin, basePath)
+      .split("\n")
+      .map((line) => line.replace(/^\s{2,}(?=\*\*|- |\d+\. |#)/, ""));
+    output.push(...cleaned);
+    outsideBuffer = [];
+  };
+
+  for (const line of lines) {
+    if (!inFence) {
+      const openMatch = line.match(/^(\s*)(`{3,}|~{3,})(.*)$/);
+      if (openMatch) {
+        flushOutside();
+        inFence = true;
+        fenceIndent = openMatch[1].length;
+        fenceMarker = openMatch[2];
+        const info = openMatch[3].trim().replace(/\s+\S+=\S+/g, "").trim();
+        output.push(`${fenceMarker}${info}`);
+      } else {
+        outsideBuffer.push(line);
+      }
+    } else {
+      const closePattern = new RegExp(`^\\s*${fenceMarker[0]}{${fenceMarker.length},}\\s*$`);
+      if (closePattern.test(line)) {
+        output.push(fenceMarker);
+        inFence = false;
+        fenceMarker = "";
+        fenceIndent = 0;
+      } else {
+        output.push(stripLeadingIndent(line, fenceIndent));
+      }
+    }
+  }
+
+  flushOutside();
+
+  return output
+    .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
 
-function collectSectionDocs(docsRoot, sectionDir, baseUrl) {
+function collectSectionDocs(docsRoot, sectionDir, baseUrl, siteOrigin, basePath) {
   const fullDir = join(docsRoot, sectionDir);
   let entries = [];
   try {
@@ -54,13 +124,31 @@ function collectSectionDocs(docsRoot, sectionDir, baseUrl) {
         description,
         url,
         slug,
-        body: cleanMdxBody(body),
+        body: cleanMdxBody(body, siteOrigin, basePath),
       };
     });
 }
 
+function collectSkillReferenceDocs(repoRoot) {
+  const skillRoot = join(repoRoot, ".agents", "skills", "effecord");
+  const docs = [];
+  for (const relPath of SKILL_FILES) {
+    const fullPath = join(skillRoot, relPath);
+    if (!existsSync(fullPath)) continue;
+    const raw = readFileSync(fullPath, "utf8");
+    const { body } = parseFrontmatter(raw);
+    docs.push({
+      relPath,
+      body: body.trim(),
+    });
+  }
+  return docs;
+}
+
 export default function llmsTxtIntegration({ siteUrl, basePath, title, description }) {
-  const baseUrl = `${siteUrl.replace(/\/$/, "")}${basePath.replace(/\/$/, "")}`;
+  const siteOrigin = siteUrl.replace(/\/$/, "");
+  const normalizedBasePath = basePath.replace(/\/$/, "");
+  const baseUrl = `${siteOrigin}${normalizedBasePath}`;
 
   return {
     name: "effecord-llms-txt",
@@ -68,18 +156,21 @@ export default function llmsTxtIntegration({ siteUrl, basePath, title, descripti
       "astro:build:done": ({ dir }) => {
         const outDir = fileURLToPath(dir);
         const docsRoot = fileURLToPath(new URL("./src/content/docs", import.meta.url));
+        const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
         const sections = SECTION_ORDER.map((section) => ({
           heading: section.heading,
-          docs: collectSectionDocs(docsRoot, section.dir, baseUrl),
+          docs: collectSectionDocs(docsRoot, section.dir, baseUrl, siteOrigin, normalizedBasePath),
         })).filter((section) => section.docs.length > 0);
+
+        const skillDocs = collectSkillReferenceDocs(repoRoot);
 
         const indexLines = [
           `# ${title}`,
           "",
           `> ${description}`,
           "",
-          `- [Full Documentation (llms-full.txt)](${baseUrl}/llms-full.txt): Complete guides, architecture docs, and module overviews in a single Markdown file.`,
+          `- [Full Documentation (llms-full.txt)](${baseUrl}/llms-full.txt): Complete guides, architecture docs, module overviews, and verified API quick reference in a single Markdown file.`,
           `- [API Reference](${baseUrl}/api/readme/): Generated TypeDoc reference for every Effecord export.`,
           `- Agent Skill install: \`bunx skills add Darkiee12/effecord\``,
           "",
@@ -111,6 +202,20 @@ export default function llmsTxtIntegration({ siteUrl, basePath, title, descripti
             );
           }
           indexLines.push("");
+        }
+
+        if (skillDocs.length > 0) {
+          fullChunks.push(
+            `---`,
+            "",
+            `# Verified Agent Skill & API Quick Reference`,
+            "",
+            `Source: .agents/skills/effecord/ (bundled for single-file LLM context)`,
+            "",
+          );
+          for (const skillDoc of skillDocs) {
+            fullChunks.push(`<!-- ${skillDoc.relPath} -->`, "", skillDoc.body, "");
+          }
         }
 
         writeFileSync(join(outDir, "llms.txt"), indexLines.join("\n").trimEnd() + "\n", "utf8");
