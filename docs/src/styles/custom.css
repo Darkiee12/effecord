@@ -426,8 +426,9 @@ starlight-tabs [role="tab"][aria-selected="true"] {
   transform: translateY(-1px);
 }
 
-/* Cards & pagination links */
+/* Cards, link cards & pagination links */
 .card,
+.sl-link-card,
 .pagination-links a {
   border-radius: 0.75rem;
   border-color: var(--sl-color-hairline-light);
@@ -438,10 +439,15 @@ starlight-tabs [role="tab"][aria-selected="true"] {
 }
 
 .card:hover,
+.sl-link-card:hover,
 .pagination-links a:hover {
-  border-color: var(--eff-accent-border);
+  border-color: var(--eff-accent) !important;
   background-color: var(--eff-hover-bg);
   transform: translateY(-2px);
+}
+
+.sl-link-card:hover .icon {
+  color: var(--eff-accent);
 }
 
 .expressive-code pre {
