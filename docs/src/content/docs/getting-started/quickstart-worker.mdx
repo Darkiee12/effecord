@@ -131,6 +131,21 @@ Add the Cloudflare CLI (`cf`) as a local dev dependency so both CLI commands and
     pnpm add --save-dev cf
     ```
   </TabItem>
+  <TabItem label="Bun">
+    ```bash
+    bun add --dev cf
+    ```
+  </TabItem>
+  <TabItem label="Deno">
+    ```bash
+    deno add --dev npm:cf
+    ```
+  </TabItem>
+  <TabItem label="vlt">
+    ```bash
+    vlt install --save-dev cf
+    ```
+  </TabItem>
 </Tabs>
 
 Create `cloudflare.config.ts` (with `"type": "module"` in `package.json`):
@@ -203,6 +218,42 @@ Run locally, sign in, upload secrets, and deploy:
     pnpm exec cf workers secrets update DISCORD_PUBLIC_KEY --worker effecord-worker
     pnpm exec cf workers secrets update DISCORD_TOKEN --worker effecord-worker
     pnpm exec cf deploy
+    ```
+  </TabItem>
+  <TabItem label="Bun">
+    ```bash
+    # Local development (reads .dev.vars)
+    bunx cf dev
+
+    # Sign in, upload secrets, and deploy
+    bunx cf auth login
+    bunx cf workers secrets update DISCORD_PUBLIC_KEY --worker effecord-worker
+    bunx cf workers secrets update DISCORD_TOKEN --worker effecord-worker
+    bunx cf deploy
+    ```
+  </TabItem>
+  <TabItem label="Deno">
+    ```bash
+    # Local development (reads .dev.vars)
+    deno run -A npm:cf dev
+
+    # Sign in, upload secrets, and deploy
+    deno run -A npm:cf auth login
+    deno run -A npm:cf workers secrets update DISCORD_PUBLIC_KEY --worker effecord-worker
+    deno run -A npm:cf workers secrets update DISCORD_TOKEN --worker effecord-worker
+    deno run -A npm:cf deploy
+    ```
+  </TabItem>
+  <TabItem label="vlt">
+    ```bash
+    # Local development (reads .dev.vars)
+    vlx cf dev
+
+    # Sign in, upload secrets, and deploy
+    vlx cf auth login
+    vlx cf workers secrets update DISCORD_PUBLIC_KEY --worker effecord-worker
+    vlx cf workers secrets update DISCORD_TOKEN --worker effecord-worker
+    vlx cf deploy
     ```
   </TabItem>
 </Tabs>

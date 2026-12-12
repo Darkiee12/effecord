@@ -164,6 +164,15 @@ Start the bot from your project root using your preferred runtime:
     deno run --env-file=.env --allow-env --allow-net src/index.ts
     ```
   </TabItem>
+  <TabItem label="vlt">
+    ```bash
+    # Node.js 22.18+ / 24+ (built-in TypeScript stripping)
+    node --env-file=.env src/index.ts
+
+    # Or with local tsx via vlt
+    vlx tsx --env-file=.env src/index.ts
+    ```
+  </TabItem>
 </Tabs>
 
 ## Enabling the Tiered Cache
