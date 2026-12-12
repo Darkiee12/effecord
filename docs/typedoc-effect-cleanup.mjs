@@ -232,8 +232,8 @@ const formatSeeUrl = (rawUrl) => {
     const last = docParts[docParts.length - 1] ?? "Documentation";
     const localHref = `${url.pathname}${url.hash}`;
     const label = hash
-      ? `Effecord Docs: ${formatSlug(last)} — ${formatSlug(hash)}`
-      : `Effecord Docs: ${formatSlug(last)}`;
+      ? `effecord Docs: ${formatSlug(last)} — ${formatSlug(hash)}`
+      : `effecord Docs: ${formatSlug(last)}`;
     return `[${label}](${localHref})`;
   }
 
