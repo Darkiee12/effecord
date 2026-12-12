@@ -205,7 +205,7 @@ const dtsCount = await rewriteDistFiles("**/*.d.ts");
 // 5. Copy src/ into dist/src/ and rewrite .js.map / .d.ts.map sources so Go-to-Definition resolves inside the published package
 const SourceMapManifest = Schema.fromJsonString(
   Schema.Struct({
-    version: Schema.Number,
+    version: Schema.Finite,
     file: Schema.optionalKey(Schema.String),
     sourceRoot: Schema.optionalKey(Schema.String),
     sources: Schema.Array(Schema.String),
