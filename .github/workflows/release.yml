@@ -173,11 +173,10 @@ jobs:
           name: release-artifacts
           path: release-artifacts
 
-      - name: Setup Node.js (for npm provenance)
+      - name: Setup Node.js (npm 11+ for Trusted Publishing OIDC)
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
-          registry-url: "https://registry.npmjs.org"
+          node-version: "24"
 
       - name: Create or update GitHub Release
         env:
@@ -194,13 +193,8 @@ jobs:
             gh release create "${TAG}" "${TARBALL}" "${SUMS}" --title "effecord ${TAG}" --notes-file "${NOTES}"
           fi
 
-      - name: Publish to npm (when NPM_TOKEN is configured)
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Publish to npm via Trusted Publishing (OIDC)
         run: |
           TARBALL="release-artifacts/effecord-${{ needs.validate.outputs.version }}.tgz"
-          if [[ -n "${NODE_AUTH_TOKEN}" ]]; then
-            npm publish "${TARBALL}" --access public --provenance
-          else
-            echo "NPM_TOKEN secret is not set; skipping npm publish."
-          fi
+          npm --version
+          npm publish "${TARBALL}" --access public --provenance
