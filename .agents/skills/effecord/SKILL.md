@@ -17,7 +17,7 @@ Effecord is a composable Discord API v10 library built on **Effect v4** (`effect
 
 - Effecord concise index: `https://darkiee12.github.io/effecord/llms.txt`
 - Effecord complete Markdown bundle: `https://darkiee12.github.io/effecord/llms-full.txt`
-- Effecord API Reference: `https://darkiee12.github.io/effecord/api/readme/`
+- Effecord API Reference: `https://darkiee12.github.io/effecord/api/`
 - Discord API v10 docs: `https://discord.com/developers/docs/intro`
 
 ## Core Rules & Type Conventions
