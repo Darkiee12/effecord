@@ -1,11 +1,28 @@
 /**
  * Discord v10 domain models, branded Snowflake IDs, and Effect `Schema` codecs.
  *
- * Re-exports core entity schemas (`Guild`, `Channel`, `Message`, `User`, `Role`,
- * `Interaction`, `Permission`, `Snowflake`) directly at the top level and exposes
- * every Discord resource domain as a namespaced module (`*Models`).
+ * Re-exports core entity schemas ({@link Guild}, {@link Channel}, {@link Message}, {@link User},
+ * {@link Role}, {@link Interaction}, {@link Permission}, {@link Snowflake}) directly at the top
+ * level and exposes every Discord resource domain as a namespaced module (`*Models`).
+ *
+ * @example
+ * ```ts
+ * import { Effect, Schema } from "effect";
+ * import { Permission, Snowflake, User } from "effecord/model";
+ *
+ * const program = Effect.gen(function* () {
+ *   const user = yield* Schema.decodeUnknownEffect(User)(rawUserJson);
+ *   const createdAt = Snowflake.getTimestamp(user.id);
+ *   const modPerms = Permission.of("ManageMessages", "KickMembers");
+ *
+ *   return { username: user.username, createdAt, canKick: modPerms.has("KickMembers") };
+ * });
+ * ```
  *
  * @see https://discord.com/developers/docs/reference
+ * @see https://discord.com/developers/docs/topics/permissions
+ * @see https://discord.com/developers/docs/reference#snowflakes
+ * @see https://darkiee12.github.io/effecord/reference/models-and-bitsets/
  * @module
  */
 export { ApplicationIntegrationType } from "#model/application";

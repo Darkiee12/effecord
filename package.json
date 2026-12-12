@@ -1,7 +1,7 @@
 {
   "name": "effecord",
   "version": "0.1.0",
-  "description": "Effect v4 client for the Discord API v10 — schema-validated REST, multi-shard Gateway, compile-time bounded builders, HTTP/Gateway interactions, and tiered caching.",
+  "description": "A type-safe Discord API library built on Effect, for both Gateway bots and serverless HTTP interactions.",
   "keywords": [
     "bun",
     "cloudflare-workers",

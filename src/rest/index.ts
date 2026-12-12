@@ -7,8 +7,20 @@
  * {@link DiscordApiError}, {@link Multipart}, high-level ops (`ChannelOps`,
  * `MessageOps`, `UserOps`), and all REST request/response payload schemas.
  *
+ * @example
+ * ```ts
+ * import { Effect, Redacted } from "effect";
+ * import { DiscordRest } from "effecord/rest";
+ *
+ * const program = Effect.gen(function* () {
+ *   const rest = yield* DiscordRest;
+ *   return yield* rest.users.getCurrent();
+ * }).pipe(Effect.provide(DiscordRest.layerFetch(Redacted.make("your-bot-token"))));
+ * ```
+ *
  * @see https://discord.com/developers/docs/reference
  * @see https://discord.com/developers/docs/topics/rate-limits
+ * @see https://darkiee12.github.io/effecord/reference/rest-and-ratelimiter/
  * @module
  */
 export { editChannel, type ChannelEditedFor, type ChannelEditedMap } from "./channel-ops";

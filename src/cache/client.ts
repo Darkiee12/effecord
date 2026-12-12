@@ -1,14 +1,17 @@
 /**
  * High-level {@link DiscordCache} Effect service providing typed lookups,
- * cache-or-REST fallbacks (`getOrFetch*`), and background Gateway dispatch
- * synchronization via `CacheUpdater`.
+ * read-through REST fallbacks (`readThrough.getGuild`, `readThrough.getChannel`,
+ * `readThrough.getUser`), and background Gateway dispatch synchronization via
+ * `CacheUpdater`.
  *
  * All storage errors surface in the Effect error channel as `CacheDriverError`
- * (and REST fallbacks additionally surface `DiscordApiError` / `HttpClientError` /
- * `Schema.SchemaError`). Background updater failures propagate through
- * `DiscordCache.awaitFailure`, which `DiscordClient.supervise` monitors automatically.
+ * (and `readThrough` fallbacks additionally surface `DiscordApiError` /
+ * `HttpClientError` / `Schema.SchemaError`). Background updater failures
+ * propagate through `DiscordCache.awaitFailure`, which `DiscordClient.supervise`
+ * monitors automatically.
  *
  * @see https://discord.com/developers/docs/events/gateway-events
+ * @see https://darkiee12.github.io/effecord/reference/cache/
  * @module
  */
 import {
@@ -406,17 +409,46 @@ const makeCache = Effect.gen(function* () {
 });
 
 /**
- * Effect `Context.Service` providing cached Discord entity stores (guilds, channels,
- * roles, members, users, messages, voice states, presences, emojis, stickers, stage
- * instances, scheduled events) synchronized with `DiscordGateway`.
+ * Effect `Context.Service` providing cached Discord entity stores (guilds,
+ * channels, roles, members, users, messages, voice states, and presences)
+ * synchronized with `DiscordGateway`.
  *
- * Layer construction fails in the Effect error channel with `InvalidCacheOptionsError`
- * or `CacheDriverError`; entity queries fail with `CacheDriverError` (plus REST errors
- * on `getOrFetch*` helpers).
+ * Layer construction fails in the Effect error channel with
+ * `InvalidCacheOptionsError` or `CacheDriverError`; entity queries fail with
+ * `CacheDriverError` (plus REST errors on `readThrough` helpers).
+ *
+ * @example
+ * ```ts
+ * import { Effect } from "effect";
+ * import { DiscordCache } from "effecord/cache";
+ * import type { ChannelId, GuildId } from "effecord/model";
+ *
+ * const cacheLayer = DiscordCache.layer({
+ *   defaultGuild: {
+ *     messages: { maxEntries: 100, ttl: "10 minutes" },
+ *   },
+ * });
+ *
+ * const lookup = (guildId: GuildId, channelId: ChannelId) =>
+ *   Effect.gen(function* () {
+ *     const cache = yield* DiscordCache;
+ *     const guild = yield* cache.getGuild(guildId);
+ *     const channel = yield* cache.readThrough.getChannel(channelId);
+ *     return { guild, channel };
+ *   });
+ * ```
+ *
+ * @see https://discord.com/developers/docs/events/gateway-events
+ * @see https://darkiee12.github.io/effecord/reference/cache/
+ * @see https://darkiee12.github.io/effecord/guides/custom-cache-drivers-and-redis/
  */
 export class DiscordCache extends Context.Service<DiscordCache, Effect.Success<typeof makeCache>>()(
   "effecord/DiscordCache",
 ) {
+  /**
+   * Build `DiscordCache` backed by in-memory drivers configured from `options`,
+   * requiring `DiscordGateway`.
+   */
   static layer = (options: CacheOptions = {}) =>
     Layer.effect(DiscordCache, makeCache).pipe(
       Layer.provide(CacheUpdater.layer),
@@ -424,6 +456,11 @@ export class DiscordCache extends Context.Service<DiscordCache, Effect.Success<t
       Layer.provide(DiscordCacheSettings.layer(options)),
     );
 
+  /**
+   * Build `DiscordCache` using a caller-provided {@link DiscordCacheDrivers}
+   * layer (such as {@link redisCacheDriversLayer}), requiring `DiscordGateway`
+   * and `DiscordCacheDrivers`.
+   */
   static layerWithDrivers = (options: CacheOptions = {}) =>
     Layer.effect(DiscordCache, makeCache).pipe(
       Layer.provide(CacheUpdater.layer),

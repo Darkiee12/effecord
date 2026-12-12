@@ -1,32 +1,42 @@
 :root {
-  /* Monochrome dark palette (zinc/neutral scale) */
+  /* Black & Gold dark theme (black majority, yellow/gold secondary) */
   --sl-color-white: #ffffff;
   --sl-color-gray-1: #f4f4f5;
   --sl-color-gray-2: #d4d4d8;
   --sl-color-gray-3: #a1a1aa;
   --sl-color-gray-4: #52525b;
   --sl-color-gray-5: #27272a;
-  --sl-color-gray-6: #18181b;
+  --sl-color-gray-6: #141417;
   --sl-color-black: #09090b;
 
-  --sl-accent-low: #18181b;
-  --sl-accent: #e4e4e7;
-  --sl-accent-high: #ffffff;
-  --sl-color-accent-low: #18181b;
-  --sl-color-accent: #e4e4e7;
-  --sl-color-accent-high: #ffffff;
+  --sl-accent-low: #2a2107;
+  --sl-accent: #eab308;
+  --sl-accent-high: #fde047;
+  --sl-color-accent-low: #2a2107;
+  --sl-color-accent: #eab308;
+  --sl-color-accent-high: #fde047;
 
   --sl-color-text: #d4d4d8;
-  --sl-color-text-accent: #ffffff;
+  --sl-color-text-accent: #facc15;
   --sl-color-text-invert: #09090b;
   --sl-color-bg: #09090b;
   --sl-color-bg-nav: #09090b;
   --sl-color-bg-sidebar: #09090b;
   --sl-color-bg-inline-code: #18181b;
-  --sl-color-bg-accent: #ffffff;
+  --sl-color-bg-accent: #facc15;
   --sl-color-hairline-light: #27272a;
   --sl-color-hairline: #1f1f23;
   --sl-color-hairline-shade: #27272a;
+
+  /* Accent & continue-reading banner tokens */
+  --eff-accent: #facc15;
+  --eff-accent-hover: #fde047;
+  --eff-accent-soft: rgba(250, 204, 21, 0.12);
+  --eff-accent-border: rgba(250, 204, 21, 0.38);
+  --eff-banner-bg: #facc15;
+  --eff-banner-bg-hover: #fde047;
+  --eff-banner-text: #09090b;
+  --eff-banner-border: #eab308;
 
   /* Layout proportions */
   --sl-sidebar-width: 16.5rem;
@@ -36,46 +46,56 @@
   /* Motion & scrollbar tokens */
   --eff-ease: cubic-bezier(0.2, 0, 0, 1);
   --eff-duration: 150ms;
-  --eff-hover-bg: rgba(255, 255, 255, 0.06);
-  --eff-active-bg: rgba(255, 255, 255, 0.09);
+  --eff-hover-bg: rgba(250, 204, 21, 0.08);
+  --eff-active-bg: rgba(250, 204, 21, 0.14);
   --eff-scrollbar-thumb: #27272a;
-  --eff-scrollbar-thumb-hover: #52525b;
+  --eff-scrollbar-thumb-hover: #ca8a04;
 }
 
 :root[data-theme="light"] {
-  --sl-color-white: #09090b;
-  --sl-color-gray-1: #18181b;
-  --sl-color-gray-2: #27272a;
-  --sl-color-gray-3: #52525b;
-  --sl-color-gray-4: #71717a;
-  --sl-color-gray-5: #d4d4d8;
-  --sl-color-gray-6: #f4f4f5;
-  --sl-color-gray-7: #fafafa;
+  /* White & Light Blue light theme (white majority, light blue secondary) */
+  --sl-color-white: #0f172a;
+  --sl-color-gray-1: #1e293b;
+  --sl-color-gray-2: #334155;
+  --sl-color-gray-3: #475569;
+  --sl-color-gray-4: #64748b;
+  --sl-color-gray-5: #cbd5e1;
+  --sl-color-gray-6: #f1f5f9;
+  --sl-color-gray-7: #f8fafc;
   --sl-color-black: #ffffff;
 
-  --sl-accent-low: #f4f4f5;
-  --sl-accent: #18181b;
-  --sl-accent-high: #09090b;
-  --sl-color-accent-low: #f4f4f5;
-  --sl-color-accent: #18181b;
-  --sl-color-accent-high: #09090b;
+  --sl-accent-low: #e0f2fe;
+  --sl-accent: #38bdf8;
+  --sl-accent-high: #0284c7;
+  --sl-color-accent-low: #e0f2fe;
+  --sl-color-accent: #38bdf8;
+  --sl-color-accent-high: #0284c7;
 
-  --sl-color-text: #27272a;
-  --sl-color-text-accent: #09090b;
+  --sl-color-text: #1e293b;
+  --sl-color-text-accent: #0284c7;
   --sl-color-text-invert: #ffffff;
   --sl-color-bg: #ffffff;
   --sl-color-bg-nav: #ffffff;
-  --sl-color-bg-sidebar: #fafafa;
-  --sl-color-bg-inline-code: #f4f4f5;
-  --sl-color-bg-accent: #09090b;
-  --sl-color-hairline-light: #e4e4e7;
-  --sl-color-hairline: #e4e4e7;
-  --sl-color-hairline-shade: #e4e4e7;
+  --sl-color-bg-sidebar: #f8fafc;
+  --sl-color-bg-inline-code: #f0f9ff;
+  --sl-color-bg-accent: #bae6fd;
+  --sl-color-hairline-light: #e2e8f0;
+  --sl-color-hairline: #e2e8f0;
+  --sl-color-hairline-shade: #e2e8f0;
 
-  --eff-hover-bg: rgba(9, 9, 11, 0.05);
-  --eff-active-bg: rgba(9, 9, 11, 0.08);
-  --eff-scrollbar-thumb: #d4d4d8;
-  --eff-scrollbar-thumb-hover: #a1a1aa;
+  --eff-accent: #0284c7;
+  --eff-accent-hover: #0369a1;
+  --eff-accent-soft: rgba(56, 189, 248, 0.16);
+  --eff-accent-border: rgba(56, 189, 248, 0.5);
+  --eff-banner-bg: #bae6fd;
+  --eff-banner-bg-hover: #7dd3fc;
+  --eff-banner-text: #0c4a6e;
+  --eff-banner-border: #7dd3fc;
+
+  --eff-hover-bg: rgba(56, 189, 248, 0.12);
+  --eff-active-bg: rgba(56, 189, 248, 0.2);
+  --eff-scrollbar-thumb: #cbd5e1;
+  --eff-scrollbar-thumb-hover: #38bdf8;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -111,7 +131,7 @@ header.header {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Thin, dark-themed sidebar & TOC scrollbars                                 */
+/* Thin themed sidebar & TOC scrollbars                                       */
 /* -------------------------------------------------------------------------- */
 .sidebar-pane,
 .right-sidebar {
@@ -147,11 +167,16 @@ header.header {
 .site-title {
   color: var(--sl-color-white);
   letter-spacing: -0.02em;
-  transition: opacity var(--eff-duration) var(--eff-ease);
+  transition: color var(--eff-duration) var(--eff-ease);
 }
 
 .site-title:hover {
-  opacity: 0.78;
+  color: var(--eff-accent);
+}
+
+.header-nav-link.active {
+  color: var(--eff-accent) !important;
+  background-color: var(--eff-accent-soft) !important;
 }
 
 site-search button[data-open-modal] {
@@ -164,7 +189,7 @@ site-search button[data-open-modal] {
 }
 
 site-search button[data-open-modal]:hover {
-  border-color: var(--sl-color-gray-4);
+  border-color: var(--eff-accent-border);
   background-color: var(--eff-hover-bg);
   color: var(--sl-color-white);
 }
@@ -179,7 +204,7 @@ site-search button[data-open-modal]:hover {
 }
 
 .social-icons a:hover {
-  color: var(--sl-color-white);
+  color: var(--eff-accent);
   background-color: var(--eff-hover-bg);
 }
 
@@ -191,7 +216,7 @@ starlight-theme-select label {
 }
 
 starlight-theme-select label:hover {
-  color: var(--sl-color-white);
+  color: var(--eff-accent);
   background-color: var(--eff-hover-bg);
 }
 
@@ -228,7 +253,7 @@ starlight-theme-select label:hover {
 .sidebar-pane a[aria-current="page"],
 .sidebar-pane a[aria-current="page"]:hover,
 .sidebar-pane a[aria-current="page"]:focus-visible {
-  color: var(--sl-color-white);
+  color: var(--eff-accent);
   background-color: var(--eff-active-bg);
   font-weight: 600;
   transform: none;
@@ -266,14 +291,14 @@ starlight-toc a:hover,
 starlight-toc a:focus-visible {
   color: var(--sl-color-white);
   background-color: var(--eff-hover-bg);
-  border-inline-start-color: var(--sl-color-gray-4);
+  border-inline-start-color: var(--eff-accent-border);
 }
 
 starlight-toc a[aria-current="true"],
 starlight-toc a[aria-current="true"]:hover {
-  color: var(--sl-color-white);
+  color: var(--eff-accent);
   font-weight: 500;
-  border-inline-start-color: var(--sl-color-white);
+  border-inline-start-color: var(--eff-accent);
   background-color: transparent;
 }
 
@@ -283,7 +308,7 @@ starlight-toc a[aria-current="true"]:hover {
 .sl-markdown-content a:not(:where(.not-content *)) {
   color: var(--sl-color-white);
   text-decoration: underline;
-  text-decoration-color: var(--sl-color-gray-4);
+  text-decoration-color: var(--eff-accent-border);
   text-underline-offset: 3px;
   transition:
     color var(--eff-duration) var(--eff-ease),
@@ -291,7 +316,8 @@ starlight-toc a[aria-current="true"]:hover {
 }
 
 .sl-markdown-content a:hover:not(:where(.not-content *)) {
-  text-decoration-color: var(--sl-color-white);
+  color: var(--eff-accent);
+  text-decoration-color: var(--eff-accent);
 }
 
 .sl-markdown-content code:not(:where(.not-content *)) {
@@ -307,7 +333,7 @@ starlight-toc a[aria-current="true"]:hover {
   padding: 0.05rem 0.2rem;
 }
 
-/* Monochrome tabs */
+/* Accent tabs */
 starlight-tabs [role="tab"] {
   transition:
     color var(--eff-duration) var(--eff-ease),
@@ -321,37 +347,37 @@ starlight-tabs [role="tab"]:hover {
 }
 
 starlight-tabs [role="tab"][aria-selected="true"] {
-  color: var(--sl-color-white);
-  border-color: var(--sl-color-white);
+  color: var(--eff-accent);
+  border-color: var(--eff-accent);
 }
 
-/* Hero (subtle monochrome glow) */
+/* Hero (subtle gold glow on black in dark mode; sky blue glow on white in light mode) */
 [data-has-hero] .page {
   background: radial-gradient(
-    ellipse 70% 40% at 50% -10%,
-    rgba(255, 255, 255, 0.06),
+    ellipse 75% 45% at 50% -10%,
+    rgba(250, 204, 21, 0.11),
     transparent 70%
   );
 }
 
-:root[data-theme="light"] [data-has-hero] .page {
+:root[data-theme="light"][data-has-hero] .page {
   background: radial-gradient(
-    ellipse 70% 40% at 50% -10%,
-    rgba(9, 9, 11, 0.04),
+    ellipse 75% 45% at 50% -10%,
+    rgba(56, 189, 248, 0.18),
     transparent 70%
   );
 }
 
 [data-has-hero] .hero h1 {
-  background: linear-gradient(135deg, #ffffff 20%, #a1a1aa 100%);
+  background: linear-gradient(135deg, #ffffff 18%, #fde047 68%, #eab308 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
   letter-spacing: -0.03em;
 }
 
-:root[data-theme="light"] [data-has-hero] .hero h1 {
-  background: linear-gradient(135deg, #09090b 20%, #52525b 100%);
+:root[data-theme="light"][data-has-hero] .hero h1 {
+  background: linear-gradient(135deg, #0f172a 18%, #0284c7 75%, #38bdf8 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -359,16 +385,19 @@ starlight-tabs [role="tab"][aria-selected="true"] {
 
 /* Primary action button */
 .sl-link-button.primary {
-  background-color: var(--sl-color-white);
-  border-color: var(--sl-color-white);
-  color: var(--sl-color-black);
+  background-color: var(--eff-banner-bg);
+  border-color: var(--eff-banner-border);
+  color: var(--eff-banner-text);
+  font-weight: 600;
   transition:
-    opacity var(--eff-duration) var(--eff-ease),
+    background-color var(--eff-duration) var(--eff-ease),
+    border-color var(--eff-duration) var(--eff-ease),
     transform var(--eff-duration) var(--eff-ease);
 }
 
 .sl-link-button.primary:hover {
-  opacity: 0.88;
+  background-color: var(--eff-banner-bg-hover);
+  border-color: var(--eff-banner-bg-hover);
   transform: translateY(-1px);
 }
 
@@ -382,6 +411,7 @@ starlight-tabs [role="tab"][aria-selected="true"] {
 
 .sl-link-button.minimal:hover,
 .sl-link-button.secondary:hover {
+  border-color: var(--eff-accent-border);
   background-color: var(--eff-hover-bg);
   transform: translateY(-1px);
 }
@@ -399,7 +429,7 @@ starlight-tabs [role="tab"][aria-selected="true"] {
 
 .card:hover,
 .pagination-links a:hover {
-  border-color: var(--sl-color-gray-4);
+  border-color: var(--eff-accent-border);
   background-color: var(--eff-hover-bg);
   transform: translateY(-2px);
 }
@@ -420,4 +450,96 @@ starlight-tabs [role="tab"][aria-selected="true"] {
     transition-duration: 0.01ms !important;
     transform: none !important;
   }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Sidebar topic icons: optical height alignment between open-book & {}       */
+/* -------------------------------------------------------------------------- */
+.starlight-sidebar-topics li:nth-child(2) .starlight-sidebar-topics-icon svg {
+  transform: scale(0.76);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Landing page feature showcase (copy + visual proof rows)                   */
+/* -------------------------------------------------------------------------- */
+.feature-showcase {
+  display: flex;
+  flex-direction: column;
+  gap: 2.5rem;
+  margin-block: 2rem 3rem;
+}
+
+.feature-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.5rem;
+  align-items: center;
+  padding: 1.5rem;
+  border: 1px solid var(--sl-color-hairline-light);
+  border-radius: 0.85rem;
+  background-color: rgba(250, 204, 21, 0.02);
+}
+
+:root[data-theme="light"] .feature-row {
+  background-color: #f8fafc;
+}
+
+.feature-copy h3 {
+  margin-top: 0;
+  font-size: 1.35rem;
+  letter-spacing: -0.02em;
+  color: var(--sl-color-white);
+}
+
+.feature-copy p {
+  margin-top: 0.75rem;
+  color: var(--sl-color-gray-2);
+  line-height: 1.65;
+}
+
+.feature-visual {
+  min-width: 0;
+}
+
+.feature-visual .expressive-code {
+  margin-top: 0;
+}
+
+.feature-visual starlight-file-tree {
+  margin-top: 0;
+}
+
+@media (min-width: 56rem) {
+  .feature-row {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.15fr);
+    gap: 2.25rem;
+    padding: 2rem;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Quick install (For humans / For agents) box on landing page                */
+/* -------------------------------------------------------------------------- */
+.quick-install-box {
+  max-width: 44rem;
+  margin-inline: auto;
+  margin-block: 0 3rem;
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--sl-color-hairline-light);
+  border-radius: 0.85rem;
+  background-color: rgba(250, 204, 21, 0.02);
+}
+
+:root[data-theme="light"] .quick-install-box {
+  background-color: #f8fafc;
+}
+
+.quick-install-box > starlight-tabs {
+  margin-top: 0;
+}
+
+.quick-install-note {
+  margin-top: 0.75rem;
+  font-size: var(--sl-text-sm);
+  color: var(--sl-color-gray-3);
 }

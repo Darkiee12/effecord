@@ -8,13 +8,35 @@
  *
  * **Error vs Throw semantics:** Synchronous `.build()` methods and strict component
  * constructors (`actionRow`, `stringSelect`, `section`, `mediaGallery`, `container`,
- * `withAccentColor`, etc.) `@throws` `EmbedValidationError`, `ComponentValidationError`,
- * or `ModalValidationError` on invalid input. Use `*Result()`, `*Effect()`, or `*Of()`
+ * `withAccentColor`, etc.) `@throws` {@link EmbedValidationError}, {@link ComponentValidationError},
+ * or {@link ModalValidationError} on invalid input. Use `*Result()`, `*Effect()`, or `*Of()`
  * variants for non-throwing `Result` / `Effect` error handling.
+ *
+ * @example
+ * ```ts
+ * import { Components, EmbedBuilder, MessageBuilder } from "effecord/builders";
+ *
+ * const embed = EmbedBuilder.make({
+ *   title: "Deployment Complete",
+ *   description: "Worker rolled out across all edge regions.",
+ *   color: "#57f287",
+ * }).field("Region", "Global", true);
+ *
+ * const row = Components.actionRow(
+ *   Components.primaryButton({ customId: "deploy:logs", label: "View Logs" }),
+ *   Components.linkButton({ url: "https://status.example.com", label: "Status" }),
+ * );
+ *
+ * const payload = MessageBuilder.content("Release `v1.4.0` is live.")
+ *   .embed(embed)
+ *   .component(row)
+ *   .build();
+ * ```
  *
  * @see https://discord.com/developers/docs/components/reference
  * @see https://discord.com/developers/docs/resources/message#embed-object
  * @see https://discord.com/developers/docs/interactions/receiving-and-responding#interaction-response-object-modal
+ * @see https://darkiee12.github.io/effecord/reference/builders/
  * @module
  */
 export * from "./bounds";

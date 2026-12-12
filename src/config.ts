@@ -5,7 +5,28 @@
  * `DiscordRest` and `DiscordGateway` to resolve the bot token, Gateway intents,
  * sharding topology, transport compression, and REST rate-limit overrides.
  *
+ * @example
+ * ```ts
+ * import { Redacted } from "effect";
+ * import { DiscordConfig } from "effecord/config";
+ * import { GatewayIntentBitSet } from "effecord/gateway";
+ *
+ * const envConfigLayer = DiscordConfig.fromEnv({
+ *   intents: GatewayIntentBitSet.of("Guilds", "GuildMessages"),
+ *   rest: { globalRateLimit: 50 },
+ * });
+ *
+ * const explicitConfigLayer = DiscordConfig.layer({
+ *   token: Redacted.make("your-bot-token"),
+ *   intents: GatewayIntentBitSet.of("Guilds"),
+ *   shardCount: 2,
+ *   shardRange: { start: 0, end: 2 },
+ * });
+ * ```
+ *
  * @see https://discord.com/developers/docs/reference
+ * @see https://discord.com/developers/docs/events/gateway#gateway-intents
+ * @see https://darkiee12.github.io/effecord/reference/core-and-client/
  * @module
  */
 import { Config, Context, type Effect, Layer, Option, type Redacted } from "effect";
@@ -156,6 +177,25 @@ const values = (options: DiscordConfigOptions) => {
 /**
  * Effect `Context.Service` providing normalized Discord bot credentials, Gateway
  * settings, and REST overrides to `DiscordRest` and `DiscordGateway`.
+ *
+ * @example
+ * ```ts
+ * import { Effect } from "effect";
+ * import { DiscordConfig } from "effecord/config";
+ * import { GatewayIntentBitSet } from "effecord/gateway";
+ *
+ * const configLayer = DiscordConfig.fromEnv({
+ *   intents: GatewayIntentBitSet.of("Guilds"),
+ * });
+ *
+ * const program = Effect.gen(function* () {
+ *   const config = yield* DiscordConfig;
+ *   return config.compression;
+ * }).pipe(Effect.provide(configLayer));
+ * ```
+ *
+ * @see https://discord.com/developers/docs/reference
+ * @see https://darkiee12.github.io/effecord/reference/core-and-client/
  */
 export class DiscordConfig extends Context.Service<DiscordConfig, ReturnType<typeof values>>()(
   "effecord/DiscordConfig",

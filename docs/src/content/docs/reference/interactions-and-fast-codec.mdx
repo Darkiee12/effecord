@@ -14,8 +14,9 @@ Effecord's interaction layer is completely transport-agnostic: define your comma
 Scope commands with `SlashCommand.global`, `SlashCommand.guild`, or `SlashCommand.dm`. Leaf options and subcommands are mutually exclusive at compile time:
 
 - **Option methods:** `.string`, `.integer`, `.number`, `.boolean`, `.user`, `.channel`, `.role`, `.mentionable`, `.attachment`
+- **Choices & bounds:** `.string`, `.integer`, and `.number` accept `choices: [{ name: "Low", value: "low" }, ...]` (plus `minLength`/`maxLength` or `minValue`/`maxValue`). Passing `{ required: true }` types the option as `T`; omitting it types the option as `Option.Option<T>`.
 - **Inline autocomplete:** attach an `autocomplete` handler directly on `.string`, `.integer`, or `.number` options.
-- **Subcommands:** compose modularly with `.subcommand(SlashSubcommand.make(...))` and `.group(SlashSubcommandGroup.make(...))`.
+- **Subcommands:** compose modularly with `.subcommand(SlashSubcommand.make(...))` and `.group(SlashSubcommandGroup.make(...))` (end subcommand builders with `.build()`).
 
 ### Context Menus
 
@@ -23,19 +24,21 @@ Define right-click user and message context menu commands with resolved `Resolve
 
 ### Components, Modals & Autocomplete
 
-Register non-command handlers using `Component.button(...)`, `Component.select(...)`, `Modal.submit(...)` (with typed `ctx.fields` via `ModalFields`), and `Autocomplete.command(...)`.
+Register non-command handlers using `Component.button(...)`, `Component.select(...)`, `Modal.submit(...)` (with typed `ctx.fields` via `ModalFields`), and `Autocomplete.handle(...)`.
 
 ## Routing (`InteractionRouter`)
 
 Combine all routes into a single router:
 
 ```ts
+import { Effect } from "effect";
 import { InteractionRouter } from "effecord/interactions";
 
 const router = InteractionRouter.make({
   commands: [pingCommand, echoCommand],
   components: [confirmButton],
   modals: [feedbackModal],
+  autocompletes: [searchAutocomplete],
   onError: (error, interaction) => Effect.logError("Interaction failed", { error, id: interaction.id }),
 });
 ```
@@ -46,7 +49,7 @@ const router = InteractionRouter.make({
 
 - **`InteractionResponse`**: `reply`, `ephemeral`, `defer`, `deferAnd`, `deferUpdate`, `deferUpdateAnd`, `update`, `autocomplete`, `modal`, `withFiles`, `respondAnd`.
 - **`InteractionFollowup.for(ctxOrInteraction)`**: `getOriginal`, `editOriginal`, `deleteOriginal`, `send`, `get`, `edit`, `delete` (backed by `DiscordRest` with `Redacted` interaction tokens).
-- **`sendInteractionResponse`**: low-level REST helper for responding outside a router (e.g., inside a component collector).
+- **`sendInteractionResponse(target, response)`**: REST helper for responding outside a router (e.g., inside `awaitMessageComponent` — pass the interaction directly as `target` and `InteractionResponse.update(...)` as `response`).
 
 ## HTTP Adapters & Webhook Events
 
@@ -71,3 +74,11 @@ export default WebFetchHandler.worker({
 ```
 
 `fastInteractionCodec` (`decodeInteractionJsonFast` + `encodeInteractionResponseJsonFast`) bypasses Effect Schema AST traversal while preserving wire-identical JSON encoding and full inbound forward-compatibility. It intentionally omits redundant outbound length/cardinality checks in favor of compile-time builder bounds and Discord API validation.
+
+## Advanced API Reference
+
+For full option schemas, callback target types, and sync helpers, see:
+
+- [`SlashCommand`](/effecord/api/interactions/classes/slashcommand/) and [`StringOptionChoice`](/effecord/api/interactions/interfaces/stringoptionchoice/)
+- [`InteractionResponse`](/effecord/api/interactions/variables/interactionresponse/) and [`sendInteractionResponse`](/effecord/api/interactions/functions/sendinteractionresponse/)
+- [`InteractionRouter`](/effecord/api/interactions/variables/interactionrouter/)

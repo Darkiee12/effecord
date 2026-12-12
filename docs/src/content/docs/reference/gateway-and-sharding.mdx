@@ -59,10 +59,33 @@ await DiscordClient.run(bot, {
 ## Interactions, Collectors & Chunking
 
 - **`handleGatewayInteractions(router)`** — Subscribes to `InteractionCreate`, dispatches through `InteractionRouter`, sends immediate responses via `DiscordRest`, runs deferred followups strictly after ACK, and isolates defects per interaction.
-- **Collectors:** `collectInteractions`, `collectMessages`, `awaitInteraction`, `awaitMessage`, and `awaitMessageComponent` build bounded, timeout-aware interactive flows directly on `DiscordGateway`.
+- **Collectors & Waiters:** `awaitMessageComponent(messageOrId, { filter?, timeout? })`, `awaitMessage({ filter?, timeout? })`, `awaitInteraction({ filter?, timeout? })` return `Effect<Option<T>, never, DiscordGateway>` (`Option.none()` on timeout; `timeout` accepts any Effect `Duration.Input` like `"15 seconds"` or `15_000`). For multi-event streams, use `collectMessages` and `collectInteractions` (`{ filter?, max?, timeout? }`).
 - **Guild Member Chunking:** `gateway.chunkGuild(...)` (and `GuildChunker`) sends `RequestGuildMembers` and assembles `GuildMembersChunk` responses with `ChunkGuildTimeoutError` protection.
 
-## Errors & Metrics
+```ts
+import { Option } from "effect";
+import { actionRow, dangerButton } from "effecord/builders";
+import { awaitMessageComponent } from "effecord/gateway";
+import { InteractionResponse, sendInteractionResponse } from "effecord/interactions";
+import { MessageOps } from "effecord/rest";
+
+const promptMsg = yield* MessageOps.reply(message, {
+  content: "Confirm purge?",
+  components: [actionRow(dangerButton({ customId: "purge:confirm", label: "Confirm" }))],
+});
+
+const clicked = yield* awaitMessageComponent(promptMsg, {
+  filter: (interaction) => interaction.data.customId === "purge:confirm",
+  timeout: "15 seconds",
+});
+
+if (Option.isSome(clicked)) {
+  yield* sendInteractionResponse(clicked.value, InteractionResponse.update("Purge confirmed."));
+}
+```
+
+## Errors, Metrics & Advanced API
 
 - **Errors (`GatewayError`):** `GatewaySocketError`, `GatewayFatalClose`, `GatewayZombieConnection`, `GatewaySendError`, `GatewayConfigurationError`, `GatewayDiscoveryError`, `GatewayDecodeError`, `GatewayDecompressionError`.
 - **`GatewayMetrics`:** `dispatchesTotal`, `decodeErrorsTotal`, `reconnectsTotal`, and `heartbeatRttMs`, plus lifecycle spans `effecord.gateway.connect`, `effecord.gateway.identify`, and `effecord.gateway.resume`.
+- **Full API reference:** [`DiscordGateway`](/effecord/api/gateway/classes/discordgateway/), [`awaitMessageComponent`](/effecord/api/gateway/functions/awaitmessagecomponent/), [`AwaitOptions`](/effecord/api/gateway/interfaces/awaitoptions/), and [`CollectorOptions`](/effecord/api/gateway/interfaces/collectoroptions/).

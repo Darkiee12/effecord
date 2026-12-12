@@ -7,6 +7,8 @@
  * typed Effect error handling.
  *
  * @see https://discord.com/developers/docs/reference
+ * @see https://discord.com/developers/docs/topics/rate-limits
+ * @see https://darkiee12.github.io/effecord/reference/rest-and-ratelimiter/
  * @module
  */
 import { Context, Effect, Layer, Option, Redacted } from "effect";
@@ -80,7 +82,22 @@ export interface DiscordRestService extends BoundEndpoints<typeof Endpoints> {
  * Endpoint calls fail in the Effect error channel with `DiscordApiError`,
  * `HttpClientError.HttpClientError`, or `Schema.SchemaError` rather than throwing.
  *
+ * @example
+ * ```ts
+ * import { Effect, Redacted } from "effect";
+ * import { DiscordRest } from "effecord/rest";
+ * import type { ChannelId } from "effecord/model";
+ *
+ * const sendHello = (channelId: ChannelId) =>
+ *   Effect.gen(function* () {
+ *     const rest = yield* DiscordRest;
+ *     return yield* rest.messages.create({ channelId }, { content: "Hello from Effecord!" });
+ *   }).pipe(Effect.provide(DiscordRest.layerFetch(Redacted.make("your-bot-token"))));
+ * ```
+ *
  * @see https://discord.com/developers/docs/reference
+ * @see https://discord.com/developers/docs/topics/rate-limits
+ * @see https://darkiee12.github.io/effecord/reference/rest-and-ratelimiter/
  */
 export class DiscordRest extends Context.Service<DiscordRest, DiscordRestService>()(
   "effecord/DiscordRest",

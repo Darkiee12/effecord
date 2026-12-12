@@ -7,7 +7,31 @@
  * still returning typed `Schema.SchemaError` failures in the Effect error channel
  * (never throwing synchronously on malformed input).
  *
+ * @example
+ * ```ts
+ * import { Effect } from "effect";
+ * import { InteractionResponse, InteractionRouter, SlashCommand, WebFetchHandler } from "effecord/interactions";
+ * import { fastInteractionCodec } from "effecord/interactions/fast";
+ *
+ * const router = InteractionRouter.make({
+ *   commands: [
+ *     SlashCommand.global("ping", "Edge ping").handle(() =>
+ *       Effect.succeed(InteractionResponse.reply("Pong!")),
+ *     ),
+ *   ],
+ * });
+ *
+ * export default WebFetchHandler.worker({
+ *   publicKey: (env: { readonly DISCORD_PUBLIC_KEY: string }) => env.DISCORD_PUBLIC_KEY,
+ *   codec: fastInteractionCodec,
+ *   router,
+ * });
+ * ```
+ *
  * @see https://discord.com/developers/docs/interactions/receiving-and-responding#interaction-object
+ * @see https://discord.com/developers/docs/interactions/receiving-and-responding#interaction-response-object
+ * @see https://darkiee12.github.io/effecord/reference/interactions-and-fast-codec/
+ * @see https://darkiee12.github.io/effecord/getting-started/quickstart-worker/
  * @module
  */
 import {
@@ -3485,8 +3509,24 @@ const toSchemaError = (cause: unknown): Schema.SchemaError => {
 };
 
 /**
- * Fast structural JSON decoder for Discord `Interaction` payloads that bypasses Effect Schema AST walking
- * while producing identical domain types (`Redacted`, `BitSet`, `DateTime.Utc`, branded Snowflakes).
+ * Fast structural JSON decoder for Discord `Interaction` payloads that bypasses Effect Schema
+ * AST walking while producing identical domain types (`Redacted`, `BitSet`, `DateTime.Utc`,
+ * branded Snowflakes). Fails in the Effect error channel with `Schema.SchemaError` on invalid input.
+ *
+ * @example
+ * ```ts
+ * import { Effect } from "effect";
+ * import { decodeInteractionJsonFast } from "effecord/interactions/fast";
+ *
+ * const program = (rawBody: string) =>
+ *   Effect.gen(function* () {
+ *     const interaction = yield* decodeInteractionJsonFast(rawBody);
+ *     return interaction.type;
+ *   });
+ * ```
+ *
+ * @see https://discord.com/developers/docs/interactions/receiving-and-responding#interaction-object
+ * @see https://darkiee12.github.io/effecord/reference/interactions-and-fast-codec/
  */
 export const decodeInteractionJsonFast = (
   rawJson: string,
@@ -4176,7 +4216,19 @@ const encodeModalCallbackData = (data: InteractionModalCallbackData): JsonObject
 
 /**
  * Fast structural JSON encoder for Discord `CreateInteractionResponseBody` payloads that bypasses
- * Effect Schema AST walking while emitting wire-identical JSON.
+ * Effect Schema AST walking while emitting wire-identical JSON. Fails in the Effect error channel
+ * with `Schema.SchemaError` if serialization fails.
+ *
+ * @example
+ * ```ts
+ * import { InteractionResponse } from "effecord/interactions";
+ * import { encodeInteractionResponseJsonFast } from "effecord/interactions/fast";
+ *
+ * const jsonEffect = encodeInteractionResponseJsonFast(InteractionResponse.reply("Pong!"));
+ * ```
+ *
+ * @see https://discord.com/developers/docs/interactions/receiving-and-responding#interaction-response-object
+ * @see https://darkiee12.github.io/effecord/reference/interactions-and-fast-codec/
  */
 export const encodeInteractionResponseJsonFast = (
   body: CreateInteractionResponseBody,
@@ -4237,6 +4289,21 @@ export const encodeInteractionResponseJsonFast = (
  * wire-identical JSON encoding and full inbound forward-compatibility.
  *
  * Both methods fail in the Effect error channel with `Schema.SchemaError` on invalid input.
+ *
+ * @example
+ * ```ts
+ * import { WebFetchHandler } from "effecord/interactions";
+ * import { fastInteractionCodec } from "effecord/interactions/fast";
+ *
+ * export default WebFetchHandler.worker({
+ *   publicKey: (env: { readonly DISCORD_PUBLIC_KEY: string }) => env.DISCORD_PUBLIC_KEY,
+ *   codec: fastInteractionCodec,
+ *   router,
+ * });
+ * ```
+ *
+ * @see https://discord.com/developers/docs/interactions/receiving-and-responding
+ * @see https://darkiee12.github.io/effecord/reference/interactions-and-fast-codec/
  */
 export const fastInteractionCodec: InteractionCodec = {
   decodeInteractionJson: decodeInteractionJsonFast,

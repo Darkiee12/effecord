@@ -12,8 +12,23 @@
  * - `EmbedBuilder.buildResult()` returns `Result.Result<Embed, EmbedValidationError>`.
  * - `EmbedBuilder.buildEffect()` returns `Effect.Effect<Embed, EmbedValidationError>`.
  *
+ * @example
+ * ```ts
+ * import { EmbedBuilder } from "effecord/builders";
+ *
+ * const embed = EmbedBuilder.make({
+ *   title: "Release v1.0.0",
+ *   description: "All checks passed.",
+ *   color: "#57f287",
+ * })
+ *   .field("Commit", "`a1b2c3d`", true)
+ *   .timestamp(new Date())
+ *   .build();
+ * ```
+ *
  * @see https://discord.com/developers/docs/resources/message#embed-object
  * @see https://discord.com/developers/docs/resources/message#embed-object-embed-limits
+ * @see https://darkiee12.github.io/effecord/reference/builders/
  * @module
  */
 import {
@@ -64,7 +79,24 @@ const MAX_COLOR = 0xffffff;
 const HEX_COLOR_PATTERN = /^#?([0-9a-fA-F]{6})$/;
 
 /**
- * Typed validation error raised when an `EmbedBuilder` violates Discord embed limits or schema rules.
+ * Typed validation error raised when an {@link EmbedBuilder} violates Discord embed limits
+ * (such as the 6,000-character total cap, 25-field cap, or color/timestamp bounds) or schema rules.
+ *
+ * @example
+ * ```ts
+ * import { Effect } from "effect";
+ * import { EmbedBuilder } from "effecord/builders";
+ *
+ * const safeEmbed = EmbedBuilder.make({ title: "A".repeat(300) })
+ *   .buildEffect()
+ *   .pipe(
+ *     Effect.catchTag("EmbedValidationError", (err) =>
+ *       Effect.logWarning(`Invalid embed (${err.field}): ${err.reason}`),
+ *     ),
+ *   );
+ * ```
+ *
+ * @see https://discord.com/developers/docs/resources/message#embed-object-embed-limits
  */
 export class EmbedValidationError extends Schema.TaggedError<
   EmbedValidationError,
@@ -583,7 +615,27 @@ const isEmbedBuilder = <FieldSlots extends ReadonlyArray<BuilderSlot>>(
 ): value is EmbedBuilder<FieldSlots> => value instanceof EmbedBuilder;
 
 /**
- * Immutable, pipeable builder for Discord {@link Embed} payloads with compile-time field (0..25) and color bounds.
+ * Immutable, pipeable builder for Discord {@link Embed} payloads with compile-time field
+ * (0–25) and color bounds (`0..0xffffff` or `#RRGGBB` hex literals).
+ *
+ * Supports both fluent method chaining and Effect `.pipe(...)` composition via static helpers.
+ *
+ * @example
+ * ```ts
+ * import { EmbedBuilder } from "effecord/builders";
+ *
+ * const embed = EmbedBuilder.empty().pipe(
+ *   EmbedBuilder.title("System Status"),
+ *   EmbedBuilder.color("#5865f2"),
+ *   EmbedBuilder.field("API", "Operational", true),
+ *   EmbedBuilder.field("Gateway", "Operational", true),
+ *   EmbedBuilder.buildResult(),
+ * );
+ * ```
+ *
+ * @see https://discord.com/developers/docs/resources/message#embed-object
+ * @see https://discord.com/developers/docs/resources/message#embed-object-embed-limits
+ * @see https://darkiee12.github.io/effecord/reference/builders/
  */
 export class EmbedBuilder<
   FieldSlots extends ReadonlyArray<BuilderSlot> = ReadonlyArray<BuilderSlot>,
@@ -799,14 +851,19 @@ export class EmbedBuilder<
   }
 
   /**
-   * Validate and materialize a domain {@link Embed} as a `Result`.
+   * Validate and materialize a domain {@link Embed} as a non-throwing `Result`.
+   *
+   * @see https://discord.com/developers/docs/resources/message#embed-object-embed-limits
    */
   buildResult(): Result.Result<Embed, EmbedValidationError> {
     return buildDraft(this.#state);
   }
 
   /**
-   * Validate and materialize a domain {@link Embed} inside an `Effect`.
+   * Validate and materialize a domain {@link Embed} inside an `Effect`, surfacing
+   * {@link EmbedValidationError} in the typed error channel.
+   *
+   * @see https://discord.com/developers/docs/resources/message#embed-object-embed-limits
    */
   buildEffect(): Effect.Effect<Embed, EmbedValidationError> {
     return Effect.fromResult(this.buildResult());

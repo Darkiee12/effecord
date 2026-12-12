@@ -21,8 +21,32 @@
  *   `addSelectOptionsOf`, `validateMessageComponent`, `validateModalComponent`,
  *   `validateMessageComponents`) return `Result.Result<T, ComponentValidationError>` instead.
  *
+ * @example
+ * ```ts
+ * import { Components } from "effecord/builders";
+ *
+ * const row = Components.actionRow(
+ *   Components.primaryButton({ customId: "approve", label: "Approve" }),
+ *   Components.dangerButton({ customId: "reject", label: "Reject" }),
+ * );
+ *
+ * const card = Components.container(
+ *   [
+ *     Components.section(
+ *       Components.linkButton({ url: "https://status.example.com", label: "Status" }),
+ *       "## Edge Deployment",
+ *       "All workers are healthy.",
+ *     ),
+ *     Components.smallSeparator({ divider: true }),
+ *     row,
+ *   ],
+ *   { accentColor: 0x57f287 },
+ * );
+ * ```
+ *
  * @see https://discord.com/developers/docs/components/reference
  * @see https://discord.com/developers/docs/components/overview
+ * @see https://darkiee12.github.io/effecord/reference/builders/
  * @module
  */
 import { Array as Arr, Option, Predicate, Result, Schema } from "effect";
@@ -99,7 +123,21 @@ const MAX_CHECKBOX_OPTIONS = 10;
 const MAX_FILE_UPLOAD_TYPES = 10;
 
 /**
- * Failure produced when a component tree violates a Discord component constraint.
+ * Failure produced when a component tree violates a Discord component constraint
+ * (such as invalid action row cardinality, out-of-range accent color, or schema failure).
+ *
+ * @example
+ * ```ts
+ * import { Result } from "effect";
+ * import { actionRowOf } from "effecord/builders";
+ *
+ * const result = actionRowOf([]);
+ * if (Result.isFailure(result)) {
+ *   console.error(result.failure.reason);
+ * }
+ * ```
+ *
+ * @see https://discord.com/developers/docs/components/reference
  */
 export class ComponentValidationError extends Schema.TaggedError<
   ComponentValidationError,
@@ -439,7 +477,20 @@ const normalizeButtonOptions = (options: ButtonOptions): NormalizedButtonOptions
 };
 
 /**
- * Build a button from either `(style, options)` or a unified options object.
+ * Build a Discord Button component from either `(style, options)` or a unified options object.
+ *
+ * Interactive buttons (`Primary`, `Secondary`, `Success`, `Danger`) require `customId`,
+ * `Link` buttons require `url`, and `Premium` buttons require `skuId`.
+ *
+ * @example
+ * ```ts
+ * import { primaryButton, linkButton } from "effecord/builders";
+ *
+ * const confirm = primaryButton({ customId: "ticket:close", label: "Close Ticket" });
+ * const docs = linkButton({ url: "https://darkiee12.github.io/effecord/", label: "Docs" });
+ * ```
+ *
+ * @see https://discord.com/developers/docs/components/reference#button
  */
 export function button(options: ButtonConstructorOptions): ButtonComponent;
 export function button(
@@ -681,7 +732,24 @@ export interface ChannelSelectOptions extends EntitySelectOptions {
 }
 
 /**
- * Build a string select menu from a dynamically sized option array.
+ * Non-throwing constructor for a String Select menu from a dynamically sized option array,
+ * validating Discord's 1–25 option limit.
+ *
+ * @example
+ * ```ts
+ * import { Result } from "effect";
+ * import { selectOption, stringSelectOf } from "effecord/builders";
+ *
+ * const result = stringSelectOf({
+ *   customId: "role-picker",
+ *   options: [selectOption("Developer", "dev"), selectOption("Designer", "design")],
+ * });
+ * if (Result.isSuccess(result)) {
+ *   console.log(result.success.customId);
+ * }
+ * ```
+ *
+ * @see https://discord.com/developers/docs/components/reference#string-select
  */
 export const stringSelectOf = (
   options: StringSelectOptions,
@@ -692,7 +760,25 @@ export const stringSelectOf = (
   }));
 
 /**
- * Build a string select menu with 1 to 25 options (enforced at compile time).
+ * Build a String Select menu with 1 to 25 options (enforced at compile time).
+ * Use {@link stringSelectOf} for dynamically sized arrays.
+ *
+ * @throws {@link ComponentValidationError} synchronously if runtime option bounds fail.
+ * @example
+ * ```ts
+ * import { selectOption, stringSelect } from "effecord/builders";
+ *
+ * const menu = stringSelect({
+ *   customId: "env-select",
+ *   placeholder: "Choose an environment",
+ *   options: [
+ *     selectOption("Production", "prod", { description: "Live edge deployment" }),
+ *     selectOption("Staging", "staging"),
+ *   ],
+ * });
+ * ```
+ *
+ * @see https://discord.com/developers/docs/components/reference#string-select
  */
 export const stringSelect = <const Options extends ReadonlyArray<SelectOption>>(
   options: BoundedStringSelectOptions<Options> &
@@ -707,7 +793,9 @@ export const stringSelect = <const Options extends ReadonlyArray<SelectOption>>(
 ): BoundedStringSelect<Options> => unwrapValidation(stringSelectOf(options));
 
 /**
- * Build a user select menu.
+ * Build a Discord User Select menu (`ComponentType.UserSelect`).
+ *
+ * @see https://discord.com/developers/docs/components/reference#user-select
  */
 export const userSelect = (options: EntitySelectOptions): UserSelectComponent => ({
   type: ComponentType.enums.UserSelect,
@@ -715,7 +803,9 @@ export const userSelect = (options: EntitySelectOptions): UserSelectComponent =>
 });
 
 /**
- * Build a role select menu.
+ * Build a Discord Role Select menu (`ComponentType.RoleSelect`).
+ *
+ * @see https://discord.com/developers/docs/components/reference#role-select
  */
 export const roleSelect = (options: EntitySelectOptions): RoleSelectComponent => ({
   type: ComponentType.enums.RoleSelect,
@@ -723,7 +813,9 @@ export const roleSelect = (options: EntitySelectOptions): RoleSelectComponent =>
 });
 
 /**
- * Build a mentionable (user or role) select menu.
+ * Build a Discord Mentionable (user or role) Select menu (`ComponentType.MentionableSelect`).
+ *
+ * @see https://discord.com/developers/docs/components/reference#mentionable-select
  */
 export const mentionableSelect = (options: EntitySelectOptions): MentionableSelectComponent => ({
   type: ComponentType.enums.MentionableSelect,
@@ -731,7 +823,10 @@ export const mentionableSelect = (options: EntitySelectOptions): MentionableSele
 });
 
 /**
- * Build a channel select menu, optionally restricted to `channelTypes`.
+ * Build a Discord Channel Select menu (`ComponentType.ChannelSelect`), optionally
+ * restricted to specific `channelTypes`.
+ *
+ * @see https://discord.com/developers/docs/components/reference#channel-select
  */
 export const channelSelect = (options: ChannelSelectOptions): ChannelSelectComponent => ({
   type: ComponentType.enums.ChannelSelect,
@@ -748,6 +843,10 @@ export interface BoundedActionRow<
 
 /**
  * Options accepted by {@link actionRowOf} and dynamic action rows.
+ *
+ * Discord permits either 1–5 buttons or a single select menu per Action Row.
+ *
+ * @see https://discord.com/developers/docs/components/reference#action-row
  */
 export interface ActionRowOptions {
   readonly components: ReadonlyArray<ActionRowChildComponent>;
@@ -856,7 +955,22 @@ const extractRowIdOptions = (
   );
 
 /**
- * Build an action row holding 1 to 5 buttons or a single select menu (enforced at compile time).
+ * Build an Action Row holding 1 to 5 buttons or a single select menu (enforced at compile time).
+ * Use {@link actionRowOf} when constructing rows from dynamically sized arrays.
+ *
+ * @throws {@link ComponentValidationError} synchronously if Discord's row cardinality rules fail.
+ * @example
+ * ```ts
+ * import { actionRow, dangerButton, primaryButton } from "effecord/builders";
+ *
+ * const row = actionRow(
+ *   primaryButton({ customId: "confirm", label: "Confirm" }),
+ *   dangerButton({ customId: "cancel", label: "Cancel" }),
+ * );
+ * ```
+ *
+ * @see https://discord.com/developers/docs/components/reference#action-row
+ * @see https://darkiee12.github.io/effecord/reference/builders/
  */
 export function actionRow<const Buttons extends ReadonlyArray<ButtonComponent>>(
   ...buttons: Buttons & AssertActionRowButtons<Buttons>
@@ -905,7 +1019,25 @@ export function actionRow(
 }
 
 /**
- * Build an action row from a dynamically sized list, validating Discord's child limits.
+ * Non-throwing constructor for an Action Row from a dynamically sized list, validating
+ * Discord's 1–5 button or single-select constraint and returning a `Result`.
+ *
+ * @example
+ * ```ts
+ * import { Result } from "effect";
+ * import { actionRowOf, primaryButton } from "effecord/builders";
+ *
+ * const buttons = ["one", "two"].map((id) =>
+ *   primaryButton({ customId: `pick:${id}`, label: id }),
+ * );
+ *
+ * const rowResult = actionRowOf(buttons);
+ * if (Result.isSuccess(rowResult)) {
+ *   console.log(rowResult.success.components.length);
+ * }
+ * ```
+ *
+ * @see https://discord.com/developers/docs/components/reference#action-row
  */
 export function actionRowOf(
   options: ActionRowOptions,
@@ -953,7 +1085,9 @@ export interface FixedStyleTextInputOptions extends TextInputExtras {
 }
 
 /**
- * Build a modal text input (defaults `style` to `Short` when omitted).
+ * Build a modal Text Input component (defaults `style` to `Short` when omitted).
+ *
+ * @see https://discord.com/developers/docs/components/reference#text-input
  */
 export const textInput = (options: TextInputOptions): TextInputComponent => {
   const { style, ...rest } = options;
@@ -1002,7 +1136,10 @@ export interface BoundedFileUploadOptions<FileTypes extends ReadonlyArray<string
 }
 
 /**
- * Build a modal file upload from dynamic `fileTypes`, validating Discord's 10-type limit.
+ * Non-throwing constructor for a modal File Upload component from dynamic `fileTypes`,
+ * validating Discord's 10-type limit.
+ *
+ * @see https://discord.com/developers/docs/components/reference#file-upload
  */
 export const fileUploadOf = (
   options: FileUploadOptions,
@@ -1013,7 +1150,10 @@ export const fileUploadOf = (
   }));
 
 /**
- * Build a modal file upload with 0 to 10 `fileTypes` (enforced at compile time).
+ * Build a modal File Upload component with 0 to 10 `fileTypes` (enforced at compile time).
+ *
+ * @throws {@link ComponentValidationError} synchronously if more than 10 `fileTypes` are provided.
+ * @see https://discord.com/developers/docs/components/reference#file-upload
  */
 export const fileUpload = <const FileTypes extends ReadonlyArray<string> = readonly []>(
   options: BoundedFileUploadOptions<FileTypes> &
@@ -1135,7 +1275,11 @@ export const radioGroupOf = (
   }));
 
 /**
- * Build a modal radio group with 2 to 10 options (enforced at compile time).
+ * Build a modal Radio Group component with 2 to 10 options (enforced at compile time).
+ * Use {@link radioGroupOf} for dynamically sized option lists.
+ *
+ * @throws {@link ComponentValidationError} synchronously if option count is outside 2–10.
+ * @see https://discord.com/developers/docs/components/reference#radio-group
  */
 export const radioGroup = <const Options extends ReadonlyArray<RadioGroupOption>>(
   options: BoundedRadioGroupOptions<Options> &
@@ -1185,7 +1329,11 @@ export const checkboxGroupOf = (
   }));
 
 /**
- * Build a modal checkbox group with 1 to 10 options (enforced at compile time).
+ * Build a modal Checkbox Group component with 1 to 10 options (enforced at compile time).
+ * Use {@link checkboxGroupOf} for dynamically sized option lists.
+ *
+ * @throws {@link ComponentValidationError} synchronously if option count is outside 1–10.
+ * @see https://discord.com/developers/docs/components/reference#checkbox-group
  */
 export const checkboxGroup = <const Options extends ReadonlyArray<CheckboxGroupOption>>(
   options: BoundedCheckboxGroupOptions<Options> &
@@ -1209,7 +1357,9 @@ export interface CheckboxOptions {
 }
 
 /**
- * Build a single modal checkbox.
+ * Build a single modal Checkbox component (`ComponentType.Checkbox`).
+ *
+ * @see https://discord.com/developers/docs/components/reference#checkbox
  */
 export const checkbox = (options: CheckboxOptions): CheckboxComponent => ({
   type: ComponentType.enums.Checkbox,
@@ -1234,7 +1384,20 @@ export interface LabelOptions extends LabelExtras {
 
 /**
  * Wrap exactly one modal input (text input, select, file upload, radio group, checkbox group,
- * or checkbox) in a labelled row.
+ * or checkbox) in a Components V2 `Label` (`ComponentType.Label`).
+ *
+ * @example
+ * ```ts
+ * import { label, shortTextInput } from "effecord/builders";
+ *
+ * const field = label(
+ *   "Project Name",
+ *   shortTextInput({ customId: "project", placeholder: "effecord" }),
+ *   { description: "Lowercase alphanumeric slug" },
+ * );
+ * ```
+ *
+ * @see https://discord.com/developers/docs/components/reference#label
  */
 export function label(options: LabelOptions): LabelComponent;
 export function label(
@@ -1305,7 +1468,9 @@ export interface TextDisplayOptions {
 }
 
 /**
- * Build a text display component (markdown text).
+ * Build a Components V2 `TextDisplay` component containing Discord-flavored markdown.
+ *
+ * @see https://discord.com/developers/docs/components/reference#text-display
  */
 export function textDisplay(options: TextDisplayOptions): TextDisplayComponent;
 export function textDisplay(
@@ -1347,7 +1512,9 @@ export interface ThumbnailObjectOptions extends ThumbnailOptions {
 }
 
 /**
- * Build a thumbnail, usable as a section accessory.
+ * Build a Components V2 `Thumbnail` component usable as a {@link section} accessory.
+ *
+ * @see https://discord.com/developers/docs/components/reference#thumbnail
  */
 export function thumbnail(options: ThumbnailObjectOptions): ThumbnailComponent;
 export function thumbnail(media: MediaInput, options?: ThumbnailOptions): ThumbnailComponent;
@@ -1433,7 +1600,22 @@ const buildSectionResult = (
 };
 
 /**
- * Build a section: 1 to 3 text blocks next to a button or thumbnail accessory (enforced at compile time).
+ * Build a Components V2 `Section`: 1 to 3 text blocks alongside a button or thumbnail accessory
+ * (enforced at compile time). Use {@link sectionOf} for dynamic text arrays.
+ *
+ * @throws {@link ComponentValidationError} synchronously if text block count is outside 1–3.
+ * @example
+ * ```ts
+ * import { primaryButton, section } from "effecord/builders";
+ *
+ * const header = section(
+ *   primaryButton({ customId: "refresh", label: "Refresh" }),
+ *   "### Cluster Status",
+ *   "All shards operational.",
+ * );
+ * ```
+ *
+ * @see https://discord.com/developers/docs/components/reference#section
  */
 export function section<const Texts extends ReadonlyArray<SectionText>>(
   options: BoundedSectionOptions<Texts> &
@@ -1455,7 +1637,10 @@ export function section(
 }
 
 /**
- * Build a section from dynamically sized text blocks, validating Discord's 1..3 limit.
+ * Non-throwing constructor for a Components V2 `Section` from dynamically sized text blocks,
+ * validating Discord's 1–3 text limit.
+ *
+ * @see https://discord.com/developers/docs/components/reference#section
  */
 export function sectionOf(
   options: SectionOptions,
@@ -1589,7 +1774,20 @@ const resolveMediaGalleryArgs = (
   });
 
 /**
- * Build a media gallery; Discord accepts 1 to 10 items (enforced at compile time).
+ * Build a Components V2 `MediaGallery` with 1 to 10 items (enforced at compile time).
+ * Use {@link mediaGalleryOf} for dynamic item arrays.
+ *
+ * @throws {@link ComponentValidationError} synchronously if item count is outside 1–10.
+ * @example
+ * ```ts
+ * import { attachmentMedia, mediaGallery, mediaGalleryItem } from "effecord/builders";
+ *
+ * const gallery = mediaGallery(
+ *   mediaGalleryItem(attachmentMedia("chart.png"), { description: "Latency distribution" }),
+ * );
+ * ```
+ *
+ * @see https://discord.com/developers/docs/components/reference#media-gallery
  */
 export function mediaGallery<const Items extends ReadonlyArray<MediaGalleryItemInput>>(
   options: BoundedMediaGalleryOptions<Items> &
@@ -1614,7 +1812,10 @@ export function mediaGallery(
 }
 
 /**
- * Build a media gallery from dynamically sized items, validating Discord's 1..10 limit.
+ * Non-throwing constructor for a Components V2 `MediaGallery` from dynamically sized items,
+ * validating Discord's 1–10 item limit.
+ *
+ * @see https://discord.com/developers/docs/components/reference#media-gallery
  */
 export function mediaGalleryOf(
   options: MediaGalleryOptions,
@@ -1647,7 +1848,9 @@ export interface FileObjectOptions extends FileOptions {
 }
 
 /**
- * Build a file component pointing at an `attachment://` URL.
+ * Build a Components V2 `File` component referencing an uploaded `attachment://` asset.
+ *
+ * @see https://discord.com/developers/docs/components/reference#file
  */
 export function file(options: FileObjectOptions): FileComponent;
 export function file(media: MediaInput, options?: FileOptions): FileComponent;
@@ -1682,7 +1885,9 @@ export interface SeparatorOptions {
 }
 
 /**
- * Build a separator (vertical padding with an optional divider line).
+ * Build a Components V2 `Separator` adding vertical padding with an optional divider line.
+ *
+ * @see https://discord.com/developers/docs/components/reference#separator
  */
 export const separator = (options?: SeparatorOptions): SeparatorComponent => ({
   type: ComponentType.enums.Separator,
@@ -1758,7 +1963,21 @@ const buildContainerResult = (
 };
 
 /**
- * Build a container grouping V2 components with an optional 24-bit accent color (`0..0xffffff`).
+ * Build a Components V2 `Container` grouping child layout components with an optional
+ * 24-bit accent color (`0..0xffffff`). Use {@link containerOf} for dynamic color validation.
+ *
+ * @throws {@link ComponentValidationError} synchronously if `accentColor` is outside `0..0xffffff`.
+ * @example
+ * ```ts
+ * import { container, smallSeparator, textDisplay } from "effecord/builders";
+ *
+ * const box = container(
+ *   [textDisplay("**Build Succeeded**"), smallSeparator(), textDisplay("Duration: `12.4s`")],
+ *   { accentColor: 0x57f287 },
+ * );
+ * ```
+ *
+ * @see https://discord.com/developers/docs/components/reference#container
  */
 export function container<AccentColor extends number | null = number>(
   options: BoundedContainerObjectOptions<AccentColor>,
@@ -1775,7 +1994,10 @@ export function container(
 }
 
 /**
- * Build a container from dynamic options, validating `accentColor` as a `Result`.
+ * Non-throwing constructor for a Components V2 `Container` from dynamic options, validating
+ * `accentColor` as a `Result`.
+ *
+ * @see https://discord.com/developers/docs/components/reference#container
  */
 export function containerOf(
   options: ContainerObjectOptions,
@@ -2070,7 +2292,25 @@ export const descriptionOf = (item: ThumbnailComponent | MediaGalleryItem): Opti
  * `buildModalComponent`) `@throws` {@link ComponentValidationError} synchronously; use the
  * `*Of` and `validate*` members for non-throwing `Result` handling.
  *
+ * @example
+ * ```ts
+ * import { Components } from "effecord/builders";
+ *
+ * const layout = Components.container(
+ *   [
+ *     Components.textDisplay("### Release Checklist"),
+ *     Components.smallSeparator(),
+ *     Components.actionRow(
+ *       Components.successButton({ customId: "release:ship", label: "Ship" }),
+ *     ),
+ *   ],
+ *   { accentColor: 0x5865f2 },
+ * );
+ * ```
+ *
  * @see https://discord.com/developers/docs/components/reference
+ * @see https://discord.com/developers/docs/components/overview
+ * @see https://darkiee12.github.io/effecord/reference/builders/
  */
 export const Components = {
   actionRow,
