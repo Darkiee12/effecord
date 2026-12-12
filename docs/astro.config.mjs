@@ -20,6 +20,7 @@ export default defineConfig({
       favicon: "/favicon.svg",
       customCss: ["./src/styles/custom.css"],
       components: {
+        Banner: "./src/components/Banner.astro",
         Header: "./src/components/Header.astro",
         Search: "./src/components/Search.astro",
         ThemeSelect: "./src/components/ThemeSelect.astro",
