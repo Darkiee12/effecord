@@ -111,15 +111,18 @@ const file = {
 ## Runtime Notes
 
 - **Per-request layers vs zero-scope context**: Pass `layer: (env) => ...` when handlers require `DiscordRest` or custom Effect services. For zero-scope hot paths with pre-built services, use `requestContext` instead of rebuilding a scoped layer per request.
-- **Webhook Events**: Use `toWebhookEventWebFetchHandler` from `effecord/interactions` for Discord Application Webhook Events (`APPLICATION_AUTHORIZED`, `APPLICATION_DEAUTHORIZED`, `ENTITLEMENT_CREATE`). Unlike `WebFetchHandler.worker`, `publicKey` is a static `string`, `onEvent` must have `R = never` (provide any services inside `onEvent`), and it returns `(request: Request, executionCtx?: WebFetchExecutionContext) => Promise<Response>`—wrap it in `fetch(request, env, ctx)` on Workers. Because `WebhookEventBody` unions `UnknownWebhookEvent` (`type: Schema.String`), narrow `envelope.event` with `Schema.is(...)` from `effecord/model`:
+- **Webhook Events**: Use `toWebhookEventWebFetchHandler` from `effecord/interactions` for Discord Application Webhook Events (`APPLICATION_AUTHORIZED`, `APPLICATION_DEAUTHORIZED`, `ENTITLEMENT_CREATE`). Unlike `WebFetchHandler.worker`, `publicKey` is a static `string`, `onEvent` must have `R = never` (provide any services inside `onEvent`), and it returns `(request: Request, executionCtx?: WebFetchExecutionContext) => Promise<Response>`—wrap it in `fetch(request, env, ctx)` on Workers. Because `WebhookEventBody` unions `UnknownWebhookEvent` (`type: Schema.String`), narrow `envelope.event` with `Schema.is(...)` from `effecord/model/webhook`:
 
 ```ts
 import { Effect, Schema } from "effect";
-import { toWebhookEventWebFetchHandler } from "effecord/interactions";
-import { ApplicationAuthorizedWebhookEvent } from "effecord/model";
+import {
+  toWebhookEventWebFetchHandler,
+  type WebFetchExecutionContext,
+} from "effecord/interactions";
+import { ApplicationAuthorizedWebhookEvent } from "effecord/model/webhook";
 
 export const webhookWorker = {
-  fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  fetch(request: Request, env: Env, ctx: WebFetchExecutionContext): Promise<Response> {
     const handler = toWebhookEventWebFetchHandler({
       publicKey: env.DISCORD_PUBLIC_KEY,
       acknowledgeImmediately: true,
@@ -132,3 +135,8 @@ export const webhookWorker = {
   },
 };
 ```
+
+## Where to Read for Advanced Options
+
+- Cloudflare Worker quickstart & deferred followup file uploads: `https://darkiee12.github.io/effecord/getting-started/quickstart-worker/` and `/guides/deferred-followups-and-files/`
+- Slash commands, Components V1/V2, buttons, selects, modals & command sync: `references/builders-and-interactions.md`

@@ -195,6 +195,16 @@ jobs:
 
       - name: Publish to npm via Trusted Publishing (OIDC)
         run: |
-          TARBALL="release-artifacts/effecord-${{ needs.validate.outputs.version }}.tgz"
+          VERSION="${{ needs.validate.outputs.version }}"
+          TARBALL="release-artifacts/effecord-${VERSION}.tgz"
           npm --version
+          if ! npm view effecord version >/dev/null 2>&1; then
+            echo "Package 'effecord' is not yet bootstrapped on npmjs.com — skipping OIDC publish for ${VERSION}."
+            echo "Bootstrap locally once (npm publish ./dist --access public), then enable Trusted Publishing on npmjs.com."
+            exit 0
+          fi
+          if npm view "effecord@${VERSION}" version >/dev/null 2>&1; then
+            echo "effecord@${VERSION} is already published on npmjs.com — skipping."
+            exit 0
+          fi
           npm publish "${TARBALL}" --access public --provenance
