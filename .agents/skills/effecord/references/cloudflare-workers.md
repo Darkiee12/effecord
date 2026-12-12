@@ -2,7 +2,13 @@
 
 Use granular subpaths (`effecord/interactions`, `effecord/interactions/fast`, `effecord/builders`, `effecord/rest`) so Gateway and Cache modules are tree-shaken out of the Worker bundle.
 
-## Minimal Worker Entrypoint
+## Official Discord Interactions Docs
+
+- Receiving & responding to interactions (3-second ACK, callback types, followups): `https://discord.com/developers/docs/interactions/receiving-and-responding`
+- Uploading files (`multipart/form-data`): `https://discord.com/developers/docs/reference#uploading-files`
+- Webhook events: `https://discord.com/developers/docs/events/webhook-events`
+
+## Complete Worker Entrypoint
 
 ```ts
 import { Effect, Redacted } from "effect";
@@ -32,15 +38,19 @@ const echo = SlashCommand.global("echo", "Deferred followup echo")
   .handle((ctx, options) =>
     Effect.succeed(
       InteractionResponse.deferAnd(
-        InteractionFollowup.for(ctx).editOriginal({
-          embeds: [
-            EmbedBuilder.make({
-              title: "Deferred Edge Echo",
-              description: options.text,
-              color: 0x57f287,
-            }),
-          ],
-        }),
+        InteractionFollowup.for(ctx).editOriginal(
+          {
+            embeds: [
+              EmbedBuilder.make({
+                title: "Deferred Edge Echo",
+                description: options.text,
+                color: 0x57f287,
+              }),
+            ],
+          },
+          [{ data: new Blob([options.text], { type: "text/plain" }), filename: "echo.txt" }],
+        ),
+        { ephemeral: true },
       ),
     ),
   );
@@ -65,9 +75,40 @@ export default {
 };
 ```
 
-## Key Patterns
+## `InteractionResponse` Methods
 
-- **3-second ACK window**: Use `InteractionResponse.deferAnd(effect)` (or pass `{ ephemeral: true }`) so `WebFetchHandler.worker` returns the immediate deferred ACK and schedules `effect` via `ctx.waitUntil`.
-- **Followups**: Prefer `InteractionFollowup.for(ctx).editOriginal(...)` or `.send(...)` when `DiscordRest` is provided in the Worker `layer`.
+Every router handler returns an `Effect` yielding one of these `InteractionResponse` helpers:
+
+- `InteractionResponse.reply(input)` — `CHANNEL_MESSAGE_WITH_SOURCE` (type 4). Accepts a `string`, a `MessageBuilder`, or `{ content?, embeds?, components?, files?, ephemeral?, componentsV2?, allowedMentions? }`.
+- `InteractionResponse.ephemeral(input)` — Same as `.reply(input)` with `Ephemeral` flag forced on.
+- `InteractionResponse.update(input)` — `UPDATE_MESSAGE` (type 7) for button/select handlers. Accepts a `string`, a `MessageBuilder`, or `{ content?, embeds?, components?, files?, componentsV2?, allowedMentions? }`.
+- `InteractionResponse.modal(modalOrData)` — `MODAL` (type 9). Accepts a `ModalBuilder` or built modal data.
+- `InteractionResponse.autocomplete(choices)` — `APPLICATION_COMMAND_AUTOCOMPLETE_RESULT` (type 8). Accepts `ReadonlyArray<{ name: string; value: string | number }>`.
+- `InteractionResponse.defer(options?)` — `DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE` (type 5). Pass `{ ephemeral: true }` for an ephemeral thinking state.
+- `InteractionResponse.deferAnd(followupEffect, options?)` — Returns immediate deferred ACK (type 5) and schedules `followupEffect` via `ctx.waitUntil`. Note argument order: **`followupEffect` first**, optional `{ ephemeral: true }` second.
+- `InteractionResponse.deferUpdate()` / `InteractionResponse.deferUpdateAnd(followupEffect)` — `DEFERRED_UPDATE_MESSAGE` (type 6) for component interactions when updating asynchronously.
+- `InteractionResponse.withFiles(body, files)` — Attaches `ReadonlyArray<UploadFile>` to a raw response body.
+
+## `InteractionFollowup.for(ctx)` & File Uploads
+
+Requires `DiscordRest` in the Worker `layer`. Accepts any router `ctx` (or raw interaction):
+
+- `InteractionFollowup.for(ctx).editOriginal(body, filesOrOptions?)` — Edits the original deferred/replied message. Pass `ReadonlyArray<UploadFile>` as the 2nd argument (or `{ files, threadId }`).
+- `InteractionFollowup.for(ctx).send(input, options?)` — Sends an additional followup message (accepts `string`, `MessageBuilder`, or `{ content?, embeds?, components?, files?, ephemeral?, componentsV2? }`).
+- `InteractionFollowup.for(ctx).getOriginal(options?)` / `.deleteOriginal()`
+- `InteractionFollowup.for(ctx).get(messageId)` / `.edit(messageId, body, filesOrOptions?)` / `.delete(messageId)`
+
+**`UploadFile` shape** (used everywhere in Effecord—`InteractionResponse`, `InteractionFollowup`, `MessageBuilder.file`, `DiscordRest`):
+
+```ts
+const file = {
+  data: new Blob(["hello world"], { type: "text/plain" }),
+  filename: "report.txt",
+  description: "Optional alt text",
+};
+```
+
+## Runtime Notes
+
 - **Per-request layers vs zero-scope context**: Pass `layer: (env) => ...` when handlers require `DiscordRest` or custom Effect services. For zero-scope hot paths with pre-built services, use `requestContext` instead of rebuilding a scoped layer per request.
 - **Webhook Events**: Use `toWebhookEventWebFetchHandler({ publicKey, acknowledgeImmediately: true, onEvent })` from `effecord/interactions` for Discord Application Webhook Events.

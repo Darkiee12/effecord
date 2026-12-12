@@ -1,28 +1,115 @@
 # REST, Cache & Observability
 
-## REST Client & Convenience Helpers
+## Official Discord Docs
 
-Yield `DiscordRest` in `Effect.gen` for typed endpoint namespaces (`rest.channels`, `rest.messages`, `rest.guilds`, `rest.interactions`, `rest.commands`, `rest.users`, etc.), or use high-level helpers `ChannelOps`, `MessageOps`, and `UserOps` from `effecord/rest`:
+- Discord REST API reference & rate limits: `https://discord.com/developers/docs/reference` and `https://discord.com/developers/docs/topics/rate-limits`
+- Channels & Messages endpoints: `https://discord.com/developers/docs/resources/message`
+
+## REST Client (`DiscordRest`) & Ops Helpers
+
+Every `DiscordRest` endpoint takes a **single params object** (path params + optional `body`, `query`, `files`, `reason`—never positional IDs). Every REST failure is typed in the Effect error channel (`DiscordApiError`, `HttpClientError`, `SchemaError`) with automatic per-bucket and global 429 rate-limit coordination.
 
 ```ts
-import { Effect } from "effect";
-import { ChannelOps, DiscordRest } from "effecord/rest";
-import { fromString } from "effecord/model/snowflake";
+import { Effect, Schema } from "effect";
+import { ChannelId } from "effecord/model";
+import { ChannelOps, DiscordRest, MessageOps } from "effecord/rest";
 
 const announce = Effect.gen(function* () {
   const rest = yield* DiscordRest;
-  const channelId = yield* fromString("123456789012345678");
-  yield* ChannelOps.say(channelId, "Hello from Effecord!");
-  return yield* rest.channels.get(channelId);
+  const channelId = yield* Schema.decodeUnknownEffect(ChannelId)("123456789012345678");
+
+  const channel = yield* rest.channels.get({ channelId });
+  const msg = yield* rest.messages.create({
+    channelId,
+    body: { content: `Hello in ${channel.name ?? "channel"}!` },
+  });
+
+  yield* ChannelOps.say(channelId, "Quick text or MessageBuilder");
+  yield* MessageOps.reply(msg, "Threaded reply", {
+    files: [{ data: new Blob(["log"], { type: "text/plain" }), filename: "log.txt" }],
+  });
+  return msg;
 });
 ```
 
-- Every REST failure is typed in the Effect error channel (`DiscordApiError`, `HttpClientError`, `SchemaError`), with automatic per-bucket and global 429 rate-limit coordination.
+### 22 `DiscordRest` Endpoint Namespaces
+`rest.gateway`, `rest.users`, `rest.channels`, `rest.guilds`, `rest.members`, `rest.bans`, `rest.roles`, `rest.messages`, `rest.interactions`, `rest.commands`, `rest.webhooks`, `rest.emojis`, `rest.stickers`, `rest.invites`, `rest.automod`, `rest.scheduledEvents`, `rest.stageInstances`, `rest.soundboard`, `rest.entitlements`, `rest.application`, `rest.oauth2`, `rest.voice`.
 
-## Pluggable Cache (`effecord/cache`)
+Common calls:
+- `rest.messages.create({ channelId, body })` / `.createWithFiles({ channelId, body, files })` / `.edit({ channelId, messageId, body })` / `.delete({ channelId, messageId, reason? })`
+- `rest.channels.get({ channelId })` / `.delete({ channelId, reason? })`
+- `rest.guilds.get({ guildId })` / `rest.users.get({ userId })`
 
-- Pass `cache: true` (or custom retention policies) to `DiscordClient.runWithCache` for bounded in-memory caching.
-- For multi-process or distributed bots, swap the driver layer using `redisCacheDriversLayer` / `makeRedisCacheDrivers` without changing any bot business logic.
+### Stateless Ops Helpers (`effecord/rest`)
+- `ChannelOps`: `.say(channelId, input)` / `.send(channelId, input)` (accepts `string`, `MessageBuilder`, or body), `.edit(...)`, `.delete(channelId, opts?)`, `.typing(channelId)`
+- `MessageOps`: `.reply(message, input, opts?)`, `.edit(message, input, files?)`, `.delete(message, opts?)`, `.react(message, emoji)`, `.pin(message, opts?)`, `.unpin(message, opts?)`
+- `UserOps`: `.dm(user, input, files?)`
+
+## Pluggable Cache (`DiscordCache` & `DiscordClient.runWithCache`)
+
+Use `DiscordClient.runWithCache` (from `"effecord"`) to include `DiscordCache` alongside `DiscordGateway` and `DiscordRest`.
+
+**Important**: `DiscordClient.runWithCache` does **not** auto-add cache events to `eventTypes`. If you restrict `eventTypes`, include the events that populate the stores you read (e.g. `GuildCreate`, `GuildUpdate`, `GuildDelete`, `ChannelCreate`, `ChannelUpdate`, `ChannelDelete`)—or omit `eventTypes`.
+
+```ts
+import { Effect, Option } from "effect";
+import {
+  ChannelOps,
+  DiscordCache,
+  DiscordClient,
+  DiscordGateway,
+  GatewayEventBitSet,
+  GatewayIntentBitSet,
+} from "effecord";
+
+const bot = Effect.gen(function* () {
+  const gateway = yield* DiscordGateway;
+  const cache = yield* DiscordCache;
+
+  yield* gateway.handleEvent("MessageCreate", ({ data: message }) =>
+    Effect.gen(function* () {
+      if (message.author.bot || !message.content.startsWith("!info")) return;
+
+      const channel = yield* cache.getChannel(message.channelId);
+      const guild = message.guildId
+        ? yield* cache.readThrough.getGuild(message.guildId)
+        : undefined;
+
+      const chName = Option.match(channel, {
+        onNone: () => "unknown",
+        onSome: (c) => ("name" in c && c.name ? c.name : String(c.id)),
+      });
+      yield* ChannelOps.say(
+        message.channelId,
+        `Channel: ${chName}, Guild: ${guild?.name ?? "DM"}`,
+      );
+    }),
+  );
+});
+
+await DiscordClient.runWithCache(bot, {
+  intents: GatewayIntentBitSet.of("Guilds", "GuildMessages", "MessageContent"),
+  eventTypes: GatewayEventBitSet.of(
+    "Ready",
+    "GuildCreate",
+    "GuildUpdate",
+    "GuildDelete",
+    "ChannelCreate",
+    "ChannelUpdate",
+    "ChannelDelete",
+    "MessageCreate",
+  ),
+});
+```
+
+### `DiscordCache` Service Methods
+- **Cache-only lookups** (return `Effect.Effect<Option.Option<T>, CacheDriverError>`):
+  - `cache.getGuild(guildId)` (returns `Option<CachedGuild>` shaped `{ id, unavailable, guild?: CachedGuildData }` — read `entry.guild?.name`), `cache.getChannel(channelId)` (returns `Option<GatewayChannel>`), `cache.getUser(userId)` (returns `Option<User>`)
+  - `cache.getRole(guildId, roleId)`, `cache.getRoles(guildId)`, `cache.getMember(guildId, userId)`
+  - `cache.getMessage(channelId, messageId)`, `cache.getVoiceState(guildId, userId)`, `cache.getPresence(guildId, userId)`
+- **Read-through REST fallbacks** (fetch from Discord REST on cache miss, store, and deduplicate concurrent misses):
+  - `cache.readThrough.getGuild(guildId)`, `cache.readThrough.getChannel(channelId)`, `cache.readThrough.getUser(userId)`
+- **Distributed Redis backend**: Swap the driver layer using `redisCacheDriversLayer` / `makeRedisCacheDrivers` from `effecord/cache` without changing bot logic.
 
 ## Zero-Overhead Observability
 
