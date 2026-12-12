@@ -194,13 +194,13 @@ jobs:
             gh release create "${TAG}" "${TARBALL}" "${SUMS}" --title "effecord ${TAG}" --notes-file "${NOTES}"
           fi
 
-      - name: Publish to npm via Trusted Publishing (OIDC)
+      - name: Stage publish to npm via Trusted Publishing (OIDC)
         run: |
           VERSION="${{ needs.validate.outputs.version }}"
           TARBALL="release-artifacts/effecord-${VERSION}.tgz"
           npm --version
           if ! npm view effecord version >/dev/null 2>&1; then
-            echo "Package 'effecord' is not yet bootstrapped on npmjs.com — skipping OIDC publish for ${VERSION}."
+            echo "Package 'effecord' is not yet bootstrapped on npmjs.com — skipping OIDC stage publish for ${VERSION}."
             echo "Bootstrap locally once (npm publish ./dist --access public), then enable Trusted Publishing on npmjs.com."
             exit 0
           fi
@@ -208,4 +208,4 @@ jobs:
             echo "effecord@${VERSION} is already published on npmjs.com — skipping."
             exit 0
           fi
-          npm publish "${TARBALL}" --access public --provenance
+          npm stage publish "${TARBALL}" --access public --provenance
