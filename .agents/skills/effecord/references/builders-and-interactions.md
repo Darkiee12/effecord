@@ -134,7 +134,7 @@ const router = InteractionRouter.make({
   commands: [poll, math, reportCmd],
   components: [voteButton],
   modals: [reportModal],
-  autocomplete: [
+  autocompletes: [
     Autocomplete.handle("search", (ctx) => {
       const query = Option.map(ctx.focused, (f) => String(f.value));
       return Effect.succeed(
@@ -168,7 +168,7 @@ yield* sendInteractionResponse(
 ## Immutable Bounded Builders (`effecord/builders`)
 
 ### Components V1 & V2
-- **Buttons**: `primaryButton`, `secondaryButton`, `successButton`, `dangerButton` (all take `{ customId, label?, emoji?, disabled? }`), `linkButton({ url, label?, emoji?, disabled? })`, `premiumButton({ skuId, disabled? })`.
+- **Buttons**: `primaryButton`, `secondaryButton`, `successButton`, `dangerButton` (all take `{ customId, label?, emoji?, disabled? }`), `linkButton({ url, label?, emoji?, disabled? })`, `premiumButton({ skuId, disabled? })`, or generic `button(style, options)` (`1` Primary, `2` Secondary, `3` Success, `4` Danger) / `button(options)`.
 - **Selects**: `stringSelect`, `userSelect`, `roleSelect`, `channelSelect`, `mentionableSelect`, `selectOption`.
 - **V1 layout**: `actionRow(...children)` (variadic, up to 5 buttons or 1 select).
 - **V2 layout**:

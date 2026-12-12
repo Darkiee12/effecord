@@ -38,6 +38,7 @@ const router = InteractionRouter.make({
   commands: [pingCommand, echoCommand],
   components: [confirmButton],
   modals: [feedbackModal],
+  autocompletes: [searchAutocomplete],
   onError: (error, interaction) => Effect.logError("Interaction failed", { error, id: interaction.id }),
 });
 ```
