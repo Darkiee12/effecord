@@ -18,55 +18,143 @@ hero:
       variant: minimal
 ---
 
-import { Card, CardGrid, LinkCard } from "@astrojs/starlight/components";
+import { CardGrid, FileTree, LinkCard, TabItem, Tabs } from "@astrojs/starlight/components";
+import TypeHoverPreview from "../../components/TypeHoverPreview.astro";
 
 ## Why Effecord?
 
-Effecord is a composable **library**, not an opinionated bot framework. Inspired by Rust's Serenity and Twilight ecosystems, it provides schema-validated Discord v10 primitives modeled as Effect v4 `Context.Service`s and `Layer`s—so you keep full control over your runtime, folder layout, and architecture.
+Effecord is a composable Discord library built on Effect, not a rigid bot framework. You keep full control over your runtime, architecture, and folder structure—while getting schema-validated Discord v10 primitives that work everywhere TypeScript runs.
 
-<CardGrid>
-  <Card title="Dual-Runtime by Design" icon="rocket">
-    Run the exact same `InteractionRouter`, `SlashCommand`, `Builders`, and `DiscordRest` code on
-    stateless Cloudflare Workers (with Web Crypto Ed25519 and `fastInteractionCodec`) or on a
-    multi-shard WebSocket Gateway server.
-  </Card>
-  <Card title="Tree-Shakeable Subpaths" icon="puzzle">
-    Granular ESM entrypoints (`effecord/rest`, `effecord/interactions`, `effecord/interactions/fast`,
-    `effecord/builders`, `effecord/gateway`, `effecord/cache`, `effecord/model/*`) with
-    `"sideEffects": false` keep edge bundles lean.
-  </Card>
-  <Card title="Typed Errors & Bounded Builders" icon="approve-check-circle">
-    Every expected failure is an Effect `TaggedError` (`DiscordApiError`, `GatewayFatalClose`,
-    `CacheDriverError`). Static builder limits are enforced at compile time, while dynamic builders
-    return `Result` or `Effect`.
-  </Card>
-  <Card title="Zero-Overhead Observability" icon="magnifier">
-    Built-in Effect spans and `Metric` counters/histograms (`RestMetrics`, `InteractionMetrics`,
-    `GatewayMetrics`) incur zero external dependencies and stay no-ops until you attach a backend.
-  </Card>
-</CardGrid>
+<div class="feature-showcase">
+  <section class="feature-row">
+    <div class="feature-copy">
+      <h3>Write Once. Run Serverless or on the Gateway.</h3>
+      <p>
+        Build your Slash Commands, embeds, and interactive components once—then deploy them to
+        Cloudflare Workers over HTTP or run them on a persistent multi-shard Gateway server. Moving
+        between runtimes is a swap at the entrypoint, not a rewrite.
+      </p>
+    </div>
+    <div class="feature-visual">
+      <Tabs>
+        <TabItem label="Cloudflare Worker">
+          ```ts {8-12}
+          const ping = SlashCommand.global("ping", "Check latency").handle(() =>
+            Effect.succeed(InteractionResponse.reply("Pong!")),
+          );
+
+          const router = InteractionRouter.make({ commands: [ping] });
+
+          // Deploy straight to the edge with Web Crypto verification
+          export default WebFetchHandler.worker({
+            publicKey: (env) => env.DISCORD_PUBLIC_KEY,
+            codec: fastInteractionCodec,
+            router,
+          });
+          ```
+        </TabItem>
+        <TabItem label="Gateway Server">
+          ```ts {8-11}
+          const ping = SlashCommand.global("ping", "Check latency").handle(() =>
+            Effect.succeed(InteractionResponse.reply("Pong!")),
+          );
+
+          const router = InteractionRouter.make({ commands: [ping] });
+
+          // Or run the exact same router on a multi-shard Gateway bot
+          await DiscordClient.run(handleGatewayInteractions(router), {
+            intents: GatewayIntentBitSet.of("Guilds"),
+          });
+          ```
+        </TabItem>
+      </Tabs>
+    </div>
+  </section>
+
+  <section class="feature-row">
+    <div class="feature-copy">
+      <h3>Pay Only for What You Import</h3>
+      <p>
+        Serverless cold starts shouldn't pay for a WebSocket client you never open. Every capability
+        lives behind its own focused entry point, so your bundler drops everything you don't touch
+        and keeps edge deployments fast and lean.
+      </p>
+    </div>
+    <div class="feature-visual">
+      <FileTree>
+        - effecord/
+          - interactions Slash commands, routers &amp; HTTP webhooks
+            - fast Zero-overhead edge interaction decoder
+          - builders Embeds, buttons, select menus &amp; layouts
+          - rest Rate-limited Discord API client
+          - gateway Multi-shard WebSocket client &amp; supervision
+          - cache Pluggable in-memory &amp; Redis-ready store
+          - model/ Granular Discord v10 schemas
+      </FileTree>
+    </div>
+  </section>
+
+  <section class="feature-row">
+    <div class="feature-copy">
+      <h3>Catch Discord Mistakes Before You Ship</h3>
+      <p>
+        Every expected failure—from rate limits and missing permissions to invalid embeds—shows up
+        directly in your function's type signature instead of crashing in production. Discord's
+        character and component limits are checked right in your editor as you type.
+      </p>
+    </div>
+    <div class="feature-visual">
+      <TypeHoverPreview />
+    </div>
+  </section>
+
+  <section class="feature-row">
+    <div class="feature-copy">
+      <h3>Observability Built In, Zero Cost Until Needed</h3>
+      <p>
+        Request latency, rate-limit hits, command timings, and shard reconnects are instrumented out
+        of the box. You ship zero extra dependencies—metrics and traces stay silent until you plug
+        in OpenTelemetry or read them directly.
+      </p>
+    </div>
+    <div class="feature-visual">
+      ```ts {5-9}
+      import { Effect, Metric } from "effect";
+      import { InteractionMetrics, RestMetrics } from "effecord";
+
+      // Already recorded on every request & command — no wrapper needed
+      const healthMetrics = Effect.gen(function* () {
+        const requests = yield* Metric.value(RestMetrics.requestsTotal);
+        const rateLimits = yield* Metric.value(RestMetrics.rateLimitedTotal);
+        const latency = yield* Metric.value(InteractionMetrics.durationMs);
+        return { requests, rateLimits, latency };
+      });
+      ```
+    </div>
+  </section>
+</div>
 
 ## Explore the Documentation
 
 <CardGrid>
   <LinkCard
     title="Cloudflare Worker Quickstart"
-    description="Deploy a stateless HTTP Interactions Worker with fastInteractionCodec and deferred followups."
+    description="Deploy a stateless HTTP Slash Command bot to the edge with deferred followups."
     href="/effecord/getting-started/quickstart-worker/"
   />
   <LinkCard
     title="Gateway Bot Quickstart"
-    description="Boot a supervised multi-shard bot with DiscordClient.run, handleEvent, and handleGatewayInteractions."
+    description="Run a supervised multi-shard Discord bot with automatic command syncing."
     href="/effecord/getting-started/quickstart-gateway/"
   />
   <LinkCard
     title="Edge Workers vs. Gateway"
-    description="Architectural guide to choosing and combining stateless HTTP and stateful WebSocket runtimes."
+    description="When to choose stateless HTTP interactions, persistent WebSockets, or both."
     href="/effecord/architecture/edge-workers-vs-gateway/"
   />
   <LinkCard
     title="Module Reference"
-    description="Serenity-style reference covering every subpath export from effecord/rest to effecord/util."
+    description="Explore guides and full API documentation across every Effecord module."
     href="/effecord/reference/core-and-client/"
   />
 </CardGrid>

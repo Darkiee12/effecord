@@ -18,6 +18,11 @@ export default defineConfig({
       description: SITE_DESCRIPTION,
       favicon: "/favicon.svg",
       customCss: ["./src/styles/custom.css"],
+      components: {
+        Header: "./src/components/Header.astro",
+        Search: "./src/components/Search.astro",
+        ThemeSelect: "./src/components/ThemeSelect.astro",
+      },
       head: [
         { tag: "meta", attrs: { name: "theme-color", content: "#09090b" } },
         { tag: "meta", attrs: { property: "og:image", content: OG_IMAGE_URL } },
