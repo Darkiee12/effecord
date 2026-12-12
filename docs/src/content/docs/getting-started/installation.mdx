@@ -1,39 +1,71 @@
 ---
 title: Installation
-description: Install Effecord and Effect v4 in Bun, Node.js, Deno, or Cloudflare Workers.
+description: Install Effecord and Effect v4 in Bun, Node.js, Deno, or Cloudflare Workers, or add the Effecord skill for AI coding agents.
 ---
 
 import { Tabs, TabItem, Aside } from "@astrojs/starlight/components";
 
 Effecord targets **Effect v4** (`effect` `^4.1.7`) as a peer dependency and ships pure ESM with `"sideEffects": false`.
 
-## Install Packages
+## Install
 
-<Tabs syncKey="pkg">
-  <TabItem label="npm">
-    ```bash
-    npm install effecord effect
-    ```
+<Tabs syncKey="audience">
+  <TabItem label="For humans">
+    <Tabs syncKey="pkg">
+      <TabItem label="npm">
+        ```bash
+        npm install effecord effect
+        ```
+      </TabItem>
+      <TabItem label="Yarn">
+        ```bash
+        yarn add effecord effect
+        ```
+      </TabItem>
+      <TabItem label="pnpm">
+        ```bash
+        pnpm add effecord effect
+        ```
+      </TabItem>
+      <TabItem label="Bun">
+        ```bash
+        bun add effecord effect
+        ```
+      </TabItem>
+      <TabItem label="Deno">
+        ```bash
+        deno add npm:effecord npm:effect
+        ```
+      </TabItem>
+    </Tabs>
   </TabItem>
-  <TabItem label="Yarn">
-    ```bash
-    yarn add effecord effect
-    ```
-  </TabItem>
-  <TabItem label="pnpm">
-    ```bash
-    pnpm add effecord effect
-    ```
-  </TabItem>
-  <TabItem label="Bun">
-    ```bash
-    bun add effecord effect
-    ```
-  </TabItem>
-  <TabItem label="Deno">
-    ```bash
-    deno add npm:effecord npm:effect
-    ```
+  <TabItem label="For agents">
+    Install the official [Agent Skills](https://agentskills.io) package so coding agents automatically follow Effecord's subpath imports, Effect v4 idioms, and Cloudflare Worker / Gateway patterns:
+
+    <Tabs syncKey="pkg">
+      <TabItem label="npm">
+        ```bash
+        npx skills add Darkiee12/effecord
+        ```
+      </TabItem>
+      <TabItem label="Yarn">
+        ```bash
+        yarn dlx skills add Darkiee12/effecord
+        ```
+      </TabItem>
+      <TabItem label="pnpm">
+        ```bash
+        pnpm dlx skills add Darkiee12/effecord
+        ```
+      </TabItem>
+      <TabItem label="Bun">
+        ```bash
+        bunx skills add Darkiee12/effecord
+        ```
+      </TabItem>
+    </Tabs>
+
+    Need raw Markdown docs for an LLM context window? Point your agent at [`llms.txt`](/effecord/llms.txt) or the full single-file bundle [`llms-full.txt`](/effecord/llms-full.txt).
   </TabItem>
 </Tabs>
 

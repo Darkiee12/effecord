@@ -21,6 +21,63 @@ hero:
 import { CardGrid, FileTree, LinkCard, TabItem, Tabs } from "@astrojs/starlight/components";
 import TypeHoverPreview from "../../components/TypeHoverPreview.astro";
 
+<div class="quick-install-box">
+  <Tabs syncKey="audience">
+    <TabItem label="For humans">
+      <Tabs syncKey="pkg">
+        <TabItem label="npm">
+          ```bash
+          npm install effecord effect
+          ```
+        </TabItem>
+        <TabItem label="Yarn">
+          ```bash
+          yarn add effecord effect
+          ```
+        </TabItem>
+        <TabItem label="pnpm">
+          ```bash
+          pnpm add effecord effect
+          ```
+        </TabItem>
+        <TabItem label="Bun">
+          ```bash
+          bun add effecord effect
+          ```
+        </TabItem>
+      </Tabs>
+    </TabItem>
+    <TabItem label="For agents">
+      <Tabs syncKey="pkg">
+        <TabItem label="npm">
+          ```bash
+          npx skills add Darkiee12/effecord
+          ```
+        </TabItem>
+        <TabItem label="Yarn">
+          ```bash
+          yarn dlx skills add Darkiee12/effecord
+          ```
+        </TabItem>
+        <TabItem label="pnpm">
+          ```bash
+          pnpm dlx skills add Darkiee12/effecord
+          ```
+        </TabItem>
+        <TabItem label="Bun">
+          ```bash
+          bunx skills add Darkiee12/effecord
+          ```
+        </TabItem>
+      </Tabs>
+      <p class="quick-install-note">
+        Or point your agent directly at <a href="/effecord/llms.txt"><code>llms.txt</code></a> and{" "}
+        <a href="/effecord/llms-full.txt"><code>llms-full.txt</code></a>.
+      </p>
+    </TabItem>
+  </Tabs>
+</div>
+
 ## Why Effecord?
 
 Effecord is a composable Discord library built on Effect, not a rigid bot framework. You keep full control over your runtime, architecture, and folder structure—while getting schema-validated Discord v10 primitives that work everywhere TypeScript runs.

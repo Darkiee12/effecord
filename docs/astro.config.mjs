@@ -2,6 +2,7 @@ import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
 import starlightSidebarTopics from "starlight-sidebar-topics";
 import starlightTypeDoc, { typeDocSidebarGroup } from "starlight-typedoc";
+import llmsTxtIntegration from "./llms-txt-integration.mjs";
 
 const SITE_URL = "https://darkiee12.github.io";
 const BASE_PATH = "/effecord";
@@ -28,7 +29,13 @@ export default defineConfig({
         { tag: "meta", attrs: { property: "og:image", content: OG_IMAGE_URL } },
         { tag: "meta", attrs: { property: "og:image:width", content: "1200" } },
         { tag: "meta", attrs: { property: "og:image:height", content: "630" } },
-        { tag: "meta", attrs: { property: "og:image:alt", content: "Effecord — Type-safe Discord API library built on Effect" } },
+        {
+          tag: "meta",
+          attrs: {
+            property: "og:image:alt",
+            content: "Effecord — Type-safe Discord API library built on Effect",
+          },
+        },
         { tag: "meta", attrs: { name: "twitter:image", content: OG_IMAGE_URL } },
       ],
       social: [
@@ -170,6 +177,12 @@ export default defineConfig({
           },
         }),
       ],
+    }),
+    llmsTxtIntegration({
+      siteUrl: SITE_URL,
+      basePath: BASE_PATH,
+      title: "Effecord",
+      description: SITE_DESCRIPTION,
     }),
   ],
 });

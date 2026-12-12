@@ -486,3 +486,30 @@ starlight-tabs [role="tab"][aria-selected="true"] {
     padding: 2rem;
   }
 }
+
+/* -------------------------------------------------------------------------- */
+/* Quick install (For humans / For agents) box on landing page                */
+/* -------------------------------------------------------------------------- */
+.quick-install-box {
+  max-width: 44rem;
+  margin-inline: auto;
+  margin-block: 0 3rem;
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--sl-color-hairline-light);
+  border-radius: 0.85rem;
+  background-color: rgba(255, 255, 255, 0.015);
+}
+
+:root[data-theme="light"] .quick-install-box {
+  background-color: var(--sl-color-gray-7);
+}
+
+.quick-install-box > starlight-tabs {
+  margin-top: 0;
+}
+
+.quick-install-note {
+  margin-top: 0.75rem;
+  font-size: var(--sl-text-sm);
+  color: var(--sl-color-gray-3);
+}
