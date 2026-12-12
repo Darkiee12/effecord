@@ -449,7 +449,7 @@ if (project.trailingSlash === "never") dataAttributes["data-strip-trailing-slash
         max-width: 22rem;
       }
       button[data-open-modal]:hover {
-        border-color: var(--sl-color-gray-2);
+        border-color: var(--sl-color-accent);
         color: var(--sl-color-white);
       }
 
@@ -664,7 +664,8 @@ if (project.trailingSlash === "never") dataAttributes["data-strip-trailing-slash
 
     .recent-searches-list :global(.recent-search-item:hover),
     .recent-searches-list :global(.recent-search-item[data-search-active="true"]) {
-      border-color: var(--sl-color-gray-2);
+      border-color: var(--sl-color-accent);
+      background-color: var(--sl-color-accent-low);
     }
 
     .recent-searches-list :global(.recent-search-btn) {
@@ -766,6 +767,8 @@ if (project.trailingSlash === "never") dataAttributes["data-strip-trailing-slash
 
     #starlight__search input:focus {
       --pagefind-ui-border: var(--sl-color-accent);
+      border-color: var(--sl-color-accent);
+      outline: none;
     }
 
     #starlight__search .pagefind-ui__search-clear {

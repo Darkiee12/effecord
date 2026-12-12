@@ -17,7 +17,7 @@ Effecord is a composable Discord API v10 library built on **Effect v4** (`effect
 
 - Effecord concise index: `https://darkiee12.github.io/effecord/llms.txt`
 - Effecord complete Markdown bundle: `https://darkiee12.github.io/effecord/llms-full.txt`
-- Effecord API Reference: `https://darkiee12.github.io/effecord/api/readme/`
+- Effecord API Reference: `https://darkiee12.github.io/effecord/api/`
 - Discord API v10 docs: `https://discord.com/developers/docs/intro`
 
 ## Core Rules & Type Conventions
@@ -29,7 +29,7 @@ Effecord is a composable Discord API v10 library built on **Effect v4** (`effect
 3. **Model casing & `Option` vs `undefined`**:
    - Decoded Discord REST/Gateway models use **`camelCase`** (`message.channelId`, `message.guildId`, `message.author`, `message.content`, `guild.ownerId`) with optional fields typed as `T | undefined`.
    - Optional `SlashCommand` options, optional router `ctx` fields (`ctx.guildId`, `ctx.channel`, `ctx.member`), `ModalFields` getters, and `DiscordCache` lookups return **`Option.Option<T>`** (unwrap with `Option.getOrElse`, `Option.match`, etc.).
-4. **Branded Snowflakes**: Discord IDs (`GuildId`, `ChannelId`, `UserId`, `MessageId`, `RoleId`, `ApplicationId`) are branded `bigint` Effect Schemas from `effecord/model` (with `Snowflake` / `fromString` in `effecord/model/snowflake`). Decode external strings with `Schema.decodeUnknownEffect(ChannelId)("123...")` (or `Schema.decodeUnknownSync(ChannelId)("123...")`)—do **not** call `fromString("...")` as a function.
+4. **Branded Snowflakes**: Discord IDs (`GuildId`, `ChannelId`, `UserId`, `MessageId`, `RoleId`) are branded `bigint` Effect Schemas from `effecord/model` (with `ApplicationId` in `effecord/model/application` and `Snowflake` / `fromString` in `effecord/model/snowflake`). Decode external strings with `Schema.decodeUnknownEffect(ChannelId)("123...")` (or `Schema.decodeUnknownSync(ChannelId)("123...")`)—do **not** call `fromString("...")` as a function.
 5. **Pre-decode Gateway filtering**: Set `eventTypes: GatewayEventBitSet.of(...)` on Gateway bots so unused dispatches skip schema decoding. If using `DiscordCache`, include the cache-feeding events (`GuildCreate`, `GuildUpdate`, `GuildDelete`, `ChannelCreate`, `ChannelUpdate`, `ChannelDelete`, etc.) or omit `eventTypes`.
 
 ## Subpath Map

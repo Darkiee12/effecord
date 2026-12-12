@@ -93,7 +93,7 @@ Every router handler returns an `Effect` yielding one of these `InteractionRespo
 
 Requires `DiscordRest` in the Worker `layer`. Accepts any router `ctx` (or raw interaction):
 
-- `InteractionFollowup.for(ctx).editOriginal(body, filesOrOptions?)` — Edits the original deferred/replied message. Pass `ReadonlyArray<UploadFile>` as the 2nd argument (or `{ files, threadId }`).
+- `InteractionFollowup.for(ctx).editOriginal(body, filesOrOptions?)` — Edits the original deferred/replied message. `body` accepts a `MessageBuilder` (including Components V2 cards) or a plain edit object (`{ content?, embeds?, components?, flags? }`). Pass `ReadonlyArray<UploadFile>` as the 2nd argument (or `{ files, threadId }`).
 - `InteractionFollowup.for(ctx).send(input, options?)` — Sends an additional followup message (accepts `string`, `MessageBuilder`, or `{ content?, embeds?, components?, files?, ephemeral?, componentsV2? }`).
 - `InteractionFollowup.for(ctx).getOriginal(options?)` / `.deleteOriginal()`
 - `InteractionFollowup.for(ctx).get(messageId)` / `.edit(messageId, body, filesOrOptions?)` / `.delete(messageId)`
@@ -111,4 +111,32 @@ const file = {
 ## Runtime Notes
 
 - **Per-request layers vs zero-scope context**: Pass `layer: (env) => ...` when handlers require `DiscordRest` or custom Effect services. For zero-scope hot paths with pre-built services, use `requestContext` instead of rebuilding a scoped layer per request.
-- **Webhook Events**: Use `toWebhookEventWebFetchHandler({ publicKey, acknowledgeImmediately: true, onEvent })` from `effecord/interactions` for Discord Application Webhook Events.
+- **Webhook Events**: Use `toWebhookEventWebFetchHandler` from `effecord/interactions` for Discord Application Webhook Events (`APPLICATION_AUTHORIZED`, `APPLICATION_DEAUTHORIZED`, `ENTITLEMENT_CREATE`). Unlike `WebFetchHandler.worker`, `publicKey` is a static `string`, `onEvent` must have `R = never` (provide any services inside `onEvent`), and it returns `(request: Request, executionCtx?: WebFetchExecutionContext) => Promise<Response>`—wrap it in `fetch(request, env, ctx)` on Workers. Because `WebhookEventBody` unions `UnknownWebhookEvent` (`type: Schema.String`), narrow `envelope.event` with `Schema.is(...)` from `effecord/model/webhook`:
+
+```ts
+import { Effect, Schema } from "effect";
+import {
+  toWebhookEventWebFetchHandler,
+  type WebFetchExecutionContext,
+} from "effecord/interactions";
+import { ApplicationAuthorizedWebhookEvent } from "effecord/model/webhook";
+
+export const webhookWorker = {
+  fetch(request: Request, env: Env, ctx: WebFetchExecutionContext): Promise<Response> {
+    const handler = toWebhookEventWebFetchHandler({
+      publicKey: env.DISCORD_PUBLIC_KEY,
+      acknowledgeImmediately: true,
+      onEvent: (envelope) =>
+        Schema.is(ApplicationAuthorizedWebhookEvent)(envelope.event)
+          ? Effect.logInfo(`Authorized by ${envelope.event.data.user.username}`)
+          : Effect.void,
+    });
+    return handler(request, ctx);
+  },
+};
+```
+
+## Where to Read for Advanced Options
+
+- Cloudflare Worker quickstart & deferred followup file uploads: `https://darkiee12.github.io/effecord/getting-started/quickstart-worker/` and `/guides/deferred-followups-and-files/`
+- Slash commands, Components V1/V2, buttons, selects, modals & command sync: `references/builders-and-interactions.md`

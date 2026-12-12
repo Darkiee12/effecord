@@ -36,7 +36,7 @@ const announce = Effect.gen(function* () {
 `rest.gateway`, `rest.users`, `rest.channels`, `rest.guilds`, `rest.members`, `rest.bans`, `rest.roles`, `rest.messages`, `rest.interactions`, `rest.commands`, `rest.webhooks`, `rest.emojis`, `rest.stickers`, `rest.invites`, `rest.automod`, `rest.scheduledEvents`, `rest.stageInstances`, `rest.soundboard`, `rest.entitlements`, `rest.application`, `rest.oauth2`, `rest.voice`.
 
 Common calls:
-- `rest.messages.create({ channelId, body })` / `.createWithFiles({ channelId, body, files })` / `.edit({ channelId, messageId, body })` / `.delete({ channelId, messageId, reason? })`
+- `rest.messages.create({ channelId, body, files? })` / `.edit({ channelId, messageId, body, files? })` / `.delete({ channelId, messageId, reason? })`
 - `rest.channels.get({ channelId })` / `.delete({ channelId, reason? })`
 - `rest.guilds.get({ guildId })` / `rest.users.get({ userId })`
 
@@ -44,6 +44,14 @@ Common calls:
 - `ChannelOps`: `.say(channelId, input)` / `.send(channelId, input)` (accepts `MessageSendInput`: `string`, `CreateMessageBody` object, or `MessageBuilder`; returns `Effect<Message, ...>`), `.edit(...)`, `.delete(channelId, opts?)`, `.typing(channelId)`
 - `MessageOps`: `.reply(message, input, opts?)` (accepts `MessageSendInput` and optional `{ files?, failIfNotExists? }`; returns `Effect<Message, ...>`), `.edit(message, input, files?)`, `.delete(message, opts?)`, `.react(message, emoji)`, `.pin(message, opts?)`, `.unpin(message, opts?)`
 - `UserOps`: `.dm(user, input, files?)` (returns `Effect<Message, ...>`)
+
+### Composing Layers (`DiscordRest`, `DiscordCache`, `DiscordClient`)
+- Standalone REST (Workers / scripts): `DiscordRest.layerFetch(Redacted.make(token))` from `effecord/rest`.
+- Standalone Cache (requires `DiscordGateway`): `DiscordCache.layer(options?)` from `effecord/cache`.
+- Composed full client Layer: `DiscordClient.layer({ token: Redacted.make(token), intents, cache: true | CacheOptions, eventTypes? })` from `"effecord"`.
+
+### Cursor-Paginated Streams (`effecord/util`)
+- `paginateChannelMessages({ channelId, limit?, maxPages?, maxItems?, before?, after?, around? })` and `paginateGuildMembers({ guildId, limit?, maxPages?, maxItems?, after? })` (plus `paginateGuildBans`, `paginateAuditLog`, `paginateReactions`, `paginateArchivedThreads`) take a **single options object** (use `limit`, not `pageSize`) and return lazy Effect `Stream`s.
 
 ## Pluggable Cache (`DiscordCache` & `DiscordClient.runWithCache`)
 
@@ -124,13 +132,15 @@ import { RestMetrics } from "effecord/rest";
 const snapshot = Effect.gen(function* () {
   const restRequests = yield* Metric.value(RestMetrics.requestsTotal);
   const rateLimits = yield* Metric.value(RestMetrics.rateLimitedTotal);
+  const restDuration = yield* Metric.value(RestMetrics.requestDurationMs);
   const interactionDuration = yield* Metric.value(InteractionMetrics.durationMs);
   const gatewayRtt = yield* Metric.value(GatewayMetrics.heartbeatRttMs);
-  return { restRequests, rateLimits, interactionDuration, gatewayRtt };
+  return { restRequests, rateLimits, restDuration, interactionDuration, gatewayRtt };
 });
 ```
 
 ## Where to Read for Advanced Options
 
-- Full REST & Ops API (custom rate-limit coordinators, pagination, audit reasons): `https://darkiee12.github.io/effecord/reference/rest-and-ratelimiter/` and `/api/rest/variables/messageops/`
-- Custom cache retention policies & Redis drivers: `https://darkiee12.github.io/effecord/guides/custom-cache-drivers-and-redis/` and `/api/cache/classes/discordcache/`
+- Full REST & Ops API (rate-limit coordinator, audit reasons): `https://darkiee12.github.io/effecord/reference/rest-and-ratelimiter/` and `/api/rest/variables/messageops/`
+- Cache options, retention policies & Redis drivers: `https://darkiee12.github.io/effecord/reference/cache/` and `/guides/custom-cache-drivers-and-redis/`
+- Cursor pagination streams & observability metrics/spans: `https://darkiee12.github.io/effecord/reference/utilities-and-observability/`

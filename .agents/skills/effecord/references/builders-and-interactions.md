@@ -161,7 +161,7 @@ yield* sendInteractionResponse(
 - **`GlobalCommandContext`**: `ctx.user` (`User`), `ctx.guildId` (`Option<GuildId>`), `ctx.channel` (`Option<Channel>`), `ctx.member` (`Option<GuildMember>`), `ctx.interaction`, `ctx.data`, `ctx.appCan(perm)`.
 - **`GuildCommandContext`** (`SlashCommand.guild`): `ctx.guildId` (`GuildId`), `ctx.member` (`GuildMember`), `ctx.user` (`User`), `ctx.channel` (`GuildMessageChannel`).
 - **`ButtonComponentContext`** (`Component.button`): `ctx.data.customId`, `ctx.message` (`Message`), `ctx.user`/`ctx.guildId`/`ctx.channel`/`ctx.member` (all `Option`).
-- **`SelectComponentContext`** (`Component.select`): `ctx.data.customId`, `ctx.data.values`, `ctx.message`, `ctx.user`/`ctx.guildId`/`ctx.channel`/`ctx.member` (all `Option`).
+- **`SelectComponentContext`** (`Component.select` — handles all select types: string, user, role, channel, mentionable; there is no `Component.stringSelect`): `ctx.data.customId`, `ctx.data.values`, `ctx.message`, `ctx.user`/`ctx.guildId`/`ctx.channel`/`ctx.member` (all `Option`).
 - **`ModalSubmitContext`** (`Modal.submit`): `ctx.data.customId`, `ctx.fields` (`ModalFields`), `ctx.message`/`ctx.user`/`ctx.guildId`/`ctx.channel`/`ctx.member` (all `Option`).
 - **`ModalFields` methods** (all return `Option.Option<...>`): `.getText(customId)`, `.getStringSelect(customId)`, `.getUsers(customId)`, `.getRoles(customId)`, `.getChannels(customId)`, `.getFiles(customId)`, `.getRadio(customId)`, `.getCheckboxGroup(customId)`, `.getCheckbox(customId)`.
 
@@ -169,13 +169,13 @@ yield* sendInteractionResponse(
 
 ### Components V1 & V2
 - **Buttons**: `primaryButton`, `secondaryButton`, `successButton`, `dangerButton` (all take `{ customId, label?, emoji?, disabled? }`), `linkButton({ url, label?, emoji?, disabled? })`, `premiumButton({ skuId, disabled? })`, or generic `button(style, options)` (`1` Primary, `2` Secondary, `3` Success, `4` Danger) / `button(options)`.
-- **Selects**: `stringSelect`, `userSelect`, `roleSelect`, `channelSelect`, `mentionableSelect`, `selectOption`.
+- **Selects**: `stringSelect({ customId, options: [selectOption({ label, value })], placeholder? })`, `userSelect`, `roleSelect`, `channelSelect`, `mentionableSelect` (inside a V2 `container([...])`, still wrap select menus in `actionRow(...)`).
 - **V1 layout**: `actionRow(...children)` (variadic, up to 5 buttons or 1 select).
 - **V2 layout**:
   - `container([child1, child2], options?)` or `container({ components: [...], accentColor?, spoiler? })` — takes an **array** (not rest args).
   - `section(accessory, ...texts)` or `section({ accessory, components: [text1, ...] })` — **accessory button/thumbnail comes FIRST**, followed by 1–3 `textDisplay(...)` items.
   - `textDisplay(content)`, `separator()`, `mediaGallery([...])`, `file(...)`.
-  - Always set `.componentsV2()` on `MessageBuilder` (or `flags: MessageBitSet.of("IsComponentsV2")`).
+  - Always set `.componentsV2()` on `MessageBuilder` (or `flags: MessageBitSet.of("IsComponentsV2")` with `MessageBitSet` from `effecord/model`).
 - **Dynamic arrays**: Use `*Of` helpers (`actionRowOf`, `containerOf`, `sectionOf`, `stringSelectOf`) which return `Result.Result<T, ComponentValidationError>` instead of throwing.
 
 ```ts
@@ -203,18 +203,19 @@ const response = InteractionResponse.reply(card);
 ### `MessageBuilder`
 - Start with `MessageBuilder.empty()` (method call!) or `MessageBuilder.content("text")` or `MessageBuilder.make({ ... })`.
 - Chain `.content(...)`, `.embed(...)`, `.embeds([...])`, `.actionRow(...)`, `.component(...)`, `.button(...)`, `.selectMenu(...)`, `.file({ data: new Blob(...), filename })`, `.ephemeral()`, `.componentsV2()`, `.allowedMentions(...)`.
-- Pass a `MessageBuilder` directly to `InteractionResponse.reply(builder)` / `.ephemeral(builder)` / `.update(builder)`, `InteractionFollowup.for(ctx).send(builder)`, `MessageOps.reply(msg, builder)`, or `ChannelOps.say(channelId, builder)`.
+- Pass a `MessageBuilder` directly to `InteractionResponse.reply(builder)` / `.ephemeral(builder)` / `.update(builder)`, `InteractionFollowup.for(ctx).send(builder)` / `.editOriginal(builder, filesOrOptions?)`, `MessageOps.reply(msg, builder)`, or `ChannelOps.say(channelId, builder)`.
 
 ### `ModalBuilder`
 - `ModalBuilder.make({ customId, title })` (or `ModalBuilder.make("customId", "Title")`).
 - Add up to 5 top-level components with `.textInput({ customId, label, style, required?, placeholder?, minLength?, maxLength? })`, `.label(text, component)`, `.textDisplay(content)`, or `.actionRow(textInput)`.
 - Pass directly to `InteractionResponse.modal(builder)`, or call `.buildEffect()` / `.toResponseEffect()` to handle `ModalValidationError` in Effect.
 
-## Idempotent Command Sync
+## Idempotent Command Sync & Subcommand Autocomplete
 
-Prefer `syncGlobalIfChanged` / `syncGuildIfChanged` (or `syncRouterGlobal` / `syncRouterGuild`) from `effecord/interactions` so deployments skip Discord `PUT` overwrites when command definitions have not drifted.
+- **Subcommand autocomplete**: `Autocomplete.handle("poll", (ctx) => ...)` matches the root command name; inspect `ctx.focused` (`Option<FocusedCommandOption>`) inside the callback to filter by option/subcommand.
+- **Command sync**: Prefer `syncRouterGlobal(router, applicationId, options?)` / `syncRouterGuild(router, applicationId, guildId, options?)` (or `syncGlobalIfChanged` / `syncGuildIfChanged`) from `effecord/interactions` (with `ApplicationId` from `effecord/model/application`) so deployments skip Discord `PUT` overwrites when definitions have not drifted.
 
 ## Where to Read for Advanced Options
 
 - Full `effecord/builders` API (all V2 modifiers, `*Of` dynamic constructors, validation errors): `https://darkiee12.github.io/effecord/reference/builders/` and `/api/builders/classes/messagebuilder/`
-- Full `effecord/interactions` API (`SlashCommand` option configs, context menus, `InteractionResponse`, `sendInteractionResponse`): `https://darkiee12.github.io/effecord/reference/interactions-and-fast-codec/`
+- Full `effecord/interactions` API & command sync diffing: `https://darkiee12.github.io/effecord/reference/interactions-and-fast-codec/` and `/guides/command-sync-and-diffing/`

@@ -171,7 +171,7 @@ export default function llmsTxtIntegration({ siteUrl, basePath, title, descripti
           `> ${description}`,
           "",
           `- [Full Documentation (llms-full.txt)](${baseUrl}/llms-full.txt): Complete guides, architecture docs, module overviews, and verified API quick reference in a single Markdown file.`,
-          `- [API Reference](${baseUrl}/api/readme/): Generated TypeDoc reference for every Effecord export.`,
+          `- [API Reference](${baseUrl}/api/): Generated TypeDoc reference for every Effecord export.`,
           `- Agent Skill install: \`bunx skills add Darkiee12/effecord\``,
           "",
         ];

@@ -164,6 +164,110 @@ const cleanTaggedErrorExtends = (refl) => {
   refl.extendedTypes = cleaned;
 };
 
+const ACRONYMS = new Map([
+  ["api", "API"],
+  ["http", "HTTP"],
+  ["https", "HTTPS"],
+  ["json", "JSON"],
+  ["rest", "REST"],
+  ["url", "URL"],
+  ["oauth2", "OAuth2"],
+  ["cdn", "CDN"],
+  ["ed25519", "Ed25519"],
+  ["dm", "DM"],
+  ["dms", "DMs"],
+  ["id", "ID"],
+  ["ids", "IDs"],
+  ["sku", "SKU"],
+  ["afk", "AFK"],
+  ["mfa", "MFA"],
+  ["nsfw", "NSFW"],
+  ["cli", "CLI"],
+  ["v2", "V2"],
+  ["v10", "v10"],
+  ["vs", "vs."],
+]);
+
+const MINOR_WORDS = new Set(["and", "or", "of", "the", "in", "for", "to", "a", "an", "with"]);
+
+const formatSlug = (slug) => {
+  const words = slug
+    .replace(/\.[a-z0-9]+$/i, "")
+    .split(/[-_/]+/)
+    .filter(Boolean);
+  return words
+    .map((word, idx) => {
+      const lower = word.toLowerCase();
+      if (ACRONYMS.has(lower)) return ACRONYMS.get(lower);
+      if (idx > 0 && MINOR_WORDS.has(lower)) return lower;
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    })
+    .join(" ");
+};
+
+const formatSeeUrl = (rawUrl) => {
+  let url;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+
+  const pathParts = url.pathname.split("/").filter(Boolean);
+  const hash = url.hash ? url.hash.slice(1) : "";
+
+  if (url.hostname === "discord.com" && url.pathname.startsWith("/developers/docs/")) {
+    const docParts = pathParts.slice(2);
+    const last = docParts[docParts.length - 1] ?? "";
+    const prev = docParts[docParts.length - 2] ?? "";
+    const pageTitle =
+      (last === "reference" || last === "overview") && prev
+        ? `${formatSlug(prev)} ${formatSlug(last)}`
+        : formatSlug(last || prev || "Documentation");
+    const label = hash
+      ? `Discord Docs: ${pageTitle} — ${formatSlug(hash)}`
+      : `Discord Docs: ${pageTitle}`;
+    return `[${label}](${rawUrl})`;
+  }
+
+  if (url.hostname === "darkiee12.github.io" && url.pathname.startsWith("/effecord/")) {
+    const docParts = pathParts.slice(1);
+    const last = docParts[docParts.length - 1] ?? "Documentation";
+    const localHref = `${url.pathname}${url.hash}`;
+    const label = hash
+      ? `Effecord Docs: ${formatSlug(last)} — ${formatSlug(hash)}`
+      : `Effecord Docs: ${formatSlug(last)}`;
+    return `[${label}](${localHref})`;
+  }
+
+  if (url.hostname === "effect.website") {
+    const last = pathParts[pathParts.length - 1] ?? "Docs";
+    return `[Effect Docs: ${formatSlug(last)}](${rawUrl})`;
+  }
+
+  const tail = pathParts[pathParts.length - 1];
+  const label = tail ? `${url.hostname}: ${formatSlug(tail)}` : url.hostname;
+  return `[${label}](${rawUrl})`;
+};
+
+const maskSeeTags = (target) => {
+  const tags = target?.comment?.blockTags;
+  if (!Array.isArray(tags)) return;
+  for (const tag of tags) {
+    if (tag.tag !== "@see" || !Array.isArray(tag.content)) continue;
+    for (const part of tag.content) {
+      if (part?.kind !== "text" || typeof part.text !== "string") continue;
+      const trimmed = part.text.trim();
+      if (/^https?:\/\/\S+$/.test(trimmed)) {
+        const masked = formatSeeUrl(trimmed);
+        if (masked) {
+          part.text = masked;
+        }
+      }
+    }
+  }
+};
+
 export function load(app) {
   app.converter.addUnknownSymbolResolver((ref, _refl, _part, symbolId) => {
     const symName = ref.symbolReference?.path?.map((p) => p.path).join(".");
@@ -235,6 +339,7 @@ export function load(app) {
       }
       stripNodeModulesSources(refl);
       cleanTaggedErrorExtends(refl);
+      maskSeeTags(refl);
 
       if (isEffectFactoryRef(refl.inheritedFrom)) {
         refl.inheritedFrom = undefined;
@@ -245,6 +350,7 @@ export function load(app) {
       if (Array.isArray(refl.signatures)) {
         for (const sig of refl.signatures) {
           stripNodeModulesSources(sig);
+          maskSeeTags(sig);
           if (isEffectFactoryRef(sig.inheritedFrom)) {
             sig.inheritedFrom = undefined;
           }
@@ -255,6 +361,7 @@ export function load(app) {
       }
       if (refl.getSignature) {
         stripNodeModulesSources(refl.getSignature);
+        maskSeeTags(refl.getSignature);
         if (isEffectFactoryRef(refl.getSignature.inheritedFrom)) {
           refl.getSignature.inheritedFrom = undefined;
         }
@@ -264,6 +371,7 @@ export function load(app) {
       }
       if (refl.setSignature) {
         stripNodeModulesSources(refl.setSignature);
+        maskSeeTags(refl.setSignature);
         if (isEffectFactoryRef(refl.setSignature.inheritedFrom)) {
           refl.setSignature.inheritedFrom = undefined;
         }

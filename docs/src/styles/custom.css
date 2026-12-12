@@ -383,7 +383,12 @@ starlight-tabs [role="tab"][aria-selected="true"] {
   color: transparent;
 }
 
-/* Primary action button */
+/* Action buttons (subtle rounded corners + generous horizontal padding) */
+.sl-link-button {
+  border-radius: 0.55rem;
+  padding: 0.72rem 1.35rem;
+}
+
 .sl-link-button.primary {
   background-color: var(--eff-banner-bg);
   border-color: var(--eff-banner-border);
@@ -401,6 +406,11 @@ starlight-tabs [role="tab"][aria-selected="true"] {
   transform: translateY(-1px);
 }
 
+.sl-link-button.minimal {
+  border: 1px solid transparent;
+  padding-inline: 1.35rem;
+}
+
 .sl-link-button.minimal,
 .sl-link-button.secondary {
   transition:
@@ -416,8 +426,9 @@ starlight-tabs [role="tab"][aria-selected="true"] {
   transform: translateY(-1px);
 }
 
-/* Cards & pagination links */
+/* Cards, link cards & pagination links */
 .card,
+.sl-link-card,
 .pagination-links a {
   border-radius: 0.75rem;
   border-color: var(--sl-color-hairline-light);
@@ -428,14 +439,50 @@ starlight-tabs [role="tab"][aria-selected="true"] {
 }
 
 .card:hover,
+.sl-link-card:hover,
 .pagination-links a:hover {
-  border-color: var(--eff-accent-border);
+  border-color: var(--eff-accent) !important;
   background-color: var(--eff-hover-bg);
   transform: translateY(-2px);
 }
 
-.expressive-code pre {
+.sl-link-card:hover .icon {
+  color: var(--eff-accent);
+}
+
+/* Signature accent border on all code blocks (gold in dark mode, sky blue in light mode) */
+:root {
+  --ec-brdCol: rgba(250, 204, 21, 0.36);
+  --ec-frm-edTabBarBrdCol: rgba(250, 204, 21, 0.28);
+  --ec-frm-trmTtbBrdBtmCol: rgba(250, 204, 21, 0.24);
+}
+
+:root[data-theme="light"] {
+  --ec-brdCol: rgba(2, 132, 199, 0.38);
+  --ec-frm-edTabBarBrdCol: rgba(2, 132, 199, 0.28);
+  --ec-frm-trmTtbBrdBtmCol: rgba(2, 132, 199, 0.24);
+}
+
+.expressive-code .frame {
   border-radius: 0.65rem;
+}
+
+.expressive-code pre {
+  border-color: var(--ec-brdCol) !important;
+  border-radius: 0.65rem;
+}
+
+/* External link direct icon in prose */
+.sl-markdown-content a[href^="http"]:not(.sl-link-button):not(.st-link)::after {
+  content: "↗";
+  display: inline-block;
+  margin-left: 0.24em;
+  font-size: 0.78em;
+  line-height: 1;
+  color: var(--eff-accent);
+  text-decoration: none;
+  vertical-align: 0.08em;
+  opacity: 0.85;
 }
 
 .sl-markdown-content table {
@@ -536,6 +583,10 @@ starlight-tabs [role="tab"][aria-selected="true"] {
 
 .quick-install-box > starlight-tabs {
   margin-top: 0;
+}
+
+.quick-install-box > starlight-tabs > [role="tabpanel"] {
+  min-height: 9.75rem;
 }
 
 .quick-install-note {

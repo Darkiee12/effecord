@@ -22,7 +22,7 @@ import { paginateChannelMessages } from "effecord/util";
 import type { ChannelId } from "effecord/model/channel";
 
 const latest500 = (channelId: ChannelId) =>
-  paginateChannelMessages(channelId, { pageSize: 100 }).pipe(
+  paginateChannelMessages({ channelId, limit: 100 }).pipe(
     Stream.take(500),
     Stream.runCollect,
   );
