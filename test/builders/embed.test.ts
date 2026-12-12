@@ -33,7 +33,7 @@ describe("EmbedBuilder", () => {
     expect(built.description).toBe("Initial description");
     expect(built.fields).toEqual([{ name: "Origin", value: "Earth", inline: true }]);
 
-    const copied = EmbedBuilder.make(seeded).title("Copied");
+    const copied = EmbedBuilder.from(seeded).title("Copied");
 
     expect(seeded.build().title).toBe("Seeded");
     expect(copied.build().title).toBe("Copied");
@@ -43,9 +43,12 @@ describe("EmbedBuilder", () => {
     const base = EmbedBuilder.empty()
       .title("Shared Title")
       .color(0x5865f2)
-      .field("Base", "1", true);
+      .field({ name: "Base", value: "1", inline: true });
 
-    const branchA = base.description("Branch A").field("Extra", "2", false);
+    const branchA = base
+      .description("Branch A")
+      .field({ name: "Extra", value: "2", inline: false });
+
     const branchB = base.clearFields().title("Branch B").color("#FF00AA");
 
     const baseBuilt = base.build();
@@ -79,11 +82,15 @@ describe("EmbedBuilder", () => {
       .url("https://example.com/status")
       .timestamp(iso)
       .color("#00FF88")
-      .footer("Footer note", "https://example.com/footer.png")
+      .footer({ text: "Footer note", iconUrl: "https://example.com/footer.png" })
       .image("https://example.com/banner.png")
       .thumbnail({ url: "https://example.com/thumb.png", width: 128, height: 128 })
-      .author("Monitor Bot", "https://example.com/bot", "https://example.com/avatar.png")
-      .field("Region", "us-east", true)
+      .author({
+        name: "Monitor Bot",
+        url: "https://example.com/bot",
+        iconUrl: "https://example.com/avatar.png",
+      })
+      .field({ name: "Region", value: "us-east", inline: true })
       .fields([{ name: "Latency", value: "14ms", inline: true }], {
         name: "Uptime",
         value: "99.99%",
@@ -99,15 +106,15 @@ describe("EmbedBuilder", () => {
       EmbedBuilder.url("https://example.com/status"),
       EmbedBuilder.timestamp(DateTime.makeUnsafe(iso)),
       EmbedBuilder.color(0x00ff88),
-      EmbedBuilder.footer("Footer note", "https://example.com/footer.png"),
+      EmbedBuilder.footer({ text: "Footer note", iconUrl: "https://example.com/footer.png" }),
       EmbedBuilder.image("https://example.com/banner.png"),
       EmbedBuilder.thumbnail("https://example.com/thumb.png"),
-      EmbedBuilder.author(
-        "Monitor Bot",
-        "https://example.com/bot",
-        "https://example.com/avatar.png",
-      ),
-      EmbedBuilder.field("Region", "us-east", true),
+      EmbedBuilder.author({
+        name: "Monitor Bot",
+        url: "https://example.com/bot",
+        iconUrl: "https://example.com/avatar.png",
+      }),
+      EmbedBuilder.field({ name: "Region", value: "us-east", inline: true }),
       EmbedBuilder.fields([{ name: "Latency", value: "14ms", inline: true }]),
       EmbedBuilder.clearFields(),
       EmbedBuilder.field({ name: "Region", value: "us-east", inline: true }),
@@ -210,14 +217,22 @@ describe("EmbedBuilder", () => {
     }));
 
     expect(() => EmbedBuilder.empty().fields(tooManyFields).build()).toThrow(EmbedValidationError);
-    expect(() => EmbedBuilder.empty().field("", "value").build()).toThrow(EmbedValidationError);
-    expect(() => EmbedBuilder.empty().field("name", "").build()).toThrow(EmbedValidationError);
-    expect(() => EmbedBuilder.empty().field("a".repeat(257), "v").build()).toThrow(
+    expect(() => EmbedBuilder.empty().field({ name: "", value: "value" }).build()).toThrow(
       EmbedValidationError,
     );
-    expect(() => EmbedBuilder.empty().field("k", "a".repeat(1_025)).build()).toThrow(
+    expect(() => EmbedBuilder.empty().field({ name: "name", value: "" }).build()).toThrow(
       EmbedValidationError,
     );
+    expect(() =>
+      EmbedBuilder.empty()
+        .field({ name: "a".repeat(257), value: "v" })
+        .build(),
+    ).toThrow(EmbedValidationError);
+    expect(() =>
+      EmbedBuilder.empty()
+        .field({ name: "k", value: "a".repeat(1_025) })
+        .build(),
+    ).toThrow(EmbedValidationError);
     expect(() => EmbedBuilder.empty().footer("a".repeat(2_049)).build()).toThrow(
       EmbedValidationError,
     );
@@ -299,11 +314,13 @@ describe("EmbedBuilder", () => {
     expect(embed25.color(0).build().color).toBe(0);
     expect(embed25.color(0xffffff).build().color).toBe(0xffffff);
     expect(embed25.color("#00FF88").build().color).toBe(0x00ff88);
-    expect(embed25.clearFields().field("Reset", "OK").build().fields).toHaveLength(1);
+    expect(embed25.clearFields().field({ name: "Reset", value: "OK" }).build().fields).toHaveLength(
+      1,
+    );
 
     const rejectInvalidEmbeds = () => {
       // @ts-expect-error - 26th field via .field rejected
-      embed25.field("26", "V");
+      embed25.field({ name: "26", value: "V" });
       // @ts-expect-error - 26th field via .fields rejected
       embed25.fields(f);
       // @ts-expect-error - 26 fields in one .fields tuple rejected
@@ -342,7 +359,7 @@ describe("EmbedBuilder", () => {
 
       embed25.pipe(
         // @ts-expect-error - 26th field inside pipe rejected
-        EmbedBuilder.field("26", "V"),
+        EmbedBuilder.field({ name: "26", value: "V" }),
       );
 
       // @ts-expect-error - negative color literal rejected

@@ -301,13 +301,15 @@ const closeTicketButton = Component.button(
       return InteractionResponse.update({
         content: `Ticket closed by **${actor}**.`,
         components: [
-          Components.actionRow([
-            Components.secondaryButton({
-              customId: `ticket:closed:${parsed.value.threadId}`,
-              label: "Closed",
-              disabled: true,
-            }),
-          ]),
+          Components.actionRow({
+            components: [
+              Components.secondaryButton({
+                customId: `ticket:closed:${parsed.value.threadId}`,
+                label: "Closed",
+                disabled: true,
+              }),
+            ],
+          }),
         ],
       });
     }),

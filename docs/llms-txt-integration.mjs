@@ -104,12 +104,10 @@ function cleanMdxBody(body, siteOrigin, basePath) {
 
 function collectSectionDocs(docsRoot, sectionDir, baseUrl, siteOrigin, basePath) {
   const fullDir = join(docsRoot, sectionDir);
-  let entries = [];
-  try {
-    entries = readdirSync(fullDir, { withFileTypes: true });
-  } catch {
+  if (!existsSync(fullDir)) {
     return [];
   }
+  const entries = readdirSync(fullDir, { withFileTypes: true });
   return entries
     .filter((entry) => entry.isFile() && /\.(md|mdx)$/.test(entry.name))
     .sort((a, b) => a.name.localeCompare(b.name))

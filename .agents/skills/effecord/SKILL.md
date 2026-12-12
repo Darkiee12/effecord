@@ -45,13 +45,13 @@ Effecord is a composable Discord API v10 library built on **Effect v4** (`effect
 | `effecord/config` | `DiscordConfig` (`fromEnv`, `layer`) | Yes |
 | `effecord/gateway` | `DiscordGateway`, sharding, `GatewayIntentBitSet`, `GatewayEventBitSet`, collectors, `handleGatewayInteractions` | Stateful only |
 | `effecord/cache` | `DiscordCache`, memory & Redis cache drivers | Stateful only |
-| `effecord` | `DiscordClient.run`, `DiscordClient.runWithCache`, `DiscordClient.layer` | Stateful only |
+| `effecord` | `DiscordClient.run`, `DiscordClient.runWithCache`, `DiscordClient.layer`, `DiscordClient.layerWithCache` | Stateful only |
 
 ## Reference Guides (Load On Demand)
 
 Read only the reference file that matches the task:
 
-- **Cloudflare Workers & HTTP interactions** (`WebFetchHandler.worker`, `fastInteractionCodec`, `InteractionResponse` variants, `InteractionFollowup` + file uploads, webhook events): read `references/cloudflare-workers.md`.
+- **Cloudflare Workers & HTTP interactions** (`WebFetchHandler.worker` / `workerWithLayer`, `fastInteractionCodec`, `InteractionResponse` variants, `InteractionFollowup` + file uploads, webhook events): read `references/cloudflare-workers.md`.
 - **Commands, Components, Modals & Builders** (`SlashCommand` options, `Component.button`/`select`, `Modal.submit`, `ModalFields`, `ModalBuilder`, `EmbedBuilder`, `MessageBuilder`, V1 & V2 components, command sync): read `references/builders-and-interactions.md`.
 - **Stateful Gateway bots** (`DiscordClient.run`, all 21 `GatewayIntentBitSet` flags, all 75+ `GatewayEventBitSet` events, `handleGatewayInteractions`, collectors, sharding): read `references/gateway-bots.md`.
 - **REST, Cache & Observability** (`DiscordRest` params convention & 22 namespaces, `ChannelOps`/`MessageOps`/`UserOps`, `DiscordCache` & `runWithCache`, metrics): read `references/rest-cache-observability.md`.

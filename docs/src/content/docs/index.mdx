@@ -1,9 +1,14 @@
 ---
-title: Effecord
-description: A type-safe Discord API library built on Effect, for both Gateway bots and serverless HTTP interactions.
+title: effecord
+description: Modular, type-safe Discord v10 primitives built on Effect for Edge Workers, Bun, Deno, and Node.
 template: splash
 hero:
-  tagline: A type-safe Discord API library built on Effect, for both Gateway bots and serverless HTTP interactions.
+  title: Type-safe Discord, everywhere.
+  tagline: Modular Discord v10 primitives built on Effect—for Edge Workers, Bun, Deno, and Node.
+  image:
+    dark: ../../assets/effecord-logo-dark.svg
+    light: ../../assets/effecord-logo-light.svg
+    alt: effecord
   actions:
     - text: Get Started
       link: /effecord/getting-started/installation/
@@ -19,6 +24,7 @@ hero:
 ---
 
 import { CardGrid, LinkCard, TabItem, Tabs } from "@astrojs/starlight/components";
+import FeaturePoints from "../../components/FeaturePoints.astro";
 import SubpathTree from "../../components/SubpathTree.astro";
 import TypeHoverPreview from "../../components/TypeHoverPreview.astro";
 
@@ -102,19 +108,25 @@ import TypeHoverPreview from "../../components/TypeHoverPreview.astro";
   </Tabs>
 </div>
 
-## Why Effecord?
+## Why effecord?
 
-Effecord is a composable Discord library built on Effect, not a rigid bot framework. You keep full control over your runtime, architecture, and folder structure—while getting schema-validated Discord v10 primitives that work everywhere TypeScript runs.
+effecord is a modular, type-safe Discord v10 library built on Effect that runs in any JavaScript environment. Import only the primitives you need—from REST and Gateway to serverless HTTP interactions—with end-to-end schema validation and typed errors across Node, Bun, Deno, and Cloudflare Workers.
 
 <div class="feature-showcase">
   <section class="feature-row">
     <div class="feature-copy">
-      <h3>Write Once. Run Serverless or on the Gateway.</h3>
+      <h3>Write once. Run serverless or on the Gateway.</h3>
       <p>
-        Build your Slash Commands, embeds, and interactive components once—then deploy them to
-        Cloudflare Workers over HTTP or run them on a persistent multi-shard Gateway server. Moving
-        between runtimes is a swap at the entrypoint, not a rewrite.
+        Author your interactions once and deploy to any runtime—moving between the edge and a
+        persistent bot is a swap at the entrypoint, not a rewrite.
       </p>
+      <FeaturePoints
+        items={[
+          "Same Slash Commands, embeds, and components across HTTP and WebSocket",
+          "Built-in Web Crypto Ed25519 verification for Cloudflare Workers",
+          "Swap between serverless edge handlers and multi-shard Gateway at the entrypoint",
+        ]}
+      />
     </div>
     <div class="feature-visual">
       <Tabs>
@@ -158,12 +170,18 @@ Effecord is a composable Discord library built on Effect, not a rigid bot framew
 
   <section class="feature-row">
     <div class="feature-copy">
-      <h3>Pay Only for What You Import</h3>
+      <h3>Pay only for what you import.</h3>
       <p>
-        Serverless cold starts shouldn't pay for a WebSocket client you never open. Every capability
-        lives behind its own focused entry point, so your bundler drops everything you don't touch
-        and keeps edge deployments fast and lean.
+        Serverless cold starts never pay for a WebSocket client you never open—every capability
+        lives behind its own focused entry point.
       </p>
+      <FeaturePoints
+        items={[
+          "Dedicated subpaths for interactions, REST, Gateway, cache, and builders",
+          'Pure ESM with "sideEffects": false for clean bundler tree-shaking',
+          "Lean edge bundles with fast cold starts on Cloudflare Workers",
+        ]}
+      />
     </div>
     <div class="feature-visual">
       <SubpathTree />
@@ -172,12 +190,18 @@ Effecord is a composable Discord library built on Effect, not a rigid bot framew
 
   <section class="feature-row">
     <div class="feature-copy">
-      <h3>Catch Discord Mistakes Before You Ship</h3>
+      <h3>Catch Discord mistakes before you ship.</h3>
       <p>
-        Every expected failure—from rate limits and missing permissions to invalid embeds—shows up
-        directly in your function's type signature instead of crashing in production. Discord's
-        character and component limits are checked right in your editor as you type.
+        Schema-validated Discord v10 primitives surface operational errors and structural limits
+        right in your editor instead of crashing at runtime.
       </p>
+      <FeaturePoints
+        items={[
+          "Rate limits, API errors, and validation failures typed in the Effect error channel",
+          "Compile-time checks for Discord's character, embed, and component bounds",
+          "Branded Snowflake IDs and BigInt BitSets across every endpoint and event",
+        ]}
+      />
     </div>
     <div class="feature-visual">
       <TypeHoverPreview />
@@ -186,12 +210,18 @@ Effecord is a composable Discord library built on Effect, not a rigid bot framew
 
   <section class="feature-row">
     <div class="feature-copy">
-      <h3>Observability Built In, Zero Cost Until Needed</h3>
+      <h3>Observability built in, zero cost until needed.</h3>
       <p>
-        Request latency, rate-limit hits, command timings, and shard reconnects are instrumented out
-        of the box. You ship zero extra dependencies—metrics and traces stay silent until you plug
-        in OpenTelemetry or read them directly.
+        Hot paths are instrumented out of the box using Effect's native tracing and metrics
+        primitives—silent until you connect a backend.
       </p>
+      <FeaturePoints
+        items={[
+          "Spans and metrics for REST requests, rate limits, commands, and shard health",
+          "Zero extra runtime dependencies added to your bundle",
+          "Plug in OpenTelemetry or read Effect Metric values directly",
+        ]}
+      />
     </div>
     <div class="feature-visual">
       ```ts {5-9}
@@ -230,7 +260,7 @@ Effecord is a composable Discord library built on Effect, not a rigid bot framew
   />
   <LinkCard
     title="Module Reference"
-    description="Explore guides and full API documentation across every Effecord module."
+    description="Explore guides and full API documentation across every effecord module."
     href="/effecord/reference/core-and-client/"
   />
 </CardGrid>

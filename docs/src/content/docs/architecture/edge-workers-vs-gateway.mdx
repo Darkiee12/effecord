@@ -1,6 +1,6 @@
 ---
 title: Edge Workers vs. Dedicated Gateway
-description: How Effecord supports stateless HTTP Edge Workers and stateful multi-shard Gateway bots with a single shared core.
+description: How effecord supports stateless HTTP Edge Workers and stateful multi-shard Gateway bots with a single shared core.
 ---
 
 Discord offers two fundamentally different ways to receive interactions and events:
@@ -24,7 +24,7 @@ Discord offers two fundamentally different ways to receive interactions and even
 
 ## Zero-Compromise Shared Code
 
-The core design insight of Effecord is that **command definitions, option parsing, builders, responses, and followup REST calls are 100% transport-agnostic**.
+The core design insight of effecord is that **command definitions, option parsing, builders, responses, and followup REST calls are 100% transport-agnostic**.
 
 The exact same `InteractionRouter` runs in both environments:
 
@@ -51,7 +51,7 @@ export const router = InteractionRouter.make({
 });
 ```
 
-- On **Cloudflare Workers**, pass `router` to `WebFetchHandler.worker({ publicKey, router, codec: fastInteractionCodec, layer })`.
+- On **Cloudflare Workers**, pass `router` to `WebFetchHandler.workerWithLayer({ publicKey, router, codec: fastInteractionCodec, layer })` (or `WebFetchHandler.worker(...)` when handlers need no Effect services).
 - On a **Gateway VPS**, pass `router` to `handleGatewayInteractions(router)`.
 
 ## Hybrid Deployments

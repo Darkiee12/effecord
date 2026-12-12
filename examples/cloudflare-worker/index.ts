@@ -42,7 +42,7 @@ const router = InteractionRouter.make({
   commands: [pingCommand, echoCommand],
 });
 
-const interactionsWorker = WebFetchHandler.worker({
+const interactionsWorker = WebFetchHandler.workerWithLayer({
   publicKey: (env: WorkerEnv) => env.DISCORD_PUBLIC_KEY,
   router,
   layer: (env: WorkerEnv) => DiscordRest.layerFetch(Redacted.make(env.DISCORD_TOKEN)),

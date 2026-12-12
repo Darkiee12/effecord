@@ -498,73 +498,32 @@ const adaptRunner =
   (request, executionCtx) =>
     runExit(Effect.suspend(() => handler(request, executionCtx))).then(exitToResponse);
 
-type WebFetchRuntime<R, LE> =
-  | Layer.Layer<R, LE, never>
-  | ManagedRuntime.ManagedRuntime<R, LE>
-  | Context.Context<R>;
-
-const isManagedRuntime = <R, LE>(
-  value: WebFetchRuntime<R, LE>,
-): value is ManagedRuntime.ManagedRuntime<R, LE> => ManagedRuntime.isManagedRuntime(value);
-
-const isLayer = <R, LE>(value: WebFetchRuntime<R, LE>): value is Layer.Layer<R, LE, never> =>
-  Layer.isLayer(value);
-
-const isContext = <R, LE>(value: WebFetchRuntime<R, LE>): value is Context.Context<R> =>
-  Context.isContext(value);
-
 /**
- * Adapt an Effectful `InteractionHttpHandler` into a standard `(request: Request) => Promise<Response>`
- * handler suitable for `Bun.serve({ fetch })` or Cloudflare Workers.
+ * Adapt a pure (`R = never`) Effectful `InteractionHttpHandler` into a standard
+ * `(request: Request) => Promise<Response>` handler suitable for `Bun.serve({ fetch })`
+ * or Cloudflare Workers.
  */
-export function toWebFetchHandler<E = never>(
+export const toWebFetchHandler = <E = never>(
   handler: InteractionHttpHandler<E, never>,
-): WebFetchHandler;
+): WebFetchHandler => adaptRunner(handler, (effect) => Effect.runPromiseExit(effect));
 
-export function toWebFetchHandler<R, E = never, LE = never>(
+const fromLayer = <R, E = never, LE = never>(
   handler: InteractionHttpHandler<E, R>,
   layer: Layer.Layer<R, LE, never>,
-): WebFetchHandler;
+): WebFetchHandler => {
+  const runtime = ManagedRuntime.make(layer);
 
-export function toWebFetchHandler<R, E = never, LE = never>(
-  handler: InteractionHttpHandler<E, R>,
-  runtime: ManagedRuntime.ManagedRuntime<R, LE>,
-): WebFetchHandler;
+  return adaptRunner(handler, (effect) => runtime.runPromiseExit(effect));
+};
 
-export function toWebFetchHandler<R, E = never>(
+const fromContext = <R, E = never>(
   handler: InteractionHttpHandler<E, R>,
   context: Context.Context<R>,
-): WebFetchHandler;
+): WebFetchHandler => {
+  const runWithContext = Effect.runPromiseExitWith(context);
 
-export function toWebFetchHandler<R, E = never, LE = never>(
-  ...args:
-    | readonly [handler: InteractionHttpHandler<E, never>]
-    | readonly [handler: InteractionHttpHandler<E, R>, layerOrRuntime: WebFetchRuntime<R, LE>]
-): WebFetchHandler {
-  if (args.length === 1) {
-    return adaptRunner(args[0], (effect) => Effect.runPromiseExit(effect));
-  }
-
-  const [handler, layerOrRuntime] = args;
-
-  if (isManagedRuntime(layerOrRuntime)) {
-    return adaptRunner(handler, (effect) => layerOrRuntime.runPromiseExit(effect));
-  }
-
-  if (isLayer(layerOrRuntime)) {
-    const runtime = ManagedRuntime.make(layerOrRuntime);
-
-    return adaptRunner(handler, (effect) => runtime.runPromiseExit(effect));
-  }
-
-  if (isContext(layerOrRuntime)) {
-    const runWithContext = Effect.runPromiseExitWith(layerOrRuntime);
-
-    return adaptRunner(handler, (effect) => runWithContext(effect));
-  }
-
-  return () => Promise.resolve(jsonErrorResponse("Internal Server Error", 500));
-}
+  return adaptRunner(handler, (effect) => runWithContext(effect));
+};
 
 const fromPerRequest =
   <R, E = never, LE = never>(
@@ -680,213 +639,97 @@ const runWithRequestContext = <AppR, AppE, ReqR, E>(
     )
     .then(exitToResponse);
 
-/**
- * Options for supplying a zero-Scope per-request `Context` to `WebFetchHandler.fromRuntime`.
- */
-export interface FromRuntimeRequestContextOptions<ReqR> {
-  readonly requestContext: (
-    request: Request,
-    executionCtx?: WebFetchExecutionContext,
-  ) => Context.Context<ReqR>;
-}
-
-/**
- * Adapt an Effectful `InteractionHttpHandler` to run on a long-lived `ManagedRuntime`,
- * optionally composing a per-request `Layer` whose scope stays alive across `waitUntil` followups
- * or a zero-Scope per-request `Context`.
- */
-function fromRuntime<AppR, E = never, AppE = never>(
+const fromRuntime = <AppR, E = never, AppE = never>(
   handler: InteractionHttpHandler<E, AppR>,
   runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>,
-): WebFetchHandler;
+): WebFetchHandler => adaptRunner(handler, (effect) => runtime.runPromiseExit(effect));
 
-function fromRuntime<AppR, ReqR, E = never, AppE = never, ReqE = never>(
-  handler: InteractionHttpHandler<E, AppR | ReqR>,
-  runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>,
-  requestLayer: (
-    request: Request,
-    executionCtx?: WebFetchExecutionContext,
-  ) => Layer.Layer<ReqR, ReqE, AppR>,
-): WebFetchHandler;
-
-function fromRuntime<AppR, ReqR, E = never, AppE = never>(
-  handler: InteractionHttpHandler<E, AppR | ReqR>,
-  runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>,
-  options: FromRuntimeRequestContextOptions<ReqR>,
-): WebFetchHandler;
-
-function fromRuntime<AppR, ReqR = never, E = never, AppE = never, ReqE = never>(
-  ...args:
-    | readonly [
-        handler: InteractionHttpHandler<E, AppR>,
-        runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>,
-      ]
-    | readonly [
-        handler: InteractionHttpHandler<E, AppR | ReqR>,
-        runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>,
-        requestLayer: (
-          request: Request,
-          executionCtx?: WebFetchExecutionContext,
-        ) => Layer.Layer<ReqR, ReqE, AppR>,
-      ]
-    | readonly [
-        handler: InteractionHttpHandler<E, AppR | ReqR>,
-        runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>,
-        options: FromRuntimeRequestContextOptions<ReqR>,
-      ]
-): WebFetchHandler {
-  if (args.length === 2) {
-    const [handler, runtime] = args;
-
-    return adaptRunner(handler, (effect) => runtime.runPromiseExit(effect));
-  }
-
-  const [handler, runtime, requestSource] = args;
-
-  if (Predicate.isFunction(requestSource)) {
-    return (request, executionCtx) =>
-      runWithScopedRequestLayer(
-        handler,
-        runtime,
-        () => requestSource(request, executionCtx),
-        request,
-        executionCtx,
-      );
-  }
-
-  return (request, executionCtx) =>
-    runWithRequestContext(
+const fromRuntimeWithLayer =
+  <AppR, ReqR, E = never, AppE = never, ReqE = never>(
+    handler: InteractionHttpHandler<E, AppR | ReqR>,
+    runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>,
+    requestLayer: (
+      request: Request,
+      executionCtx?: WebFetchExecutionContext,
+    ) => Layer.Layer<ReqR, ReqE, AppR>,
+  ): WebFetchHandler =>
+  (request, executionCtx) =>
+    runWithScopedRequestLayer(
       handler,
       runtime,
-      () => requestSource.requestContext(request, executionCtx),
+      () => requestLayer(request, executionCtx),
       request,
       executionCtx,
     );
-}
 
-function make<E = never>(options: InteractionHttpHandlerOptions<E, never>): WebFetchHandler;
+const fromRuntimeWithContext =
+  <AppR, ReqR, E = never, AppE = never>(
+    handler: InteractionHttpHandler<E, AppR | ReqR>,
+    runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>,
+    requestContext: (
+      request: Request,
+      executionCtx?: WebFetchExecutionContext,
+    ) => Context.Context<ReqR>,
+  ): WebFetchHandler =>
+  (request, executionCtx) =>
+    runWithRequestContext(
+      handler,
+      runtime,
+      () => requestContext(request, executionCtx),
+      request,
+      executionCtx,
+    );
 
-function make<R, E = never, LE = never>(
+const make = <E = never>(options: InteractionHttpHandlerOptions<E, never>): WebFetchHandler =>
+  toWebFetchHandler(createInteractionHttpHandler(options));
+
+const makeWithLayer = <R, E = never, LE = never>(
   options: InteractionHttpHandlerOptions<E, R> & {
     readonly layer: Layer.Layer<R, LE, never>;
   },
-): WebFetchHandler;
+): WebFetchHandler => fromLayer(createInteractionHttpHandler(options), options.layer);
 
-function make<AppR, E = never, AppE = never>(
+const makeWithContext = <R, E = never>(
+  options: InteractionHttpHandlerOptions<E, R> & {
+    readonly context: Context.Context<R>;
+  },
+): WebFetchHandler => fromContext(createInteractionHttpHandler(options), options.context);
+
+const makeWithRuntime = <AppR, E = never, AppE = never>(
   options: InteractionHttpHandlerOptions<E, AppR> & {
     readonly runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>;
-    readonly requestLayer?: undefined;
-    readonly requestContext?: undefined;
   },
-): WebFetchHandler;
+): WebFetchHandler => fromRuntime(createInteractionHttpHandler(options), options.runtime);
 
-function make<AppR, ReqR, E = never, AppE = never, ReqE = never>(
+const makeWithRuntimeLayer = <AppR, ReqR, E = never, AppE = never, ReqE = never>(
   options: InteractionHttpHandlerOptions<E, AppR | ReqR> & {
     readonly runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>;
     readonly requestLayer: (
       request: Request,
       executionCtx?: WebFetchExecutionContext,
     ) => Layer.Layer<ReqR, ReqE, AppR>;
-    readonly requestContext?: never;
   },
-): WebFetchHandler;
+): WebFetchHandler =>
+  fromRuntimeWithLayer(
+    createInteractionHttpHandler(options),
+    options.runtime,
+    options.requestLayer,
+  );
 
-function make<AppR, ReqR, E = never, AppE = never>(
+const makeWithRuntimeContext = <AppR, ReqR, E = never, AppE = never>(
   options: InteractionHttpHandlerOptions<E, AppR | ReqR> & {
     readonly runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>;
     readonly requestContext: (
       request: Request,
       executionCtx?: WebFetchExecutionContext,
     ) => Context.Context<ReqR>;
-    readonly requestLayer?: never;
   },
-): WebFetchHandler;
-
-function make<R, E = never>(
-  options: InteractionHttpHandlerOptions<E, R> & {
-    readonly context: Context.Context<R>;
-  },
-): WebFetchHandler;
-
-function make<AppR = never, ReqR = never, E = never, AppE = never, ReqE = never>(
-  options:
-    | (InteractionHttpHandlerOptions<E, never> & {
-        readonly layer?: never;
-        readonly runtime?: never;
-        readonly requestLayer?: never;
-        readonly requestContext?: never;
-        readonly context?: never;
-      })
-    | (InteractionHttpHandlerOptions<E, AppR> & {
-        readonly layer: Layer.Layer<AppR, AppE, never>;
-        readonly runtime?: never;
-        readonly requestLayer?: never;
-        readonly requestContext?: never;
-        readonly context?: never;
-      })
-    | (InteractionHttpHandlerOptions<E, AppR> & {
-        readonly runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>;
-        readonly requestLayer?: undefined;
-        readonly requestContext?: undefined;
-        readonly layer?: never;
-        readonly context?: never;
-      })
-    | (InteractionHttpHandlerOptions<E, AppR | ReqR> & {
-        readonly runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>;
-        readonly requestLayer: (
-          request: Request,
-          executionCtx?: WebFetchExecutionContext,
-        ) => Layer.Layer<ReqR, ReqE, AppR>;
-        readonly requestContext?: never;
-        readonly layer?: never;
-        readonly context?: never;
-      })
-    | (InteractionHttpHandlerOptions<E, AppR | ReqR> & {
-        readonly runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>;
-        readonly requestContext: (
-          request: Request,
-          executionCtx?: WebFetchExecutionContext,
-        ) => Context.Context<ReqR>;
-        readonly requestLayer?: never;
-        readonly layer?: never;
-        readonly context?: never;
-      })
-    | (InteractionHttpHandlerOptions<E, AppR> & {
-        readonly context: Context.Context<AppR>;
-        readonly layer?: never;
-        readonly runtime?: never;
-        readonly requestLayer?: never;
-        readonly requestContext?: never;
-      }),
-): WebFetchHandler {
-  if (options.runtime !== undefined) {
-    if (options.requestLayer !== undefined) {
-      return fromRuntime(
-        createInteractionHttpHandler(options),
-        options.runtime,
-        options.requestLayer,
-      );
-    }
-
-    if (options.requestContext !== undefined) {
-      return fromRuntime(createInteractionHttpHandler(options), options.runtime, {
-        requestContext: options.requestContext,
-      });
-    }
-
-    return fromRuntime(createInteractionHttpHandler(options), options.runtime);
-  }
-
-  if (options.layer !== undefined) {
-    return toWebFetchHandler(createInteractionHttpHandler(options), options.layer);
-  }
-
-  if (options.context !== undefined) {
-    return toWebFetchHandler(createInteractionHttpHandler(options), options.context);
-  }
-
-  return toWebFetchHandler(createInteractionHttpHandler(options));
-}
+): WebFetchHandler =>
+  fromRuntimeWithContext(
+    createInteractionHttpHandler(options),
+    options.runtime,
+    options.requestContext,
+  );
 
 const buildWorkerHttpOptions = <Env, E, R>(
   publicKey: string,
@@ -947,168 +790,37 @@ export const WorkerHandlerResolver = {
   },
 } as const;
 
-function worker<Env, E = never>(
-  options: WorkerHandlerOptions<Env, E, never>,
-): WorkerFetchExport<Env>;
-
-function worker<Env, R, E = never, LE = never>(
-  options: WorkerHandlerOptions<Env, E, R> & {
-    readonly layer: (env: Env) => Layer.Layer<R, LE, never>;
-    readonly runtime?: never;
-    readonly requestLayer?: never;
-    readonly requestContext?: never;
-  },
-): WorkerFetchExport<Env>;
-
-function worker<Env, AppR, E = never, AppE = never>(
-  options: WorkerHandlerOptions<Env, E, AppR> & {
-    readonly runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>;
-    readonly requestLayer?: undefined;
-    readonly requestContext?: undefined;
-    readonly layer?: never;
-  },
-): WorkerFetchExport<Env>;
-
-function worker<Env, AppR, ReqR, E = never, AppE = never, ReqE = never>(
-  options: WorkerHandlerOptions<Env, E, AppR | ReqR> & {
-    readonly runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>;
-    readonly requestLayer: (
-      request: Request,
-      env: Env,
-      executionCtx?: WebFetchExecutionContext,
-    ) => Layer.Layer<ReqR, ReqE, AppR>;
-    readonly requestContext?: never;
-    readonly layer?: never;
-  },
-): WorkerFetchExport<Env>;
-
-function worker<Env, AppR, ReqR, E = never, AppE = never>(
-  options: WorkerHandlerOptions<Env, E, AppR | ReqR> & {
-    readonly runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>;
-    readonly requestContext: (
-      request: Request,
-      env: Env,
-      executionCtx?: WebFetchExecutionContext,
-    ) => Context.Context<ReqR>;
-    readonly requestLayer?: never;
-    readonly layer?: never;
-  },
-): WorkerFetchExport<Env>;
-
-function worker<Env, AppR = never, ReqR = never, E = never, AppE = never, ReqE = never>(
-  options:
-    | (WorkerHandlerOptions<Env, E, never> & {
-        readonly layer?: never;
-        readonly runtime?: never;
-        readonly requestLayer?: never;
-        readonly requestContext?: never;
-      })
-    | (WorkerHandlerOptions<Env, E, AppR> & {
-        readonly layer: (env: Env) => Layer.Layer<AppR, AppE, never>;
-        readonly runtime?: never;
-        readonly requestLayer?: never;
-        readonly requestContext?: never;
-      })
-    | (WorkerHandlerOptions<Env, E, AppR> & {
-        readonly runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>;
-        readonly requestLayer?: undefined;
-        readonly requestContext?: undefined;
-        readonly layer?: never;
-      })
-    | (WorkerHandlerOptions<Env, E, AppR | ReqR> & {
-        readonly runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>;
-        readonly requestLayer: (
-          request: Request,
-          env: Env,
-          executionCtx?: WebFetchExecutionContext,
-        ) => Layer.Layer<ReqR, ReqE, AppR>;
-        readonly requestContext?: never;
-        readonly layer?: never;
-      })
-    | (WorkerHandlerOptions<Env, E, AppR | ReqR> & {
-        readonly runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>;
-        readonly requestContext: (
-          request: Request,
-          env: Env,
-          executionCtx?: WebFetchExecutionContext,
-        ) => Context.Context<ReqR>;
-        readonly requestLayer?: never;
-        readonly layer?: never;
-      }),
-): WorkerFetchExport<Env> {
+const makeWorkerCtxResolver = (
+  waitUntil?: (promise: Promise<unknown>) => void,
+): ((executionCtx?: WebFetchExecutionContext) => WebFetchExecutionContext | undefined) => {
   const fallbackCtx = Option.map(
-    Option.fromUndefinedOr(options.waitUntil),
-    (waitUntil): WebFetchExecutionContext => ({ waitUntil }),
+    Option.fromUndefinedOr(waitUntil),
+    (fn): WebFetchExecutionContext => ({ waitUntil: fn }),
   );
 
-  const resolveCtx = (executionCtx?: WebFetchExecutionContext) =>
+  return (executionCtx) =>
     Option.getOrUndefined(
       Option.fromUndefinedOr(executionCtx).pipe(Option.orElse(() => fallbackCtx)),
     );
+};
 
-  if (options.runtime !== undefined) {
-    if (options.requestLayer !== undefined) {
-      const runtime = options.runtime;
-      const makeRequestLayer = options.requestLayer;
-      const resolveHandler = WorkerHandlerResolver.make(options);
+const worker = <Env, E = never>(
+  options: WorkerHandlerOptions<Env, E, never>,
+): WorkerFetchExport<Env> => {
+  const resolveHandler = WorkerHandlerResolver.make(options);
 
-      return {
-        fetch: (request, env, executionCtx) => {
-          const resolvedCtx = resolveCtx(executionCtx);
+  return {
+    fetch: (request, env, executionCtx) =>
+      toWebFetchHandler(resolveHandler(env))(request, executionCtx),
+  };
+};
 
-          return runWithScopedRequestLayer(
-            resolveHandler(env),
-            runtime,
-            () => makeRequestLayer(request, env, resolvedCtx),
-            request,
-            resolvedCtx,
-          );
-        },
-      };
-    }
-
-    if (options.requestContext !== undefined) {
-      const runtime = options.runtime;
-      const makeRequestContext = options.requestContext;
-      const resolveHandler = WorkerHandlerResolver.make(options);
-
-      return {
-        fetch: (request, env, executionCtx) => {
-          const resolvedCtx = resolveCtx(executionCtx);
-
-          return runWithRequestContext(
-            resolveHandler(env),
-            runtime,
-            () => makeRequestContext(request, env, resolvedCtx),
-            request,
-            resolvedCtx,
-          );
-        },
-      };
-    }
-
-    const runtime = options.runtime;
-    const resolveHandler = WorkerHandlerResolver.make(options);
-
-    return {
-      fetch: (request, env, executionCtx) =>
-        runtime
-          .runPromiseExit(
-            Effect.suspend(() => resolveHandler(env)(request, resolveCtx(executionCtx))),
-          )
-          .then(exitToResponse),
-    };
-  }
-
-  if (options.layer === undefined) {
-    const resolveHandler = WorkerHandlerResolver.make(options);
-
-    return {
-      fetch: (request, env, executionCtx) =>
-        toWebFetchHandler(resolveHandler(env))(request, executionCtx),
-    };
-  }
-
+const workerWithLayer = <Env, R, E = never, LE = never>(
+  options: WorkerHandlerOptions<Env, E, R> & {
+    readonly layer: (env: Env) => Layer.Layer<R, LE, never>;
+  },
+): WorkerFetchExport<Env> => {
+  const resolveCtx = makeWorkerCtxResolver(options.waitUntil);
   const makeLayer = options.layer;
   const resolveHandler = WorkerHandlerResolver.make(options);
 
@@ -1116,18 +828,109 @@ function worker<Env, AppR = never, ReqR = never, E = never, AppE = never, ReqE =
     fetch: (request, env, executionCtx) =>
       fromPerRequest(resolveHandler(env), makeLayer(env))(request, resolveCtx(executionCtx)),
   };
-}
+};
+
+const workerWithRuntime = <Env, AppR, E = never, AppE = never>(
+  options: WorkerHandlerOptions<Env, E, AppR> & {
+    readonly runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>;
+  },
+): WorkerFetchExport<Env> => {
+  const resolveCtx = makeWorkerCtxResolver(options.waitUntil);
+  const runtime = options.runtime;
+  const resolveHandler = WorkerHandlerResolver.make(options);
+
+  return {
+    fetch: (request, env, executionCtx) =>
+      runtime
+        .runPromiseExit(
+          Effect.suspend(() => resolveHandler(env)(request, resolveCtx(executionCtx))),
+        )
+        .then(exitToResponse),
+  };
+};
+
+const workerWithRuntimeLayer = <Env, AppR, ReqR, E = never, AppE = never, ReqE = never>(
+  options: WorkerHandlerOptions<Env, E, AppR | ReqR> & {
+    readonly runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>;
+    readonly requestLayer: (
+      request: Request,
+      env: Env,
+      executionCtx?: WebFetchExecutionContext,
+    ) => Layer.Layer<ReqR, ReqE, AppR>;
+  },
+): WorkerFetchExport<Env> => {
+  const resolveCtx = makeWorkerCtxResolver(options.waitUntil);
+  const runtime = options.runtime;
+  const makeRequestLayer = options.requestLayer;
+  const resolveHandler = WorkerHandlerResolver.make(options);
+
+  return {
+    fetch: (request, env, executionCtx) => {
+      const resolvedCtx = resolveCtx(executionCtx);
+
+      return runWithScopedRequestLayer(
+        resolveHandler(env),
+        runtime,
+        () => makeRequestLayer(request, env, resolvedCtx),
+        request,
+        resolvedCtx,
+      );
+    },
+  };
+};
+
+const workerWithRuntimeContext = <Env, AppR, ReqR, E = never, AppE = never>(
+  options: WorkerHandlerOptions<Env, E, AppR | ReqR> & {
+    readonly runtime: ManagedRuntime.ManagedRuntime<AppR, AppE>;
+    readonly requestContext: (
+      request: Request,
+      env: Env,
+      executionCtx?: WebFetchExecutionContext,
+    ) => Context.Context<ReqR>;
+  },
+): WorkerFetchExport<Env> => {
+  const resolveCtx = makeWorkerCtxResolver(options.waitUntil);
+  const runtime = options.runtime;
+  const makeRequestContext = options.requestContext;
+  const resolveHandler = WorkerHandlerResolver.make(options);
+
+  return {
+    fetch: (request, env, executionCtx) => {
+      const resolvedCtx = resolveCtx(executionCtx);
+
+      return runWithRequestContext(
+        resolveHandler(env),
+        runtime,
+        () => makeRequestContext(request, env, resolvedCtx),
+        request,
+        resolvedCtx,
+      );
+    },
+  };
+};
 
 /**
- * Companion constructors for building Web Fetch and Cloudflare Worker Discord interaction handlers
- * (`fromLayer`, `fromRuntime`, `fromWorker`, `fromWorkerLayer`, `fromWorkerRuntime`).
+ * Companion constructors for building Web Fetch and Cloudflare Worker Discord interaction handlers.
  *
  * @see https://discord.com/developers/docs/interactions/receiving-and-responding#receiving-an-interaction
  */
 export const WebFetchHandler = {
   from: toWebFetchHandler,
+  fromLayer,
+  fromContext,
   fromPerRequest,
   fromRuntime,
+  fromRuntimeWithLayer,
+  fromRuntimeWithContext,
   make,
+  makeWithLayer,
+  makeWithContext,
+  makeWithRuntime,
+  makeWithRuntimeLayer,
+  makeWithRuntimeContext,
   worker,
+  workerWithLayer,
+  workerWithRuntime,
+  workerWithRuntimeLayer,
+  workerWithRuntimeContext,
 } as const;

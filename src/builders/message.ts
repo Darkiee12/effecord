@@ -278,10 +278,10 @@ const buildState = (state: MessageBuilderState): BuiltMessage => {
  * const v2Message = MessageBuilder.empty()
  *   .componentsV2()
  *   .component(
- *     Components.container(
- *       [Components.textDisplay("### Welcome"), Components.smallSeparator()],
- *       { accentColor: 0x5865f2 },
- *     ),
+ *     Components.container({
+ *       components: [Components.textDisplay("### Welcome"), Components.smallSeparator()],
+ *       accentColor: 0x5865f2,
+ *     }),
  *   )
  *   .ephemeral();
  * ```

@@ -188,8 +188,8 @@ const buildGiveawayCard = (record: GiveawayRecord, winners?: ReadonlyArray<UserI
     description: `${winnerLine}\nHosted by <@${record.hostId}>`,
     color: isClosed ? 0x99aab5 : 0x57f287,
   })
-    .field("Entries", `${record.entrants.size}`, true)
-    .field("Winners", `${record.winnerCount}`, true);
+    .field({ name: "Entries", value: `${record.entrants.size}`, inline: true })
+    .field({ name: "Winners", value: `${record.winnerCount}`, inline: true });
 
   return MessageBuilder.empty()
     .embed(embed)
@@ -231,7 +231,7 @@ const giveawayCommand = SlashCommand.global("giveaway", "Run interactive button 
           });
 
           // Public reply so everyone in the channel can see and enter the giveaway.
-          return InteractionResponse.reply(buildGiveawayCard(record));
+          return InteractionResponse.replyMessage(buildGiveawayCard(record));
         }),
       ),
   )
@@ -255,7 +255,7 @@ const giveawayCommand = SlashCommand.global("giveaway", "Run interactive button 
           const ended = Option.getOrElse(endedOpt, () => recordOpt.value);
           const winners = yield* drawWinners(ended.entrants, ended.winnerCount);
 
-          return InteractionResponse.reply(buildGiveawayCard(ended, winners));
+          return InteractionResponse.replyMessage(buildGiveawayCard(ended, winners));
         }),
       ),
   );
@@ -290,7 +290,7 @@ const giveawayButton = Component.button(
         const ended = Option.getOrElse(endedOpt, () => record);
         const winners = yield* drawWinners(ended.entrants, ended.winnerCount);
 
-        return InteractionResponse.update(buildGiveawayCard(ended, winners));
+        return InteractionResponse.updateMessage(buildGiveawayCard(ended, winners));
       }
 
       const toggleOpt = yield* store.toggleEntry(record.id, ctx.user.value.id, parsed.value.action);
@@ -310,7 +310,7 @@ const giveawayButton = Component.button(
         );
       }
 
-      return InteractionResponse.update(buildGiveawayCard(updated));
+      return InteractionResponse.updateMessage(buildGiveawayCard(updated));
     }),
 );
 

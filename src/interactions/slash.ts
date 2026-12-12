@@ -429,13 +429,11 @@ export type AppendOption<Opts extends object, Name extends string, Value> = Stru
   Readonly<Record<Name, Value>>
 >;
 
-type RequiredSlashOptionConfig<Config extends BaseSlashOptionConfig> = Config & {
-  readonly required: true;
-};
-
-type OptionalSlashOptionConfig<Config extends BaseSlashOptionConfig> = Config & {
-  readonly required?: false;
-};
+type SlashOptionValue<Value, Required extends boolean> = [Required] extends [true]
+  ? Value
+  : [Required] extends [false]
+    ? Option.Option<Value>
+    : Value | Option.Option<Value>;
 
 interface ScopeAdapter<Scope extends CommandScope> {
   readonly scope: Scope;
@@ -1120,7 +1118,29 @@ const emptyOptionAccumulator: OptionAccumulator<Record<never, never>, never, nev
   autocompletes: [],
 };
 
-const appendLeafOption = <
+function appendLeafOption<
+  Opts extends object,
+  AutoE,
+  AutoR,
+  const Name extends string,
+  Value,
+  const Required extends boolean = false,
+  NewAutoE = never,
+  NewAutoR = never,
+>(
+  accumulator: OptionAccumulator<Opts, AutoE, AutoR>,
+  optionType: ApplicationCommandOptionType,
+  name: Name,
+  description: string,
+  config: AllOptionConfigFields | undefined,
+  parse: LeafOptionParser<Value>,
+  autocompleteEntry: Option.Option<OptionAutocompleteEntry<NewAutoE, NewAutoR>>,
+): OptionAccumulator<
+  AppendOption<Opts, Name, SlashOptionValue<Value, Required>>,
+  AutoE | NewAutoE,
+  AutoR | NewAutoR
+>;
+function appendLeafOption<
   Opts extends object,
   AutoE,
   AutoR,
@@ -1140,7 +1160,7 @@ const appendLeafOption = <
   AppendOption<Opts, Name, Value | Option.Option<Value>>,
   AutoE | NewAutoE,
   AutoR | NewAutoR
-> => {
+> {
   const descriptor = buildOptionDescriptor(
     optionType,
     name,
@@ -1175,7 +1195,7 @@ const appendLeafOption = <
       ),
     autocompletes,
   };
-};
+}
 
 type SlashBuilderTag = "command" | "subcommand";
 
@@ -1205,281 +1225,121 @@ const appendRouterSubcommand = Symbol("effecord/SlashCommandRouter/appendSubcomm
 const appendRouterGroup = Symbol("effecord/SlashCommandRouter/appendGroup");
 const createSubcommandGroup = Symbol("effecord/SlashSubcommandGroup/create");
 
-interface StaticCommandOptionPipeable<Config extends BaseSlashOptionConfig, Value> {
-  <const Name extends string>(
-    name: Name,
-    description: string,
-    config: RequiredSlashOptionConfig<Config>,
-  ): <
-    Scope extends CommandScope,
-    Opts extends object,
-    Slots extends ReadonlyArray<OptionSlot>,
-    AutoE = never,
-    AutoR = never,
-  >(
-    self: SlashCommand<Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-  ) => SlashCommand<Scope, AppendOption<Opts, Name, Value>, AppendSlot<Slots>, AutoE, AutoR>;
-  <const Name extends string>(
-    name: Name,
-    description: string,
-    config?: OptionalSlashOptionConfig<Config>,
-  ): <
-    Scope extends CommandScope,
-    Opts extends object,
-    Slots extends ReadonlyArray<OptionSlot>,
-    AutoE = never,
-    AutoR = never,
-  >(
-    self: SlashCommand<Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-  ) => SlashCommand<
-    Scope,
-    AppendOption<Opts, Name, Option.Option<Value>>,
-    AppendSlot<Slots>,
-    AutoE,
-    AutoR
-  >;
-  <const Name extends string>(
-    name: Name,
-    description: string,
-    config?: Config,
-  ): <
-    Scope extends CommandScope,
-    Opts extends object,
-    Slots extends ReadonlyArray<OptionSlot>,
-    AutoE = never,
-    AutoR = never,
-  >(
-    self: SlashCommand<Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-  ) => SlashCommand<
-    Scope,
-    AppendOption<Opts, Name, Value | Option.Option<Value>>,
-    AppendSlot<Slots>,
-    AutoE,
-    AutoR
-  >;
-}
+type StaticCommandOptionPipeable<Config extends BaseSlashOptionConfig, Value> = <
+  const Name extends string,
+  const Required extends boolean = false,
+>(
+  name: Name,
+  description: string,
+  config?: Config & { readonly required?: Required },
+) => <
+  Scope extends CommandScope,
+  Opts extends object,
+  Slots extends ReadonlyArray<OptionSlot>,
+  AutoE = never,
+  AutoR = never,
+>(
+  self: SlashCommand<Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
+) => SlashCommand<
+  Scope,
+  AppendOption<Opts, Name, SlashOptionValue<Value, Required>>,
+  AppendSlot<Slots>,
+  AutoE,
+  AutoR
+>;
 
-interface StaticAutocompleteCommandOptionPipeable<
+type StaticAutocompleteCommandOptionPipeable<
   Config extends AutocompleteCapableConfigFields,
   Focused extends FocusedCommandOption,
   Choice extends StringOptionChoice | NumericOptionChoice,
   Value,
-> {
-  <const Name extends string, NewAutoE = never, NewAutoR = never>(
-    name: Name,
-    description: string,
-    config: RequiredSlashOptionConfig<
-      Config & {
-        readonly autocomplete?:
-          | boolean
-          | InlineAutocompleteHandler<Focused, Choice, NewAutoE, NewAutoR>;
-      }
-    >,
-  ): <
-    Scope extends CommandScope,
-    Opts extends object,
-    Slots extends ReadonlyArray<OptionSlot>,
-    AutoE = never,
-    AutoR = never,
-  >(
-    self: SlashCommand<Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-  ) => SlashCommand<
-    Scope,
-    AppendOption<Opts, Name, Value>,
-    AppendSlot<Slots>,
-    AutoE | NewAutoE,
-    AutoR | NewAutoR
-  >;
-  <const Name extends string, NewAutoE = never, NewAutoR = never>(
-    name: Name,
-    description: string,
-    config?: OptionalSlashOptionConfig<
-      Config & {
-        readonly autocomplete?:
-          | boolean
-          | InlineAutocompleteHandler<Focused, Choice, NewAutoE, NewAutoR>;
-      }
-    >,
-  ): <
-    Scope extends CommandScope,
-    Opts extends object,
-    Slots extends ReadonlyArray<OptionSlot>,
-    AutoE = never,
-    AutoR = never,
-  >(
-    self: SlashCommand<Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-  ) => SlashCommand<
-    Scope,
-    AppendOption<Opts, Name, Option.Option<Value>>,
-    AppendSlot<Slots>,
-    AutoE | NewAutoE,
-    AutoR | NewAutoR
-  >;
-  <const Name extends string, NewAutoE = never, NewAutoR = never>(
-    name: Name,
-    description: string,
-    config?: Config & {
-      readonly autocomplete?:
-        | boolean
-        | InlineAutocompleteHandler<Focused, Choice, NewAutoE, NewAutoR>;
-    },
-  ): <
-    Scope extends CommandScope,
-    Opts extends object,
-    Slots extends ReadonlyArray<OptionSlot>,
-    AutoE = never,
-    AutoR = never,
-  >(
-    self: SlashCommand<Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-  ) => SlashCommand<
-    Scope,
-    AppendOption<Opts, Name, Value | Option.Option<Value>>,
-    AppendSlot<Slots>,
-    AutoE | NewAutoE,
-    AutoR | NewAutoR
-  >;
-}
+> = <
+  const Name extends string,
+  const Required extends boolean = false,
+  NewAutoE = never,
+  NewAutoR = never,
+>(
+  name: Name,
+  description: string,
+  config?: Config & {
+    readonly required?: Required;
+    readonly autocomplete?:
+      | boolean
+      | InlineAutocompleteHandler<Focused, Choice, NewAutoE, NewAutoR>;
+  },
+) => <
+  Scope extends CommandScope,
+  Opts extends object,
+  Slots extends ReadonlyArray<OptionSlot>,
+  AutoE = never,
+  AutoR = never,
+>(
+  self: SlashCommand<Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
+) => SlashCommand<
+  Scope,
+  AppendOption<Opts, Name, SlashOptionValue<Value, Required>>,
+  AppendSlot<Slots>,
+  AutoE | NewAutoE,
+  AutoR | NewAutoR
+>;
 
-interface StaticSubcommandOptionPipeable<Config extends BaseSlashOptionConfig, Value> {
-  <const Name extends string>(
-    name: Name,
-    description: string,
-    config: RequiredSlashOptionConfig<Config>,
-  ): <
-    Opts extends object,
-    Slots extends ReadonlyArray<OptionSlot>,
-    BoundScope extends CommandScope,
-    AutoE = never,
-    AutoR = never,
-  >(
-    self: SlashSubcommand<Opts, Slots, BoundScope, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-  ) => SlashSubcommand<
-    AppendOption<Opts, Name, Value>,
-    AppendSlot<Slots>,
-    BoundScope,
-    AutoE,
-    AutoR
-  >;
-  <const Name extends string>(
-    name: Name,
-    description: string,
-    config?: OptionalSlashOptionConfig<Config>,
-  ): <
-    Opts extends object,
-    Slots extends ReadonlyArray<OptionSlot>,
-    BoundScope extends CommandScope,
-    AutoE = never,
-    AutoR = never,
-  >(
-    self: SlashSubcommand<Opts, Slots, BoundScope, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-  ) => SlashSubcommand<
-    AppendOption<Opts, Name, Option.Option<Value>>,
-    AppendSlot<Slots>,
-    BoundScope,
-    AutoE,
-    AutoR
-  >;
-  <const Name extends string>(
-    name: Name,
-    description: string,
-    config?: Config,
-  ): <
-    Opts extends object,
-    Slots extends ReadonlyArray<OptionSlot>,
-    BoundScope extends CommandScope,
-    AutoE = never,
-    AutoR = never,
-  >(
-    self: SlashSubcommand<Opts, Slots, BoundScope, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-  ) => SlashSubcommand<
-    AppendOption<Opts, Name, Value | Option.Option<Value>>,
-    AppendSlot<Slots>,
-    BoundScope,
-    AutoE,
-    AutoR
-  >;
-}
+type StaticSubcommandOptionPipeable<Config extends BaseSlashOptionConfig, Value> = <
+  const Name extends string,
+  const Required extends boolean = false,
+>(
+  name: Name,
+  description: string,
+  config?: Config & { readonly required?: Required },
+) => <
+  Opts extends object,
+  Slots extends ReadonlyArray<OptionSlot>,
+  BoundScope extends CommandScope,
+  AutoE = never,
+  AutoR = never,
+>(
+  self: SlashSubcommand<Opts, Slots, BoundScope, AutoE, AutoR> & SlotCapacityGuard<Slots>,
+) => SlashSubcommand<
+  AppendOption<Opts, Name, SlashOptionValue<Value, Required>>,
+  AppendSlot<Slots>,
+  BoundScope,
+  AutoE,
+  AutoR
+>;
 
-interface StaticAutocompleteSubcommandOptionPipeable<
+type StaticAutocompleteSubcommandOptionPipeable<
   Config extends AutocompleteCapableConfigFields,
   Focused extends FocusedCommandOption,
   Choice extends StringOptionChoice | NumericOptionChoice,
   Value,
-> {
-  <const Name extends string, NewAutoE = never, NewAutoR = never>(
-    name: Name,
-    description: string,
-    config: RequiredSlashOptionConfig<
-      Config & {
-        readonly autocomplete?:
-          | boolean
-          | InlineAutocompleteHandler<Focused, Choice, NewAutoE, NewAutoR>;
-      }
-    >,
-  ): <
-    Opts extends object,
-    Slots extends ReadonlyArray<OptionSlot>,
-    BoundScope extends CommandScope,
-    AutoE = never,
-    AutoR = never,
-  >(
-    self: SlashSubcommand<Opts, Slots, BoundScope, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-  ) => SlashSubcommand<
-    AppendOption<Opts, Name, Value>,
-    AppendSlot<Slots>,
-    BoundScope,
-    AutoE | NewAutoE,
-    AutoR | NewAutoR
-  >;
-  <const Name extends string, NewAutoE = never, NewAutoR = never>(
-    name: Name,
-    description: string,
-    config?: OptionalSlashOptionConfig<
-      Config & {
-        readonly autocomplete?:
-          | boolean
-          | InlineAutocompleteHandler<Focused, Choice, NewAutoE, NewAutoR>;
-      }
-    >,
-  ): <
-    Opts extends object,
-    Slots extends ReadonlyArray<OptionSlot>,
-    BoundScope extends CommandScope,
-    AutoE = never,
-    AutoR = never,
-  >(
-    self: SlashSubcommand<Opts, Slots, BoundScope, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-  ) => SlashSubcommand<
-    AppendOption<Opts, Name, Option.Option<Value>>,
-    AppendSlot<Slots>,
-    BoundScope,
-    AutoE | NewAutoE,
-    AutoR | NewAutoR
-  >;
-  <const Name extends string, NewAutoE = never, NewAutoR = never>(
-    name: Name,
-    description: string,
-    config?: Config & {
-      readonly autocomplete?:
-        | boolean
-        | InlineAutocompleteHandler<Focused, Choice, NewAutoE, NewAutoR>;
-    },
-  ): <
-    Opts extends object,
-    Slots extends ReadonlyArray<OptionSlot>,
-    BoundScope extends CommandScope,
-    AutoE = never,
-    AutoR = never,
-  >(
-    self: SlashSubcommand<Opts, Slots, BoundScope, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-  ) => SlashSubcommand<
-    AppendOption<Opts, Name, Value | Option.Option<Value>>,
-    AppendSlot<Slots>,
-    BoundScope,
-    AutoE | NewAutoE,
-    AutoR | NewAutoR
-  >;
-}
+> = <
+  const Name extends string,
+  const Required extends boolean = false,
+  NewAutoE = never,
+  NewAutoR = never,
+>(
+  name: Name,
+  description: string,
+  config?: Config & {
+    readonly required?: Required;
+    readonly autocomplete?:
+      | boolean
+      | InlineAutocompleteHandler<Focused, Choice, NewAutoE, NewAutoR>;
+  },
+) => <
+  Opts extends object,
+  Slots extends ReadonlyArray<OptionSlot>,
+  BoundScope extends CommandScope,
+  AutoE = never,
+  AutoR = never,
+>(
+  self: SlashSubcommand<Opts, Slots, BoundScope, AutoE, AutoR> & SlotCapacityGuard<Slots>,
+) => SlashSubcommand<
+  AppendOption<Opts, Name, SlashOptionValue<Value, Required>>,
+  AppendSlot<Slots>,
+  BoundScope,
+  AutoE | NewAutoE,
+  AutoR | NewAutoR
+>;
 
 /**
  * Compiled leaf subcommand carrying its descriptor, scope, option decoder, and Effect handler.
@@ -1537,7 +1397,7 @@ abstract class LeafOptionBuilder<
     nextAccumulator: OptionAccumulator<NextOpts, NextAutoE, NextAutoR>,
   ): SlashBuilderOf<Tag, Scope, NextOpts, AppendSlot<Slots>, NextAutoE, NextAutoR>;
 
-  [addLeafOptionSymbol]<const Name extends string, Value>(
+  [addLeafOptionSymbol]<const Name extends string, Value, const Required extends boolean = false>(
     optionType: ApplicationCommandOptionType,
     name: Name,
     description: string,
@@ -1546,13 +1406,13 @@ abstract class LeafOptionBuilder<
   ): SlashBuilderOf<
     Tag,
     Scope,
-    AppendOption<Opts, Name, Value | Option.Option<Value>>,
+    AppendOption<Opts, Name, SlashOptionValue<Value, Required>>,
     AppendSlot<Slots>,
     AutoE,
     AutoR
   > {
     return this.withOptions(
-      appendLeafOption(
+      appendLeafOption<Opts, AutoE, AutoR, Name, Value, Required>(
         this.optionAccumulator,
         optionType,
         name,
@@ -1569,6 +1429,7 @@ abstract class LeafOptionBuilder<
     Value,
     Focused extends FocusedCommandOption,
     Choice extends StringOptionChoice | NumericOptionChoice,
+    const Required extends boolean = false,
     NewAutoE = never,
     NewAutoR = never,
   >(
@@ -1581,7 +1442,7 @@ abstract class LeafOptionBuilder<
   ): SlashBuilderOf<
     Tag,
     Scope,
-    AppendOption<Opts, Name, Value | Option.Option<Value>>,
+    AppendOption<Opts, Name, SlashOptionValue<Value, Required>>,
     AppendSlot<Slots>,
     AutoE | NewAutoE,
     AutoR | NewAutoR
@@ -1594,7 +1455,7 @@ abstract class LeafOptionBuilder<
     );
 
     return this.withOptions(
-      appendLeafOption(
+      appendLeafOption<Opts, AutoE, AutoR, Name, Value, Required, NewAutoE, NewAutoR>(
         this.optionAccumulator,
         optionType,
         name,
@@ -1609,59 +1470,33 @@ abstract class LeafOptionBuilder<
   /**
    * Append a `String` (`type: 3`) command option.
    */
-  string<const Name extends string, NewAutoE = never, NewAutoR = never>(
+  string<
+    const Name extends string,
+    const Required extends boolean = false,
+    NewAutoE = never,
+    NewAutoR = never,
+  >(
     this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
     name: Name,
     description: string,
-    config: RequiredSlashOptionConfig<StringSlashOptionConfig<boolean, NewAutoE, NewAutoR>>,
+    config?: StringSlashOptionConfig<Required, NewAutoE, NewAutoR>,
   ): SlashBuilderOf<
     Tag,
     Scope,
-    AppendOption<Opts, Name, string>,
-    AppendSlot<Slots>,
-    AutoE | NewAutoE,
-    AutoR | NewAutoR
-  >;
-  string<const Name extends string, NewAutoE = never, NewAutoR = never>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: OptionalSlashOptionConfig<StringSlashOptionConfig<boolean, NewAutoE, NewAutoR>>,
-  ): SlashBuilderOf<
-    Tag,
-    Scope,
-    AppendOption<Opts, Name, Option.Option<string>>,
-    AppendSlot<Slots>,
-    AutoE | NewAutoE,
-    AutoR | NewAutoR
-  >;
-  string<const Name extends string, NewAutoE = never, NewAutoR = never>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: StringSlashOptionConfig<boolean, NewAutoE, NewAutoR>,
-  ): SlashBuilderOf<
-    Tag,
-    Scope,
-    AppendOption<Opts, Name, string | Option.Option<string>>,
-    AppendSlot<Slots>,
-    AutoE | NewAutoE,
-    AutoR | NewAutoR
-  >;
-  string<const Name extends string, NewAutoE = never, NewAutoR = never>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: StringSlashOptionConfig<boolean, NewAutoE, NewAutoR>,
-  ): SlashBuilderOf<
-    Tag,
-    Scope,
-    AppendOption<Opts, Name, string | Option.Option<string>>,
+    AppendOption<Opts, Name, SlashOptionValue<string, Required>>,
     AppendSlot<Slots>,
     AutoE | NewAutoE,
     AutoR | NewAutoR
   > {
-    return this[addAutocompleteOptionSymbol](
+    return this[addAutocompleteOptionSymbol]<
+      Name,
+      string,
+      StringFocusedOption,
+      StringOptionChoice,
+      Required,
+      NewAutoE,
+      NewAutoR
+    >(
       ApplicationCommandOptionType.enums.String,
       name,
       description,
@@ -1674,59 +1509,33 @@ abstract class LeafOptionBuilder<
   /**
    * Append an `Integer` (`type: 4`) command option.
    */
-  integer<const Name extends string, NewAutoE = never, NewAutoR = never>(
+  integer<
+    const Name extends string,
+    const Required extends boolean = false,
+    NewAutoE = never,
+    NewAutoR = never,
+  >(
     this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
     name: Name,
     description: string,
-    config: RequiredSlashOptionConfig<IntegerSlashOptionConfig<boolean, NewAutoE, NewAutoR>>,
+    config?: IntegerSlashOptionConfig<Required, NewAutoE, NewAutoR>,
   ): SlashBuilderOf<
     Tag,
     Scope,
-    AppendOption<Opts, Name, number>,
-    AppendSlot<Slots>,
-    AutoE | NewAutoE,
-    AutoR | NewAutoR
-  >;
-  integer<const Name extends string, NewAutoE = never, NewAutoR = never>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: OptionalSlashOptionConfig<IntegerSlashOptionConfig<boolean, NewAutoE, NewAutoR>>,
-  ): SlashBuilderOf<
-    Tag,
-    Scope,
-    AppendOption<Opts, Name, Option.Option<number>>,
-    AppendSlot<Slots>,
-    AutoE | NewAutoE,
-    AutoR | NewAutoR
-  >;
-  integer<const Name extends string, NewAutoE = never, NewAutoR = never>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: IntegerSlashOptionConfig<boolean, NewAutoE, NewAutoR>,
-  ): SlashBuilderOf<
-    Tag,
-    Scope,
-    AppendOption<Opts, Name, number | Option.Option<number>>,
-    AppendSlot<Slots>,
-    AutoE | NewAutoE,
-    AutoR | NewAutoR
-  >;
-  integer<const Name extends string, NewAutoE = never, NewAutoR = never>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: IntegerSlashOptionConfig<boolean, NewAutoE, NewAutoR>,
-  ): SlashBuilderOf<
-    Tag,
-    Scope,
-    AppendOption<Opts, Name, number | Option.Option<number>>,
+    AppendOption<Opts, Name, SlashOptionValue<number, Required>>,
     AppendSlot<Slots>,
     AutoE | NewAutoE,
     AutoR | NewAutoR
   > {
-    return this[addAutocompleteOptionSymbol](
+    return this[addAutocompleteOptionSymbol]<
+      Name,
+      number,
+      IntegerFocusedOption,
+      NumericOptionChoice,
+      Required,
+      NewAutoE,
+      NewAutoR
+    >(
       ApplicationCommandOptionType.enums.Integer,
       name,
       description,
@@ -1737,61 +1546,35 @@ abstract class LeafOptionBuilder<
   }
 
   /**
-   * Append a floating-point `Number` (`type: 10`) command option.
+   * Append a `Number` (`type: 10`) floating-point command option.
    */
-  number<const Name extends string, NewAutoE = never, NewAutoR = never>(
+  number<
+    const Name extends string,
+    const Required extends boolean = false,
+    NewAutoE = never,
+    NewAutoR = never,
+  >(
     this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
     name: Name,
     description: string,
-    config: RequiredSlashOptionConfig<NumberSlashOptionConfig<boolean, NewAutoE, NewAutoR>>,
+    config?: NumberSlashOptionConfig<Required, NewAutoE, NewAutoR>,
   ): SlashBuilderOf<
     Tag,
     Scope,
-    AppendOption<Opts, Name, number>,
-    AppendSlot<Slots>,
-    AutoE | NewAutoE,
-    AutoR | NewAutoR
-  >;
-  number<const Name extends string, NewAutoE = never, NewAutoR = never>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: OptionalSlashOptionConfig<NumberSlashOptionConfig<boolean, NewAutoE, NewAutoR>>,
-  ): SlashBuilderOf<
-    Tag,
-    Scope,
-    AppendOption<Opts, Name, Option.Option<number>>,
-    AppendSlot<Slots>,
-    AutoE | NewAutoE,
-    AutoR | NewAutoR
-  >;
-  number<const Name extends string, NewAutoE = never, NewAutoR = never>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: NumberSlashOptionConfig<boolean, NewAutoE, NewAutoR>,
-  ): SlashBuilderOf<
-    Tag,
-    Scope,
-    AppendOption<Opts, Name, number | Option.Option<number>>,
-    AppendSlot<Slots>,
-    AutoE | NewAutoE,
-    AutoR | NewAutoR
-  >;
-  number<const Name extends string, NewAutoE = never, NewAutoR = never>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: NumberSlashOptionConfig<boolean, NewAutoE, NewAutoR>,
-  ): SlashBuilderOf<
-    Tag,
-    Scope,
-    AppendOption<Opts, Name, number | Option.Option<number>>,
+    AppendOption<Opts, Name, SlashOptionValue<number, Required>>,
     AppendSlot<Slots>,
     AutoE | NewAutoE,
     AutoR | NewAutoR
   > {
-    return this[addAutocompleteOptionSymbol](
+    return this[addAutocompleteOptionSymbol]<
+      Name,
+      number,
+      NumberFocusedOption,
+      NumericOptionChoice,
+      Required,
+      NewAutoE,
+      NewAutoR
+    >(
       ApplicationCommandOptionType.enums.Number,
       name,
       description,
@@ -1804,52 +1587,20 @@ abstract class LeafOptionBuilder<
   /**
    * Append a `Boolean` (`type: 5`) command option.
    */
-  boolean<const Name extends string>(
+  boolean<const Name extends string, const Required extends boolean = false>(
     this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
     name: Name,
     description: string,
-    config: RequiredSlashOptionConfig<BaseSlashOptionConfig>,
-  ): SlashBuilderOf<Tag, Scope, AppendOption<Opts, Name, boolean>, AppendSlot<Slots>, AutoE, AutoR>;
-  boolean<const Name extends string>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: OptionalSlashOptionConfig<BaseSlashOptionConfig>,
+    config?: BaseSlashOptionConfig<Required>,
   ): SlashBuilderOf<
     Tag,
     Scope,
-    AppendOption<Opts, Name, Option.Option<boolean>>,
-    AppendSlot<Slots>,
-    AutoE,
-    AutoR
-  >;
-  boolean<const Name extends string>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: BaseSlashOptionConfig,
-  ): SlashBuilderOf<
-    Tag,
-    Scope,
-    AppendOption<Opts, Name, boolean | Option.Option<boolean>>,
-    AppendSlot<Slots>,
-    AutoE,
-    AutoR
-  >;
-  boolean<const Name extends string>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: BaseSlashOptionConfig,
-  ): SlashBuilderOf<
-    Tag,
-    Scope,
-    AppendOption<Opts, Name, boolean | Option.Option<boolean>>,
+    AppendOption<Opts, Name, SlashOptionValue<boolean, Required>>,
     AppendSlot<Slots>,
     AutoE,
     AutoR
   > {
-    return this[addLeafOptionSymbol](
+    return this[addLeafOptionSymbol]<Name, boolean, Required>(
       ApplicationCommandOptionType.enums.Boolean,
       name,
       description,
@@ -1859,61 +1610,22 @@ abstract class LeafOptionBuilder<
   }
 
   /**
-   * Append a `User` (`type: 6`) command option with resolved user and member lookup.
+   * Append a `User` (`type: 6`) command option with resolved `User` and `GuildMember` data.
    */
-  user<const Name extends string>(
+  user<const Name extends string, const Required extends boolean = false>(
     this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
     name: Name,
     description: string,
-    config: RequiredSlashOptionConfig<BaseSlashOptionConfig>,
+    config?: BaseSlashOptionConfig<Required>,
   ): SlashBuilderOf<
     Tag,
     Scope,
-    AppendOption<Opts, Name, ResolvedUserOption>,
-    AppendSlot<Slots>,
-    AutoE,
-    AutoR
-  >;
-  user<const Name extends string>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: OptionalSlashOptionConfig<BaseSlashOptionConfig>,
-  ): SlashBuilderOf<
-    Tag,
-    Scope,
-    AppendOption<Opts, Name, Option.Option<ResolvedUserOption>>,
-    AppendSlot<Slots>,
-    AutoE,
-    AutoR
-  >;
-  user<const Name extends string>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: BaseSlashOptionConfig,
-  ): SlashBuilderOf<
-    Tag,
-    Scope,
-    AppendOption<Opts, Name, ResolvedUserOption | Option.Option<ResolvedUserOption>>,
-    AppendSlot<Slots>,
-    AutoE,
-    AutoR
-  >;
-  user<const Name extends string>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: BaseSlashOptionConfig,
-  ): SlashBuilderOf<
-    Tag,
-    Scope,
-    AppendOption<Opts, Name, ResolvedUserOption | Option.Option<ResolvedUserOption>>,
+    AppendOption<Opts, Name, SlashOptionValue<ResolvedUserOption, Required>>,
     AppendSlot<Slots>,
     AutoE,
     AutoR
   > {
-    return this[addLeafOptionSymbol](
+    return this[addLeafOptionSymbol]<Name, ResolvedUserOption, Required>(
       ApplicationCommandOptionType.enums.User,
       name,
       description,
@@ -1923,61 +1635,22 @@ abstract class LeafOptionBuilder<
   }
 
   /**
-   * Append a `Channel` (`type: 7`) command option with resolved channel lookup.
+   * Append a `Channel` (`type: 7`) command option with optional `channelTypes` filtering.
    */
-  channel<const Name extends string>(
+  channel<const Name extends string, const Required extends boolean = false>(
     this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
     name: Name,
     description: string,
-    config: RequiredSlashOptionConfig<ChannelSlashOptionConfig>,
+    config?: ChannelSlashOptionConfig<Required>,
   ): SlashBuilderOf<
     Tag,
     Scope,
-    AppendOption<Opts, Name, ResolvedChannelOption>,
-    AppendSlot<Slots>,
-    AutoE,
-    AutoR
-  >;
-  channel<const Name extends string>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: OptionalSlashOptionConfig<ChannelSlashOptionConfig>,
-  ): SlashBuilderOf<
-    Tag,
-    Scope,
-    AppendOption<Opts, Name, Option.Option<ResolvedChannelOption>>,
-    AppendSlot<Slots>,
-    AutoE,
-    AutoR
-  >;
-  channel<const Name extends string>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: ChannelSlashOptionConfig,
-  ): SlashBuilderOf<
-    Tag,
-    Scope,
-    AppendOption<Opts, Name, ResolvedChannelOption | Option.Option<ResolvedChannelOption>>,
-    AppendSlot<Slots>,
-    AutoE,
-    AutoR
-  >;
-  channel<const Name extends string>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: ChannelSlashOptionConfig,
-  ): SlashBuilderOf<
-    Tag,
-    Scope,
-    AppendOption<Opts, Name, ResolvedChannelOption | Option.Option<ResolvedChannelOption>>,
+    AppendOption<Opts, Name, SlashOptionValue<ResolvedChannelOption, Required>>,
     AppendSlot<Slots>,
     AutoE,
     AutoR
   > {
-    return this[addLeafOptionSymbol](
+    return this[addLeafOptionSymbol]<Name, ResolvedChannelOption, Required>(
       ApplicationCommandOptionType.enums.Channel,
       name,
       description,
@@ -1987,61 +1660,22 @@ abstract class LeafOptionBuilder<
   }
 
   /**
-   * Append a `Role` (`type: 8`) command option with resolved role lookup.
+   * Append a `Role` (`type: 8`) command option.
    */
-  role<const Name extends string>(
+  role<const Name extends string, const Required extends boolean = false>(
     this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
     name: Name,
     description: string,
-    config: RequiredSlashOptionConfig<BaseSlashOptionConfig>,
+    config?: BaseSlashOptionConfig<Required>,
   ): SlashBuilderOf<
     Tag,
     Scope,
-    AppendOption<Opts, Name, ResolvedRoleOption>,
-    AppendSlot<Slots>,
-    AutoE,
-    AutoR
-  >;
-  role<const Name extends string>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: OptionalSlashOptionConfig<BaseSlashOptionConfig>,
-  ): SlashBuilderOf<
-    Tag,
-    Scope,
-    AppendOption<Opts, Name, Option.Option<ResolvedRoleOption>>,
-    AppendSlot<Slots>,
-    AutoE,
-    AutoR
-  >;
-  role<const Name extends string>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: BaseSlashOptionConfig,
-  ): SlashBuilderOf<
-    Tag,
-    Scope,
-    AppendOption<Opts, Name, ResolvedRoleOption | Option.Option<ResolvedRoleOption>>,
-    AppendSlot<Slots>,
-    AutoE,
-    AutoR
-  >;
-  role<const Name extends string>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: BaseSlashOptionConfig,
-  ): SlashBuilderOf<
-    Tag,
-    Scope,
-    AppendOption<Opts, Name, ResolvedRoleOption | Option.Option<ResolvedRoleOption>>,
+    AppendOption<Opts, Name, SlashOptionValue<ResolvedRoleOption, Required>>,
     AppendSlot<Slots>,
     AutoE,
     AutoR
   > {
-    return this[addLeafOptionSymbol](
+    return this[addLeafOptionSymbol]<Name, ResolvedRoleOption, Required>(
       ApplicationCommandOptionType.enums.Role,
       name,
       description,
@@ -2051,61 +1685,22 @@ abstract class LeafOptionBuilder<
   }
 
   /**
-   * Append a `Mentionable` (`type: 9`) command option with resolved user, member, and role lookup.
+   * Append a `Mentionable` (`type: 9`) command option matching users or roles.
    */
-  mentionable<const Name extends string>(
+  mentionable<const Name extends string, const Required extends boolean = false>(
     this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
     name: Name,
     description: string,
-    config: RequiredSlashOptionConfig<BaseSlashOptionConfig>,
+    config?: BaseSlashOptionConfig<Required>,
   ): SlashBuilderOf<
     Tag,
     Scope,
-    AppendOption<Opts, Name, ResolvedMentionableOption>,
-    AppendSlot<Slots>,
-    AutoE,
-    AutoR
-  >;
-  mentionable<const Name extends string>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: OptionalSlashOptionConfig<BaseSlashOptionConfig>,
-  ): SlashBuilderOf<
-    Tag,
-    Scope,
-    AppendOption<Opts, Name, Option.Option<ResolvedMentionableOption>>,
-    AppendSlot<Slots>,
-    AutoE,
-    AutoR
-  >;
-  mentionable<const Name extends string>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: BaseSlashOptionConfig,
-  ): SlashBuilderOf<
-    Tag,
-    Scope,
-    AppendOption<Opts, Name, ResolvedMentionableOption | Option.Option<ResolvedMentionableOption>>,
-    AppendSlot<Slots>,
-    AutoE,
-    AutoR
-  >;
-  mentionable<const Name extends string>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: BaseSlashOptionConfig,
-  ): SlashBuilderOf<
-    Tag,
-    Scope,
-    AppendOption<Opts, Name, ResolvedMentionableOption | Option.Option<ResolvedMentionableOption>>,
+    AppendOption<Opts, Name, SlashOptionValue<ResolvedMentionableOption, Required>>,
     AppendSlot<Slots>,
     AutoE,
     AutoR
   > {
-    return this[addLeafOptionSymbol](
+    return this[addLeafOptionSymbol]<Name, ResolvedMentionableOption, Required>(
       ApplicationCommandOptionType.enums.Mentionable,
       name,
       description,
@@ -2115,61 +1710,22 @@ abstract class LeafOptionBuilder<
   }
 
   /**
-   * Append an `Attachment` (`type: 11`) command option with resolved attachment lookup.
+   * Append an `Attachment` (`type: 11`) command option.
    */
-  attachment<const Name extends string>(
+  attachment<const Name extends string, const Required extends boolean = false>(
     this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
     name: Name,
     description: string,
-    config: RequiredSlashOptionConfig<AttachmentSlashOptionConfig>,
+    config?: AttachmentSlashOptionConfig<Required>,
   ): SlashBuilderOf<
     Tag,
     Scope,
-    AppendOption<Opts, Name, ResolvedAttachmentOption>,
-    AppendSlot<Slots>,
-    AutoE,
-    AutoR
-  >;
-  attachment<const Name extends string>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: OptionalSlashOptionConfig<AttachmentSlashOptionConfig>,
-  ): SlashBuilderOf<
-    Tag,
-    Scope,
-    AppendOption<Opts, Name, Option.Option<ResolvedAttachmentOption>>,
-    AppendSlot<Slots>,
-    AutoE,
-    AutoR
-  >;
-  attachment<const Name extends string>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: AttachmentSlashOptionConfig,
-  ): SlashBuilderOf<
-    Tag,
-    Scope,
-    AppendOption<Opts, Name, ResolvedAttachmentOption | Option.Option<ResolvedAttachmentOption>>,
-    AppendSlot<Slots>,
-    AutoE,
-    AutoR
-  >;
-  attachment<const Name extends string>(
-    this: LeafOptionBuilder<Tag, Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    name: Name,
-    description: string,
-    config?: AttachmentSlashOptionConfig,
-  ): SlashBuilderOf<
-    Tag,
-    Scope,
-    AppendOption<Opts, Name, ResolvedAttachmentOption | Option.Option<ResolvedAttachmentOption>>,
+    AppendOption<Opts, Name, SlashOptionValue<ResolvedAttachmentOption, Required>>,
     AppendSlot<Slots>,
     AutoE,
     AutoR
   > {
-    return this[addLeafOptionSymbol](
+    return this[addLeafOptionSymbol]<Name, ResolvedAttachmentOption, Required>(
       ApplicationCommandOptionType.enums.Attachment,
       name,
       description,
@@ -2264,69 +1820,12 @@ export class SlashSubcommand<
     optionType: ApplicationCommandOptionType,
     parse: LeafOptionParser<Value>,
   ): StaticSubcommandOptionPipeable<Config, Value> {
-    function combinator<const Name extends string>(
+    return <const Name extends string, const Required extends boolean = false>(
       name: Name,
       description: string,
-      config: RequiredSlashOptionConfig<Config>,
-    ): <
-      Opts extends object,
-      Slots extends ReadonlyArray<OptionSlot>,
-      BoundScope extends CommandScope,
-      AutoE = never,
-      AutoR = never,
-    >(
-      self: SlashSubcommand<Opts, Slots, BoundScope, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    ) => SlashSubcommand<
-      AppendOption<Opts, Name, Value>,
-      AppendSlot<Slots>,
-      BoundScope,
-      AutoE,
-      AutoR
-    >;
-    function combinator<const Name extends string>(
-      name: Name,
-      description: string,
-      config?: OptionalSlashOptionConfig<Config>,
-    ): <
-      Opts extends object,
-      Slots extends ReadonlyArray<OptionSlot>,
-      BoundScope extends CommandScope,
-      AutoE = never,
-      AutoR = never,
-    >(
-      self: SlashSubcommand<Opts, Slots, BoundScope, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    ) => SlashSubcommand<
-      AppendOption<Opts, Name, Option.Option<Value>>,
-      AppendSlot<Slots>,
-      BoundScope,
-      AutoE,
-      AutoR
-    >;
-    function combinator<const Name extends string>(
-      name: Name,
-      description: string,
-      config?: Config,
-    ): <
-      Opts extends object,
-      Slots extends ReadonlyArray<OptionSlot>,
-      BoundScope extends CommandScope,
-      AutoE = never,
-      AutoR = never,
-    >(
-      self: SlashSubcommand<Opts, Slots, BoundScope, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    ) => SlashSubcommand<
-      AppendOption<Opts, Name, Value | Option.Option<Value>>,
-      AppendSlot<Slots>,
-      BoundScope,
-      AutoE,
-      AutoR
-    >;
-    function combinator<const Name extends string>(
-      name: Name,
-      description: string,
-      config?: Config,
-    ) {
-      return <
+      config?: Config & { readonly required?: Required },
+    ) =>
+      <
         Opts extends object,
         Slots extends ReadonlyArray<OptionSlot>,
         BoundScope extends CommandScope,
@@ -2335,15 +1834,19 @@ export class SlashSubcommand<
       >(
         self: SlashSubcommand<Opts, Slots, BoundScope, AutoE, AutoR> & SlotCapacityGuard<Slots>,
       ): SlashSubcommand<
-        AppendOption<Opts, Name, Value | Option.Option<Value>>,
+        AppendOption<Opts, Name, SlashOptionValue<Value, Required>>,
         AppendSlot<Slots>,
         BoundScope,
         AutoE,
         AutoR
-      > => self[addLeafOptionSymbol](optionType, name, description, config, parse);
-    }
-
-    return combinator;
+      > =>
+        self[addLeafOptionSymbol]<Name, Value, Required>(
+          optionType,
+          name,
+          description,
+          config,
+          parse,
+        );
   }
 
   private static makePipeableAutocompleteOption<
@@ -2356,89 +1859,22 @@ export class SlashSubcommand<
     parse: LeafOptionParser<Value>,
     narrowFocused: (focused: FocusedCommandOption) => Option.Option<Focused>,
   ): StaticAutocompleteSubcommandOptionPipeable<Config, Focused, Choice, Value> {
-    function combinator<const Name extends string, NewAutoE = never, NewAutoR = never>(
-      name: Name,
-      description: string,
-      config: RequiredSlashOptionConfig<
-        Config & {
-          readonly autocomplete?:
-            | boolean
-            | InlineAutocompleteHandler<Focused, Choice, NewAutoE, NewAutoR>;
-        }
-      >,
-    ): <
-      Opts extends object,
-      Slots extends ReadonlyArray<OptionSlot>,
-      BoundScope extends CommandScope,
-      AutoE = never,
-      AutoR = never,
+    return <
+      const Name extends string,
+      const Required extends boolean = false,
+      NewAutoE = never,
+      NewAutoR = never,
     >(
-      self: SlashSubcommand<Opts, Slots, BoundScope, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    ) => SlashSubcommand<
-      AppendOption<Opts, Name, Value>,
-      AppendSlot<Slots>,
-      BoundScope,
-      AutoE | NewAutoE,
-      AutoR | NewAutoR
-    >;
-    function combinator<const Name extends string, NewAutoE = never, NewAutoR = never>(
-      name: Name,
-      description: string,
-      config?: OptionalSlashOptionConfig<
-        Config & {
-          readonly autocomplete?:
-            | boolean
-            | InlineAutocompleteHandler<Focused, Choice, NewAutoE, NewAutoR>;
-        }
-      >,
-    ): <
-      Opts extends object,
-      Slots extends ReadonlyArray<OptionSlot>,
-      BoundScope extends CommandScope,
-      AutoE = never,
-      AutoR = never,
-    >(
-      self: SlashSubcommand<Opts, Slots, BoundScope, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    ) => SlashSubcommand<
-      AppendOption<Opts, Name, Option.Option<Value>>,
-      AppendSlot<Slots>,
-      BoundScope,
-      AutoE | NewAutoE,
-      AutoR | NewAutoR
-    >;
-    function combinator<const Name extends string, NewAutoE = never, NewAutoR = never>(
       name: Name,
       description: string,
       config?: Config & {
+        readonly required?: Required;
         readonly autocomplete?:
           | boolean
           | InlineAutocompleteHandler<Focused, Choice, NewAutoE, NewAutoR>;
       },
-    ): <
-      Opts extends object,
-      Slots extends ReadonlyArray<OptionSlot>,
-      BoundScope extends CommandScope,
-      AutoE = never,
-      AutoR = never,
-    >(
-      self: SlashSubcommand<Opts, Slots, BoundScope, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    ) => SlashSubcommand<
-      AppendOption<Opts, Name, Value | Option.Option<Value>>,
-      AppendSlot<Slots>,
-      BoundScope,
-      AutoE | NewAutoE,
-      AutoR | NewAutoR
-    >;
-    function combinator<const Name extends string, NewAutoE = never, NewAutoR = never>(
-      name: Name,
-      description: string,
-      config?: Config & {
-        readonly autocomplete?:
-          | boolean
-          | InlineAutocompleteHandler<Focused, Choice, NewAutoE, NewAutoR>;
-      },
-    ) {
-      return <
+    ) =>
+      <
         Opts extends object,
         Slots extends ReadonlyArray<OptionSlot>,
         BoundScope extends CommandScope,
@@ -2447,23 +1883,21 @@ export class SlashSubcommand<
       >(
         self: SlashSubcommand<Opts, Slots, BoundScope, AutoE, AutoR> & SlotCapacityGuard<Slots>,
       ): SlashSubcommand<
-        AppendOption<Opts, Name, Value | Option.Option<Value>>,
+        AppendOption<Opts, Name, SlashOptionValue<Value, Required>>,
         AppendSlot<Slots>,
         BoundScope,
         AutoE | NewAutoE,
         AutoR | NewAutoR
       > =>
-        self[addAutocompleteOptionSymbol](
-          optionType,
-          name,
-          description,
-          config,
-          parse,
-          narrowFocused,
-        );
-    }
-
-    return combinator;
+        self[addAutocompleteOptionSymbol]<
+          Name,
+          Value,
+          Focused,
+          Choice,
+          Required,
+          NewAutoE,
+          NewAutoR
+        >(optionType, name, description, config, parse, narrowFocused);
   }
 
   /**
@@ -3440,63 +2874,12 @@ export class SlashCommand<
     optionType: ApplicationCommandOptionType,
     parse: LeafOptionParser<Value>,
   ): StaticCommandOptionPipeable<Config, Value> {
-    function combinator<const Name extends string>(
+    return <const Name extends string, const Required extends boolean = false>(
       name: Name,
       description: string,
-      config: RequiredSlashOptionConfig<Config>,
-    ): <
-      Scope extends CommandScope,
-      Opts extends object,
-      Slots extends ReadonlyArray<OptionSlot>,
-      AutoE = never,
-      AutoR = never,
-    >(
-      self: SlashCommand<Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    ) => SlashCommand<Scope, AppendOption<Opts, Name, Value>, AppendSlot<Slots>, AutoE, AutoR>;
-    function combinator<const Name extends string>(
-      name: Name,
-      description: string,
-      config?: OptionalSlashOptionConfig<Config>,
-    ): <
-      Scope extends CommandScope,
-      Opts extends object,
-      Slots extends ReadonlyArray<OptionSlot>,
-      AutoE = never,
-      AutoR = never,
-    >(
-      self: SlashCommand<Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    ) => SlashCommand<
-      Scope,
-      AppendOption<Opts, Name, Option.Option<Value>>,
-      AppendSlot<Slots>,
-      AutoE,
-      AutoR
-    >;
-    function combinator<const Name extends string>(
-      name: Name,
-      description: string,
-      config?: Config,
-    ): <
-      Scope extends CommandScope,
-      Opts extends object,
-      Slots extends ReadonlyArray<OptionSlot>,
-      AutoE = never,
-      AutoR = never,
-    >(
-      self: SlashCommand<Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    ) => SlashCommand<
-      Scope,
-      AppendOption<Opts, Name, Value | Option.Option<Value>>,
-      AppendSlot<Slots>,
-      AutoE,
-      AutoR
-    >;
-    function combinator<const Name extends string>(
-      name: Name,
-      description: string,
-      config?: Config,
-    ) {
-      return <
+      config?: Config & { readonly required?: Required },
+    ) =>
+      <
         Scope extends CommandScope,
         Opts extends object,
         Slots extends ReadonlyArray<OptionSlot>,
@@ -3506,14 +2889,18 @@ export class SlashCommand<
         self: SlashCommand<Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
       ): SlashCommand<
         Scope,
-        AppendOption<Opts, Name, Value | Option.Option<Value>>,
+        AppendOption<Opts, Name, SlashOptionValue<Value, Required>>,
         AppendSlot<Slots>,
         AutoE,
         AutoR
-      > => self[addLeafOptionSymbol](optionType, name, description, config, parse);
-    }
-
-    return combinator;
+      > =>
+        self[addLeafOptionSymbol]<Name, Value, Required>(
+          optionType,
+          name,
+          description,
+          config,
+          parse,
+        );
   }
 
   private static makePipeableAutocompleteOption<
@@ -3526,89 +2913,22 @@ export class SlashCommand<
     parse: LeafOptionParser<Value>,
     narrowFocused: (focused: FocusedCommandOption) => Option.Option<Focused>,
   ): StaticAutocompleteCommandOptionPipeable<Config, Focused, Choice, Value> {
-    function combinator<const Name extends string, NewAutoE = never, NewAutoR = never>(
-      name: Name,
-      description: string,
-      config: RequiredSlashOptionConfig<
-        Config & {
-          readonly autocomplete?:
-            | boolean
-            | InlineAutocompleteHandler<Focused, Choice, NewAutoE, NewAutoR>;
-        }
-      >,
-    ): <
-      Scope extends CommandScope,
-      Opts extends object,
-      Slots extends ReadonlyArray<OptionSlot>,
-      AutoE = never,
-      AutoR = never,
+    return <
+      const Name extends string,
+      const Required extends boolean = false,
+      NewAutoE = never,
+      NewAutoR = never,
     >(
-      self: SlashCommand<Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    ) => SlashCommand<
-      Scope,
-      AppendOption<Opts, Name, Value>,
-      AppendSlot<Slots>,
-      AutoE | NewAutoE,
-      AutoR | NewAutoR
-    >;
-    function combinator<const Name extends string, NewAutoE = never, NewAutoR = never>(
-      name: Name,
-      description: string,
-      config?: OptionalSlashOptionConfig<
-        Config & {
-          readonly autocomplete?:
-            | boolean
-            | InlineAutocompleteHandler<Focused, Choice, NewAutoE, NewAutoR>;
-        }
-      >,
-    ): <
-      Scope extends CommandScope,
-      Opts extends object,
-      Slots extends ReadonlyArray<OptionSlot>,
-      AutoE = never,
-      AutoR = never,
-    >(
-      self: SlashCommand<Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    ) => SlashCommand<
-      Scope,
-      AppendOption<Opts, Name, Option.Option<Value>>,
-      AppendSlot<Slots>,
-      AutoE | NewAutoE,
-      AutoR | NewAutoR
-    >;
-    function combinator<const Name extends string, NewAutoE = never, NewAutoR = never>(
       name: Name,
       description: string,
       config?: Config & {
+        readonly required?: Required;
         readonly autocomplete?:
           | boolean
           | InlineAutocompleteHandler<Focused, Choice, NewAutoE, NewAutoR>;
       },
-    ): <
-      Scope extends CommandScope,
-      Opts extends object,
-      Slots extends ReadonlyArray<OptionSlot>,
-      AutoE = never,
-      AutoR = never,
-    >(
-      self: SlashCommand<Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
-    ) => SlashCommand<
-      Scope,
-      AppendOption<Opts, Name, Value | Option.Option<Value>>,
-      AppendSlot<Slots>,
-      AutoE | NewAutoE,
-      AutoR | NewAutoR
-    >;
-    function combinator<const Name extends string, NewAutoE = never, NewAutoR = never>(
-      name: Name,
-      description: string,
-      config?: Config & {
-        readonly autocomplete?:
-          | boolean
-          | InlineAutocompleteHandler<Focused, Choice, NewAutoE, NewAutoR>;
-      },
-    ) {
-      return <
+    ) =>
+      <
         Scope extends CommandScope,
         Opts extends object,
         Slots extends ReadonlyArray<OptionSlot>,
@@ -3618,22 +2938,20 @@ export class SlashCommand<
         self: SlashCommand<Scope, Opts, Slots, AutoE, AutoR> & SlotCapacityGuard<Slots>,
       ): SlashCommand<
         Scope,
-        AppendOption<Opts, Name, Value | Option.Option<Value>>,
+        AppendOption<Opts, Name, SlashOptionValue<Value, Required>>,
         AppendSlot<Slots>,
         AutoE | NewAutoE,
         AutoR | NewAutoR
       > =>
-        self[addAutocompleteOptionSymbol](
-          optionType,
-          name,
-          description,
-          config,
-          parse,
-          narrowFocused,
-        );
-    }
-
-    return combinator;
+        self[addAutocompleteOptionSymbol]<
+          Name,
+          Value,
+          Focused,
+          Choice,
+          Required,
+          NewAutoE,
+          NewAutoR
+        >(optionType, name, description, config, parse, narrowFocused);
   }
 
   /**

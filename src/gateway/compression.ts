@@ -94,11 +94,14 @@ const decodeText = (bytes: Uint8Array) => decodeUtf8(bytes).pipe(Effect.asSome);
 const passthrough = (frame: GatewayTransportFrame) =>
   Predicate.isString(frame) ? Effect.succeedSome(frame) : decodeText(frame);
 
+interface ZlibEventMap {
+  readonly data: Uint8Array;
+  readonly error: Error;
+}
+
 interface ZlibTransformStream {
-  on(event: "data", listener: (chunk: Uint8Array) => void): void;
-  on(event: "error", listener: (error: Error) => void): void;
-  off(event: "data", listener: (chunk: Uint8Array) => void): void;
-  off(event: "error", listener: (error: Error) => void): void;
+  on<K extends keyof ZlibEventMap>(event: K, listener: (payload: ZlibEventMap[K]) => void): void;
+  off<K extends keyof ZlibEventMap>(event: K, listener: (payload: ZlibEventMap[K]) => void): void;
   write(chunk: Uint8Array): void;
   flush(kind?: number, callback?: () => void): void;
   destroy(): void;

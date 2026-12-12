@@ -48,7 +48,7 @@ Common calls:
 ### Composing Layers (`DiscordRest`, `DiscordCache`, `DiscordClient`)
 - Standalone REST (Workers / scripts): `DiscordRest.layerFetch(Redacted.make(token))` from `effecord/rest`.
 - Standalone Cache (requires `DiscordGateway`): `DiscordCache.layer(options?)` from `effecord/cache`.
-- Composed full client Layer: `DiscordClient.layer({ token: Redacted.make(token), intents, cache: true | CacheOptions, eventTypes? })` from `"effecord"`.
+- Composed full client Layer: `DiscordClient.layer({ token: Redacted.make(token), intents, eventTypes? })` (without cache) or `DiscordClient.layerWithCache({ token: Redacted.make(token), intents, cache?, eventTypes? })` (with `DiscordCache`) from `"effecord"`.
 
 ### Cursor-Paginated Streams (`effecord/util`)
 - `paginateChannelMessages({ channelId, limit?, maxPages?, maxItems?, before?, after?, around? })` and `paginateGuildMembers({ guildId, limit?, maxPages?, maxItems?, after? })` (plus `paginateGuildBans`, `paginateAuditLog`, `paginateReactions`, `paginateArchivedThreads`) take a **single options object** (use `limit`, not `pageSize`) and return lazy Effect `Stream`s.

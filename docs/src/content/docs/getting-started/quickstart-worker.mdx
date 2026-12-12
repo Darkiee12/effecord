@@ -69,7 +69,7 @@ const router = InteractionRouter.make({
   commands: [pingCommand, echoCommand],
 });
 
-const interactionsWorker = WebFetchHandler.worker({
+const interactionsWorker = WebFetchHandler.workerWithLayer({
   publicKey: (env: WorkerEnv) => env.DISCORD_PUBLIC_KEY,
   codec: fastInteractionCodec,
   router,
@@ -260,7 +260,7 @@ Run locally, sign in, upload secrets, and deploy:
 
 See the [Cloudflare CLI docs](https://developers.cloudflare.com/cf/) for runtime requirements, secret upload options, and [migrating from Wrangler](https://developers.cloudflare.com/cf/wrangler/migrate/).
 
-Then set **Interactions Endpoint URL** in the Discord Developer Portal to `https://<your-worker>.workers.dev/interactions`. Effecord automatically verifies Ed25519 signatures and answers Discord's `PING` handshake with `{"type":1}`.
+Then set **Interactions Endpoint URL** in the Discord Developer Portal to `https://<your-worker>.workers.dev/interactions`. effecord automatically verifies Ed25519 signatures and answers Discord's `PING` handshake with `{"type":1}`.
 
 ## 3. Sync Commands
 

@@ -126,7 +126,7 @@ await DiscordClient.run(bot, {
 });
 ```
 
-Use `DiscordClient.runWithCache` (or `DiscordClient.layer({ cache: ... })`) to enable `DiscordCache`, or `DiscordRest.layerFetch(token)` for standalone REST scripts.
+Use `DiscordClient.runWithCache` (or `DiscordClient.layerWithCache(...)`) to enable `DiscordCache`, or `DiscordRest.layerFetch(token)` for standalone REST scripts.
 
 ## Module & Subpath Map
 
@@ -134,7 +134,7 @@ Effecord publishes granular ESM subpaths with `"sideEffects": false` for aggress
 
 | Subpath                      | What It Provides                                                                                                                                                                                                                                                                |
 | :--------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `effecord`                   | Barrel re-export plus `DiscordClient` (`layer`, `layerConfig`, `supervise`, `run`, `runWithCache`)                                                                                                                                                                              |
+| `effecord`                   | Barrel re-export plus `DiscordClient` (`layer`, `layerWithCache`, `layerConfig`, `supervise`, `run`, `runWithCache`)                                                                                                                                                                              |
 | `effecord/config`            | `DiscordConfig` service (`layer`, `fromEnv`), REST & Gateway option types (`ShardRange`, `eventTypes`)                                                                                                                                                                          |
 | `effecord/rest`              | `DiscordRest` (22 typed endpoint groups), `DiscordRateLimitCoordinator`, `Multipart` uploads, `MessageOps` / `ChannelOps` / `UserOps`, `DiscordApiError`, `RestMetrics`                                                                                                         |
 | `effecord/gateway`           | `DiscordGateway`, multi-shard `GatewaySharder`, `GatewayEventBus`, `handleGatewayInteractions`, `ShardStateStore` (`memory`, `redis`), `GatewayTransport`, collectors, `GuildChunker`, `GatewayMetrics`                                                                         |

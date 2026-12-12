@@ -2,7 +2,6 @@ import {
   Converter,
   IntersectionType,
   ReflectionKind,
-  TypeOperatorType,
   UnionType,
 } from "typedoc";
 
@@ -206,12 +205,10 @@ const formatSlug = (slug) => {
 };
 
 const formatSeeUrl = (rawUrl) => {
-  let url;
-  try {
-    url = new URL(rawUrl);
-  } catch {
+  if (!URL.canParse(rawUrl)) {
     return null;
   }
+  const url = new URL(rawUrl);
 
   const pathParts = url.pathname.split("/").filter(Boolean);
   const hash = url.hash ? url.hash.slice(1) : "";

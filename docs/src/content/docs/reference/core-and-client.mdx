@@ -35,19 +35,18 @@ The root `effecord` entrypoint provides `DiscordClient` (unopinionated Layer bui
 
 `DiscordClient` composes `DiscordConfig`, `DiscordRest`, `DiscordGateway`, and optional `DiscordCache` without hiding Effect's `Layer` or `Fiber` model.
 
-### `DiscordClient.layer(options)`
+### `DiscordClient.layer(options)` & `DiscordClient.layerWithCache(options)`
 
-Builds a `Layer` providing `DiscordConfig | DiscordRest | DiscordGateway` (and `DiscordCache` when `options.cache` is set), requiring only `HttpClient.HttpClient`:
+`DiscordClient.layer(options)` builds a `Layer` providing `DiscordConfig | DiscordRest | DiscordGateway`, requiring only `HttpClient.HttpClient`. Use `DiscordClient.layerWithCache(options)` when you also want `DiscordCache` (with optional `cache?: CacheOptions`):
 
 ```ts
 import { Layer, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { DiscordClient, GatewayIntentBitSet } from "effecord";
 
-const clientLayer = DiscordClient.layer({
+const clientLayer = DiscordClient.layerWithCache({
   token: Redacted.make(process.env.DISCORD_TOKEN ?? ""),
   intents: GatewayIntentBitSet.of("Guilds", "GuildMessages"),
-  cache: true,
 }).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 

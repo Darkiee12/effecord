@@ -50,9 +50,12 @@ const filteredEvents = GatewayEventBitSet.except("TypingStart", "UnknownEvent");
 const withoutEvents = GatewayEventBitSet.all.without("TypingStart", "UnknownEvent");
 const msg = MessageBuilder.content("Pong!").ephemeral();
 const embed = EmbedBuilder.empty().title("Effecord").description("Ready").build();
-const row = Components.actionRow(Components.primaryButton({ customId: "ping", label: "Ping" }));
 
-const modal = ModalBuilder.make("feedback", "Feedback")
+const row = Components.actionRow({
+  components: [Components.primaryButton({ customId: "ping", label: "Ping" })],
+});
+
+const modal = ModalBuilder.make({ customId: "feedback", title: "Feedback" })
   .textDisplay("Tell us what you think")
   .build();
 

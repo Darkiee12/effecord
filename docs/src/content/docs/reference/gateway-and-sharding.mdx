@@ -71,7 +71,7 @@ import { MessageOps } from "effecord/rest";
 
 const promptMsg = yield* MessageOps.reply(message, {
   content: "Confirm purge?",
-  components: [actionRow(dangerButton({ customId: "purge:confirm", label: "Confirm" }))],
+  components: [actionRow({ components: [dangerButton({ customId: "purge:confirm", label: "Confirm" })] })],
 });
 
 const clicked = yield* awaitMessageComponent(promptMsg, {

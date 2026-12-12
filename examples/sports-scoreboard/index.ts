@@ -165,7 +165,7 @@ const matchCommand = SlashCommand.global("match", "Post a live sports scoreboard
       const expiresAtSec = nowSec + MATCH_TTL_SECONDS;
       const match = yield* scoreboard.create(options.home, options.away);
 
-      return InteractionResponse.reply(buildScoreboardCard(match, expiresAtSec, false));
+      return InteractionResponse.replyMessage(buildScoreboardCard(match, expiresAtSec, false));
     }),
   );
 
@@ -188,13 +188,15 @@ const refreshButton = Component.button(
         return InteractionResponse.update({
           content: "This live scoreboard has expired.",
           components: [
-            Components.actionRow([
-              Components.secondaryButton({
-                customId: `match:expired:${matchId}`,
-                label: "Expired",
-                disabled: true,
-              }),
-            ]),
+            Components.actionRow({
+              components: [
+                Components.secondaryButton({
+                  customId: `match:expired:${matchId}`,
+                  label: "Expired",
+                  disabled: true,
+                }),
+              ],
+            }),
           ],
         });
       }
@@ -209,7 +211,7 @@ const refreshButton = Component.button(
         Cooldown: ({ retryAfterSec }) =>
           InteractionResponse.ephemeral(`Score was just refreshed—try again in ${retryAfterSec}s.`),
         Updated: ({ match }) =>
-          InteractionResponse.update(buildScoreboardCard(match, expiresAtSec, false)),
+          InteractionResponse.updateMessage(buildScoreboardCard(match, expiresAtSec, false)),
       });
     }),
 );

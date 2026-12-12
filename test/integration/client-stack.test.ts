@@ -331,7 +331,7 @@ test("DiscordClient.layer wires REST proxy, Gateway identify options, and tiered
           afk: false,
         } as const;
 
-        const clientLayer = DiscordClient.layer({
+        const clientLayer = DiscordClient.layerWithCache({
           token: Redacted.make("client-token"),
           intents: GatewayIntentBitSet.of("Guilds", "GuildMessages", "MessageContent"),
           compression: "none",
@@ -492,11 +492,10 @@ test("DiscordClient.layer negotiates zstd-stream and supports chunkGuild end-to-
           ),
         );
 
-        const clientLayer = DiscordClient.layer({
+        const clientLayer = DiscordClient.layerWithCache({
           token: Redacted.make("zstd-token"),
           intents: GatewayIntentBitSet.of("Guilds", "GuildMembers"),
           compression: "zstd-stream",
-          cache: true,
           transport: mock.layer,
         }).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, http)));
 
@@ -601,14 +600,16 @@ test("HTTP interactions end-to-end dispatch SlashCommand, EmbedBuilder, V1/V2 Co
           .title(`Announcement in #${ctx.channel.name}`)
           .description(options.message)
           .color("#5865F2")
-          .field("Count", String(repeatCount), true)
+          .field({ name: "Count", value: String(repeatCount), inline: true })
           .footer("Effecord")
           .buildEffect();
 
-        const row = SubpathComponents.actionRow(
-          SubpathComponents.primaryButton({ customId: "ack", label: "Acknowledge" }),
-          SubpathComponents.linkButton({ url: "https://effecord.test", label: "Docs" }),
-        );
+        const row = SubpathComponents.actionRow({
+          components: [
+            SubpathComponents.primaryButton({ customId: "ack", label: "Acknowledge" }),
+            SubpathComponents.linkButton({ url: "https://effecord.test", label: "Docs" }),
+          ],
+        });
 
         return {
           type: InteractionModels.InteractionCallbackType.enums.ChannelMessageWithSource,
@@ -633,10 +634,13 @@ test("HTTP interactions end-to-end dispatch SlashCommand, EmbedBuilder, V1/V2 Co
               components: [
                 SubpathComponents.textDisplay(`# ${options.heading}`),
                 SubpathComponents.smallSeparator(),
-                SubpathComponents.section(
-                  SubpathComponents.primaryButton({ customId: "refresh_panel", label: "Refresh" }),
-                  "Live status section",
-                ),
+                SubpathComponents.section({
+                  accessory: SubpathComponents.primaryButton({
+                    customId: "refresh_panel",
+                    label: "Refresh",
+                  }),
+                  components: ["Live status section"],
+                }),
               ],
             }),
           ],
@@ -646,7 +650,7 @@ test("HTTP interactions end-to-end dispatch SlashCommand, EmbedBuilder, V1/V2 Co
 
   const feedbackCommand = SubpathSlashCommand.guild("feedback", "Open feedback modal").handle(() =>
     Effect.succeed(
-      SubpathModalBuilder.make("feedback_modal", "Send Feedback")
+      SubpathModalBuilder.make({ customId: "feedback_modal", title: "Send Feedback" })
         .textDisplay("Tell us what you think.")
         .textInput({
           customId: "note",
@@ -1157,10 +1161,10 @@ test("SlashCommand subcommands/groups, UserCommand/MessageCommand, InteractionRe
                   components: [
                     Components.textDisplay(`# ${options.heading}`),
                     Components.smallSeparator(),
-                    Components.section(
-                      Components.primaryButton({ customId: "ack_status", label: "Ack" }),
-                      "Healthy",
-                    ),
+                    Components.section({
+                      accessory: Components.primaryButton({ customId: "ack_status", label: "Ack" }),
+                      components: ["Healthy"],
+                    }),
                   ],
                 }),
               ],
@@ -1174,7 +1178,7 @@ test("SlashCommand subcommands/groups, UserCommand/MessageCommand, InteractionRe
       ).handle(() =>
         Effect.succeed(
           InteractionResponse.modal(
-            ModalBuilder.make("ops_modal", "Operations Note")
+            ModalBuilder.make({ customId: "ops_modal", title: "Operations Note" })
               .textDisplay("Record an operational note.")
               .textInput({
                 customId: "summary",
@@ -1204,7 +1208,7 @@ test("SlashCommand subcommands/groups, UserCommand/MessageCommand, InteractionRe
               EmbedBuilder.empty()
                 .title(`User ${target.user.username}`)
                 .color("#5865F2")
-                .field("Target ID", target.id.toString(), true),
+                .field({ name: "Target ID", value: target.id.toString(), inline: true }),
             ],
           });
         }),
