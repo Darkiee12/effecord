@@ -202,6 +202,42 @@ const rewriteDistFiles = async (globPattern: string): Promise<number> => {
 const jsCount = await rewriteDistFiles("**/*.js");
 const dtsCount = await rewriteDistFiles("**/*.d.ts");
 
+// 5. Copy src/ into dist/src/ and rewrite .js.map / .d.ts.map sources so Go-to-Definition resolves inside the published package
+const SourceMapManifest = Schema.fromJsonString(
+  Schema.Struct({
+    version: Schema.Finite,
+    file: Schema.optionalKey(Schema.String),
+    sourceRoot: Schema.optionalKey(Schema.String),
+    sources: Schema.Array(Schema.String),
+    sourcesContent: Schema.optionalKey(Schema.Array(Schema.NullOr(Schema.String))),
+    names: Schema.optionalKey(Schema.Array(Schema.String)),
+    mappings: Schema.String,
+  }),
+);
+
+cpSync(resolve(ROOT, "src"), resolve(DIST, "src"), { recursive: true });
+
+let mapCount = 0;
+
+for await (const relPath of new Glob("**/*.map").scan({ cwd: DIST })) {
+  const fullPath = resolve(DIST, relPath);
+  const parsed = Schema.decodeSync(SourceMapManifest)(await Bun.file(fullPath).text());
+  const rewrittenSources = parsed.sources.map((src) => src.replace(/^\.\.\//, ""));
+
+  for (const target of rewrittenSources) {
+    const resolvedTarget = resolve(dirname(fullPath), target);
+
+    if (!existsSync(resolvedTarget)) {
+      process.stderr.write(`Broken source map target in ${relPath}: ${target}
+`);
+      process.exit(1);
+    }
+  }
+
+  await Bun.write(fullPath, JSON.stringify({ ...parsed, sources: rewrittenSources }));
+  mapCount += 1;
+}
+
 const distExports: Record<string, { readonly types: string; readonly default: string }> = {};
 
 for (const [subpath, srcTarget] of Object.entries(pkg.exports ?? {})) {
@@ -300,4 +336,6 @@ for (const filename of ["README.md", "LICENSE", "CHANGELOG.md", "llms.txt"]) {
   }
 }
 
-process.stdout.write(`Built ${jsCount} ESM modules and ${dtsCount} declaration files in dist/\n`);
+process.stdout.write(
+  `Built ${jsCount} ESM modules, ${dtsCount} declaration files, and ${mapCount} source maps in dist/\n`,
+);
