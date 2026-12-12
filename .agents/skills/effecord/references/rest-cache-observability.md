@@ -25,10 +25,10 @@ const announce = Effect.gen(function* () {
   });
 
   yield* ChannelOps.say(channelId, "Quick text or MessageBuilder");
-  yield* MessageOps.reply(msg, "Threaded reply", {
+  const replyMsg = yield* MessageOps.reply(msg, "Threaded reply", {
     files: [{ data: new Blob(["log"], { type: "text/plain" }), filename: "log.txt" }],
   });
-  return msg;
+  return replyMsg;
 });
 ```
 
@@ -41,9 +41,9 @@ Common calls:
 - `rest.guilds.get({ guildId })` / `rest.users.get({ userId })`
 
 ### Stateless Ops Helpers (`effecord/rest`)
-- `ChannelOps`: `.say(channelId, input)` / `.send(channelId, input)` (accepts `string`, `MessageBuilder`, or body), `.edit(...)`, `.delete(channelId, opts?)`, `.typing(channelId)`
-- `MessageOps`: `.reply(message, input, opts?)`, `.edit(message, input, files?)`, `.delete(message, opts?)`, `.react(message, emoji)`, `.pin(message, opts?)`, `.unpin(message, opts?)`
-- `UserOps`: `.dm(user, input, files?)`
+- `ChannelOps`: `.say(channelId, input)` / `.send(channelId, input)` (accepts `MessageSendInput`: `string`, `CreateMessageBody` object, or `MessageBuilder`; returns `Effect<Message, ...>`), `.edit(...)`, `.delete(channelId, opts?)`, `.typing(channelId)`
+- `MessageOps`: `.reply(message, input, opts?)` (accepts `MessageSendInput` and optional `{ files?, failIfNotExists? }`; returns `Effect<Message, ...>`), `.edit(message, input, files?)`, `.delete(message, opts?)`, `.react(message, emoji)`, `.pin(message, opts?)`, `.unpin(message, opts?)`
+- `UserOps`: `.dm(user, input, files?)` (returns `Effect<Message, ...>`)
 
 ## Pluggable Cache (`DiscordCache` & `DiscordClient.runWithCache`)
 
@@ -129,3 +129,8 @@ const snapshot = Effect.gen(function* () {
   return { restRequests, rateLimits, interactionDuration, gatewayRtt };
 });
 ```
+
+## Where to Read for Advanced Options
+
+- Full REST & Ops API (custom rate-limit coordinators, pagination, audit reasons): `https://darkiee12.github.io/effecord/reference/rest-and-ratelimiter/` and `/api/rest/variables/messageops/`
+- Custom cache retention policies & Redis drivers: `https://darkiee12.github.io/effecord/guides/custom-cache-drivers-and-redis/` and `/api/cache/classes/discordcache/`

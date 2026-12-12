@@ -68,8 +68,43 @@ await DiscordClient.run(bot, {
 - **Event consumption**: `gateway.handleEvent(tag, fn)` (structured concurrent handler), `gateway.fromEvent(tag)` (typed `Stream`), `gateway.events` (all decoded events `Stream`), `gateway.dispatches` (with shard metadata).
 - **Outbound commands**: `gateway.setPresence(...)`, `gateway.updateVoiceState(...)`, `gateway.chunkGuild(...)`, `gateway.send(shardId, payload)`, `gateway.sendForGuild(guildId, payload)`.
 - **Shard supervision**: `gateway.shardStatus(id)`, `gateway.shardStatuses`, `gateway.shardChanges`, `gateway.restartShard(id, opts)`, `gateway.awaitFailure`.
-- **Collectors & waiters** (`effecord/gateway`): `awaitMessage`, `awaitMessageComponent`, `awaitInteraction`, `collectMessages`, `collectInteractions` (built-in timeouts and filters).
 - **Resume across restarts**: Swap `MemoryShardStateStore` for a Redis-backed `ShardStateStore` layer via `DiscordGateway.layerWithDependencies`.
+
+## Collectors & Waiters (`effecord/gateway`)
+
+- **Single-event waiters** (return `Effect.Effect<Option.Option<T>, never, DiscordGateway>` — resolve to `Option.none()` on timeout rather than failing):
+  - `awaitMessageComponent(messageOrId, { filter?, timeout? })` — `messageOrId` is a `MessageId` or `{ id: MessageId }` (e.g. the `Message` returned by `MessageOps.reply` or `ChannelOps.say`).
+  - `awaitMessage({ filter?, timeout? })`
+  - `awaitInteraction({ filter?, timeout? })`
+- **Streaming collectors** (return `Stream.Stream<T, never, DiscordGateway>`):
+  - `collectMessages({ filter?, max?, timeout? })`
+  - `collectInteractions({ filter?, max?, timeout? })`
+- **`timeout` format**: Any Effect `Duration.Input` (e.g. `"15 seconds"`, `15_000`, or `Duration.seconds(15)`).
+- **Responding**: Acknowledge a waited component interaction with `sendInteractionResponse(clicked.value, InteractionResponse.update(...))` from `effecord/interactions`.
+
+```ts
+import { Option } from "effect";
+import { actionRow, dangerButton } from "effecord/builders";
+import { awaitMessageComponent } from "effecord/gateway";
+import { InteractionResponse, sendInteractionResponse } from "effecord/interactions";
+import { MessageOps } from "effecord/rest";
+
+const promptMsg = yield* MessageOps.reply(message, {
+  content: "Confirm action?",
+  components: [actionRow(dangerButton({ customId: "confirm", label: "Confirm" }))],
+});
+
+const clicked = yield* awaitMessageComponent(promptMsg, {
+  filter: (i) => i.data.customId === "confirm",
+  timeout: "15 seconds",
+});
+
+if (Option.isSome(clicked)) {
+  yield* sendInteractionResponse(clicked.value, InteractionResponse.update("Confirmed."));
+}
+```
+
+For advanced sharding, compression, chunking, and collector options, see `https://darkiee12.github.io/effecord/reference/gateway-and-sharding/` and `/api/gateway/interfaces/collectoroptions/`.
 
 ## All 21 Gateway Intents (`GatewayIntentBitSet`)
 

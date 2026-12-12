@@ -12,7 +12,8 @@
 - **Required vs optional option types**:
   - Passing `{ required: true }` types the option as **`T`** (e.g. `string`, `number`).
   - Omitting the 3rd arg or passing `{ required: false }` types the option as **`Option.Option<T>`** (unwrap with `Option.getOrElse(options.duration, () => 60)`).
-  - Option builders: `.string`, `.integer`, `.number`, `.boolean`, `.user`, `.channel`, `.role`, `.attachment`, `.mentionable`. Numeric options accept `{ minValue, maxValue, choices }`; string options accept `{ minLength, maxLength, choices, autocomplete }`.
+  - Option builders: `.string`, `.integer`, `.number`, `.boolean`, `.user`, `.channel`, `.role`, `.attachment`, `.mentionable`.
+  - **`choices` shape**: Pass `choices: [{ name: "Low", value: "low" }, { name: "High", value: "high" }]` (array of `{ name: string, value: string | number }`). String options also accept `{ minLength, maxLength, autocomplete }`; numeric options accept `{ minValue, maxValue }`.
 - **`.handle(...)` vs `.build()`**:
   - Leaf commands end with `.handle((ctx, options) => ...)` — this directly returns a `CommandRoute` (do **not** call `.build()`).
   - Commands with `.subcommand(...)` end with `.build()` to return a `CommandRoute`.
@@ -29,15 +30,22 @@ import { InteractionResponse, SlashCommand, SlashSubcommand } from "effecord/int
 
 const poll = SlashCommand.global("poll", "Create a yes/no poll")
   .string("question", "Poll question", { required: true })
+  .string("visibility", "Who can see results", {
+    choices: [
+      { name: "Public", value: "public" },
+      { name: "Staff Only", value: "staff" },
+    ],
+  })
   .integer("duration", "Duration in minutes", { minValue: 1, maxValue: 1440 })
   .handle((_ctx, options) => {
     const minutes = Option.getOrElse(options.duration, () => 60);
+    const visibility = Option.getOrElse(options.visibility, () => "public");
     return Effect.succeed(
       InteractionResponse.reply({
         embeds: [
           EmbedBuilder.make({
             title: options.question,
-            description: `Closes in ${minutes} minute(s).`,
+            description: `Closes in ${minutes} minute(s) (${visibility}).`,
             color: "#57f287",
           }),
         ],
@@ -67,7 +75,7 @@ const math = SlashCommand.global("math", "Quick arithmetic")
 
 ## Component, Modal & Autocomplete Routing (`InteractionRouter`)
 
-Import `Component`, `Modal`, `Autocomplete`, and `InteractionRouter` from `effecord/interactions`.
+Import `Component`, `Modal`, `Autocomplete`, `InteractionRouter`, and `sendInteractionResponse` from `effecord/interactions`.
 
 `match` accepts a `StringMatcher`: either an **exact `string`** or a **predicate `(id: string) => boolean`** (e.g. `(id) => id.startsWith("poll:")`):
 
@@ -137,6 +145,17 @@ const router = InteractionRouter.make({
 });
 ```
 
+### Responding Outside a Router (`sendInteractionResponse`)
+
+When handling a component interaction outside `InteractionRouter` (such as from `awaitMessageComponent`), call `sendInteractionResponse(target, response)` from `effecord/interactions` (requires `DiscordRest`):
+
+```ts
+yield* sendInteractionResponse(
+  clicked.value,
+  InteractionResponse.update({ content: "Confirmed.", components: [] }),
+);
+```
+
 ### Router Handler `ctx` Properties
 
 - **`GlobalCommandContext`**: `ctx.user` (`User`), `ctx.guildId` (`Option<GuildId>`), `ctx.channel` (`Option<Channel>`), `ctx.member` (`Option<GuildMember>`), `ctx.interaction`, `ctx.data`, `ctx.appCan(perm)`.
@@ -151,9 +170,31 @@ const router = InteractionRouter.make({
 ### Components V1 & V2
 - **Buttons**: `primaryButton`, `secondaryButton`, `successButton`, `dangerButton` (all take `{ customId, label?, emoji?, disabled? }`), `linkButton({ url, label?, emoji?, disabled? })`, `premiumButton({ skuId, disabled? })`.
 - **Selects**: `stringSelect`, `userSelect`, `roleSelect`, `channelSelect`, `mentionableSelect`, `selectOption`.
-- **V1 layout**: `actionRow(...children)` (up to 5 buttons or 1 select).
-- **V2 layout**: `container(...)`, `section(textDisplay(...), accessory)`, `textDisplay(content)`, `separator()`, `mediaGallery(...)`, `file(...)`. Always set `.componentsV2()` on `MessageBuilder` (or `componentsV2: true` on `InteractionResponse` / `InteractionFollowup`).
+- **V1 layout**: `actionRow(...children)` (variadic, up to 5 buttons or 1 select).
+- **V2 layout**:
+  - `container([child1, child2], options?)` or `container({ components: [...], accentColor?, spoiler? })` — takes an **array** (not rest args).
+  - `section(accessory, ...texts)` or `section({ accessory, components: [text1, ...] })` — **accessory button/thumbnail comes FIRST**, followed by 1–3 `textDisplay(...)` items.
+  - `textDisplay(content)`, `separator()`, `mediaGallery([...])`, `file(...)`.
+  - Always set `.componentsV2()` on `MessageBuilder` (or `flags: MessageBitSet.of("IsComponentsV2")`).
 - **Dynamic arrays**: Use `*Of` helpers (`actionRowOf`, `containerOf`, `sectionOf`, `stringSelectOf`) which return `Result.Result<T, ComponentValidationError>` instead of throwing.
+
+```ts
+import { MessageBuilder, container, primaryButton, section, textDisplay } from "effecord/builders";
+import { InteractionResponse } from "effecord/interactions";
+
+const card = MessageBuilder.empty()
+  .componentsV2()
+  .component(
+    container([
+      section(
+        primaryButton({ customId: "ticket:close", label: "Close Ticket" }),
+        textDisplay("### Support Ticket\nClick to close when resolved."),
+      ),
+    ]),
+  );
+
+const response = InteractionResponse.reply(card);
+```
 
 ### `EmbedBuilder`
 - `EmbedBuilder.make({ title?, description?, color?, url?, timestamp? }).field(name, value, inline?)`
@@ -162,7 +203,7 @@ const router = InteractionRouter.make({
 ### `MessageBuilder`
 - Start with `MessageBuilder.empty()` (method call!) or `MessageBuilder.content("text")` or `MessageBuilder.make({ ... })`.
 - Chain `.content(...)`, `.embed(...)`, `.embeds([...])`, `.actionRow(...)`, `.component(...)`, `.button(...)`, `.selectMenu(...)`, `.file({ data: new Blob(...), filename })`, `.ephemeral()`, `.componentsV2()`, `.allowedMentions(...)`.
-- Pass a `MessageBuilder` directly to `InteractionResponse.reply(builder)` / `.ephemeral(builder)` / `.update(builder)`, `InteractionFollowup.for(ctx).send(builder)`, or `ChannelOps.say(channelId, builder)`.
+- Pass a `MessageBuilder` directly to `InteractionResponse.reply(builder)` / `.ephemeral(builder)` / `.update(builder)`, `InteractionFollowup.for(ctx).send(builder)`, `MessageOps.reply(msg, builder)`, or `ChannelOps.say(channelId, builder)`.
 
 ### `ModalBuilder`
 - `ModalBuilder.make({ customId, title })` (or `ModalBuilder.make("customId", "Title")`).
@@ -172,3 +213,8 @@ const router = InteractionRouter.make({
 ## Idempotent Command Sync
 
 Prefer `syncGlobalIfChanged` / `syncGuildIfChanged` (or `syncRouterGlobal` / `syncRouterGuild`) from `effecord/interactions` so deployments skip Discord `PUT` overwrites when command definitions have not drifted.
+
+## Where to Read for Advanced Options
+
+- Full `effecord/builders` API (all V2 modifiers, `*Of` dynamic constructors, validation errors): `https://darkiee12.github.io/effecord/reference/builders/` and `/api/builders/classes/messagebuilder/`
+- Full `effecord/interactions` API (`SlashCommand` option configs, context menus, `InteractionResponse`, `sendInteractionResponse`): `https://darkiee12.github.io/effecord/reference/interactions-and-fast-codec/`

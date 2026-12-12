@@ -33,9 +33,31 @@ Effecord supports both classic **V1 components** and **Discord Components V2** l
 - **Buttons:** `button`, `primaryButton`, `secondaryButton`, `successButton`, `dangerButton`, `linkButton`, `premiumButton`
 - **Selects:** `stringSelect`, `userSelect`, `roleSelect`, `mentionableSelect`, `channelSelect`, `selectOption`, `userDefaultValue`, `roleDefaultValue`, `channelDefaultValue`
 - **Action Rows:** `actionRow` (compile-time bounds: `1..5` buttons, or `1` select; prevents mixing selects and buttons)
-- **Components V2 Layouts:** `container`, `section`, `textDisplay`, `thumbnail`, `mediaGallery`, `mediaGalleryItem`, `file`, `separator`, `smallSeparator`, `largeSeparator`, `unfurledMedia`, `attachmentMedia`
+- **Components V2 Layouts:** `container` (takes an array `[...]` or `{ components }`), `section(accessory, ...texts)` (accessory button/thumbnail first, then `1..3` `textDisplay` items), `textDisplay`, `thumbnail`, `mediaGallery`, `mediaGalleryItem`, `file`, `separator`, `smallSeparator`, `largeSeparator`, `unfurledMedia`, `attachmentMedia`
 - **Modal Inputs & V2 Form Controls:** `label`, `textInput`, `shortTextInput`, `paragraphTextInput`, `radioGroup`, `radioOption`, `checkboxGroup`, `checkboxOption`, `checkbox`, `fileUpload`
 - **Pipeable modifiers:** `withId`, `withDisabled`, `withRequired`, `withSpoiler`, `withAccentColor`, `withDivider`, `withSpacing`, `withPlaceholder`, `withMinValues`, `withMaxValues`
+
+### Components V2 Example
+
+Always enable `.componentsV2()` on `MessageBuilder` when sending Components V2 layouts:
+
+```ts
+import { MessageBuilder, container, primaryButton, section, textDisplay } from "effecord/builders";
+import { InteractionResponse } from "effecord/interactions";
+
+const card = MessageBuilder.empty()
+  .componentsV2()
+  .component(
+    container([
+      section(
+        primaryButton({ customId: "ticket:close", label: "Close Ticket" }),
+        textDisplay("### Support Ticket\nClick to close when resolved."),
+      ),
+    ]),
+  );
+
+const response = InteractionResponse.reply(card);
+```
 
 ### Dynamic `*Of` Variants
 
@@ -51,3 +73,11 @@ When building components from runtime arrays (where TypeScript cannot prove tupl
 ## `ModalBuilder`
 
 Enforces Discord's `1..5` top-level component bound (`textDisplay`, `label`, `textInput`, `actionRow`, `addComponents`) at compile time, and converts directly into an interaction modal response via `.toResponse()`, `.toResponseResult()`, or `.toResponseEffect()` (`ModalValidationError`).
+
+## Advanced API Reference
+
+For full overload signatures, modifier options, and validation error types, see:
+
+- [`MessageBuilder`](/effecord/api/builders/classes/messagebuilder/) and [`ModalBuilder`](/effecord/api/builders/classes/modalbuilder/)
+- [`container`](/effecord/api/builders/functions/container/) and [`section`](/effecord/api/builders/functions/section/)
+- [`EmbedBuilder`](/effecord/api/builders/classes/embedbuilder/)
