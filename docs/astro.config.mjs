@@ -133,7 +133,11 @@ export default defineConfig({
             link: "/api/",
             items: [typeDocSidebarGroup],
           },
-        ]),
+        ], {
+          topics: {
+            reference: ["/api", "/api/**"],
+          },
+        }),
         starlightTypeDoc({
           entryPoints: [
             "../src/config.ts",
