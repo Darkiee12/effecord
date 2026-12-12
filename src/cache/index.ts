@@ -10,7 +10,28 @@
  * {@link CacheOptions}), and typed error classes ({@link CacheDriverError},
  * {@link InvalidCacheOptionsError}).
  *
+ * @example
+ * ```ts
+ * import { Effect, Option } from "effect";
+ * import { DiscordCache } from "effecord/cache";
+ * import type { GuildId, UserId } from "effecord/model";
+ *
+ * const inspect = (guildId: GuildId, userId: UserId) =>
+ *   Effect.gen(function* () {
+ *     const cache = yield* DiscordCache;
+ *     const cachedGuild = yield* cache.getGuild(guildId);
+ *     const user = yield* cache.readThrough.getUser(userId);
+ *
+ *     return {
+ *       guildName: Option.map(cachedGuild, (entry) => entry.guild?.name),
+ *       username: user.username,
+ *     };
+ *   });
+ * ```
+ *
  * @see https://discord.com/developers/docs/events/gateway-events
+ * @see https://darkiee12.github.io/effecord/reference/cache/
+ * @see https://darkiee12.github.io/effecord/guides/custom-cache-drivers-and-redis/
  * @module
  */
 export * from "./client";

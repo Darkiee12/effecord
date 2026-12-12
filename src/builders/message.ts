@@ -11,8 +11,22 @@
  * `EmbedBuilder` / {@link BuildableMessageEmbed} and therefore synchronously `@throws`
  * `EmbedValidationError` if any embed fails validation.
  *
+ * @example
+ * ```ts
+ * import { Components, EmbedBuilder, MessageBuilder } from "effecord/builders";
+ *
+ * const message = MessageBuilder.content("Report generated.")
+ *   .embed(EmbedBuilder.make({ title: "Daily Summary", color: "#57f287" }))
+ *   .button(Components.primaryButton({ customId: "report:refresh", label: "Refresh" }))
+ *   .file({ filename: "summary.txt", data: "All systems green.", contentType: "text/plain" })
+ *   .ephemeral();
+ * ```
+ *
  * @see https://discord.com/developers/docs/resources/message#create-message
+ * @see https://discord.com/developers/docs/resources/message#message-object-message-flags
  * @see https://discord.com/developers/docs/components/reference
+ * @see https://darkiee12.github.io/effecord/reference/builders/
+ * @see https://darkiee12.github.io/effecord/guides/deferred-followups-and-files/
  * @module
  */
 import { Array as Arr, Option, Pipeable, Predicate, Struct } from "effect";
@@ -253,9 +267,28 @@ const buildState = (state: MessageBuilderState): BuiltMessage => {
 /**
  * Unified, immutable message and interaction response builder inspired by Serenity's `CreateMessage`.
  *
- * Supports chaining content, embeds, auto-packed V1 buttons, select menus, V2 components,
+ * Supports chaining content, embeds, auto-packed V1 buttons, select menus, Components V2 layouts,
  * file uploads, and message flags in a single builder accepted by REST ops, `InteractionResponse`,
  * and `InteractionFollowup`.
+ *
+ * @example
+ * ```ts
+ * import { Components, MessageBuilder } from "effecord/builders";
+ *
+ * const v2Message = MessageBuilder.empty()
+ *   .componentsV2()
+ *   .component(
+ *     Components.container(
+ *       [Components.textDisplay("### Welcome"), Components.smallSeparator()],
+ *       { accentColor: 0x5865f2 },
+ *     ),
+ *   )
+ *   .ephemeral();
+ * ```
+ *
+ * @see https://discord.com/developers/docs/resources/message#create-message
+ * @see https://discord.com/developers/docs/interactions/receiving-and-responding#interaction-response-object-messages
+ * @see https://darkiee12.github.io/effecord/reference/builders/
  */
 export class MessageBuilder extends Pipeable.Class {
   readonly [MessageBuilderSymbol] = true as const;
@@ -266,14 +299,17 @@ export class MessageBuilder extends Pipeable.Class {
     this.#state = state;
   }
 
+  /** Create an empty {@link MessageBuilder}. */
   static empty(): MessageBuilder {
     return new MessageBuilder(emptyState);
   }
 
+  /** Create a {@link MessageBuilder} initialized with plain `content` text. */
   static content(text: string): MessageBuilder {
     return new MessageBuilder({ ...emptyState, content: Option.some(text) });
   }
 
+  /** Create a {@link MessageBuilder} from an optional {@link MessageBuilderInit} snapshot. */
   static make(initial: MessageBuilderInit = {}): MessageBuilder {
     return new MessageBuilder({
       content: Option.fromUndefinedOr(initial.content),
@@ -297,6 +333,7 @@ export class MessageBuilder extends Pipeable.Class {
     });
   }
 
+  /** Set the message `content` text (up to 2,000 characters in Discord). */
   content(text: string): MessageBuilder {
     return new MessageBuilder({ ...this.#state, content: Option.some(text) });
   }
@@ -305,6 +342,7 @@ export class MessageBuilder extends Pipeable.Class {
     return new MessageBuilder({ ...this.#state, tts: Option.some(enabled) });
   }
 
+  /** Append a single embed (resolved immediately if an {@link EmbedBuilder} is passed). */
   embed(embed: MessageEmbedInput): MessageBuilder {
     return new MessageBuilder({
       ...this.#state,
@@ -319,6 +357,7 @@ export class MessageBuilder extends Pipeable.Class {
     });
   }
 
+  /** Append a button, auto-packing into the trailing button Action Row (up to 5 per row). */
   button(button: ButtonComponent): MessageBuilder {
     return new MessageBuilder({
       ...this.#state,
@@ -326,6 +365,7 @@ export class MessageBuilder extends Pipeable.Class {
     });
   }
 
+  /** Append a select menu wrapped in its own Action Row. */
   selectMenu(select: MessageSelectComponent): MessageBuilder {
     const row: ActionRowComponent = {
       type: ComponentType.enums.ActionRow,
@@ -338,6 +378,7 @@ export class MessageBuilder extends Pipeable.Class {
     });
   }
 
+  /** Append an explicit Action Row containing `children`. */
   actionRow(...children: ReadonlyArray<ActionRowChildComponent>): MessageBuilder {
     const row: ActionRowComponent = {
       type: ComponentType.enums.ActionRow,
@@ -350,6 +391,7 @@ export class MessageBuilder extends Pipeable.Class {
     });
   }
 
+  /** Append a single top-level V1 or V2 {@link MessageComponent}. */
   component(component: MessageComponent): MessageBuilder {
     return new MessageBuilder({
       ...this.#state,
@@ -364,6 +406,7 @@ export class MessageBuilder extends Pipeable.Class {
     });
   }
 
+  /** Attach a file upload to be sent as multipart form data. */
   file(file: MessageFileInput): MessageBuilder {
     return new MessageBuilder({
       ...this.#state,
@@ -425,6 +468,7 @@ export class MessageBuilder extends Pipeable.Class {
     });
   }
 
+  /** Toggle Discord's `Ephemeral` (`1 << 6`) flag so only the invoking user sees the reply. */
   ephemeral(enabled = true): MessageBuilder {
     return new MessageBuilder({
       ...this.#state,
@@ -432,6 +476,7 @@ export class MessageBuilder extends Pipeable.Class {
     });
   }
 
+  /** Toggle Discord's `IsComponentsV2` (`1 << 15`) flag for Components V2 layouts. */
   componentsV2(enabled = true): MessageBuilder {
     return new MessageBuilder({
       ...this.#state,
@@ -475,6 +520,11 @@ export class MessageBuilder extends Pipeable.Class {
     return buildState(this.#state);
   }
 
+  /**
+   * Convert this builder into a REST {@link CreateMessageBody} JSON payload (excluding files).
+   *
+   * @see https://discord.com/developers/docs/resources/message#create-message
+   */
   toCreateMessageBody(): CreateMessageBody {
     const built = buildState(this.#state);
     const body: Struct.Mutable<CreateMessageBody> = {};
@@ -536,6 +586,11 @@ export class MessageBuilder extends Pipeable.Class {
     return body;
   }
 
+  /**
+   * Convert this builder into an {@link InteractionMessageCallbackData} JSON payload (excluding files).
+   *
+   * @see https://discord.com/developers/docs/interactions/receiving-and-responding#interaction-response-object-messages
+   */
   toInteractionData(): InteractionMessageCallbackData {
     const built = buildState(this.#state);
     const data: Struct.Mutable<InteractionMessageCallbackData> = {};

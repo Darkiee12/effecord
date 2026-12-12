@@ -39,7 +39,23 @@ export type DiscordErrorBody = typeof DiscordErrorBody.Type;
  * whenever the Discord REST API returns a non-2xx HTTP response (or when a `429`
  * response exhausts automatic retries in `RestExecutor`).
  *
+ * @example
+ * ```ts
+ * import { Effect } from "effect";
+ * import { DiscordRest } from "effecord/rest";
+ * import type { ChannelId } from "effecord/model";
+ *
+ * const getChannelOrNull = (channelId: ChannelId) =>
+ *   Effect.flatMap(DiscordRest, (rest) => rest.channels.get({ channelId })).pipe(
+ *     Effect.catchTag("DiscordApiError", (error) =>
+ *       error.status === 404 ? Effect.succeed(null) : Effect.fail(error),
+ *     ),
+ *   );
+ * ```
+ *
  * @see https://discord.com/developers/docs/topics/opcodes-and-status-codes#http-http-response-codes
+ * @see https://discord.com/developers/docs/topics/opcodes-and-status-codes#json-json-error-codes
+ * @see https://darkiee12.github.io/effecord/architecture/effect-error-and-layer-model/
  */
 export class DiscordApiError extends Schema.TaggedError<
   DiscordApiError,

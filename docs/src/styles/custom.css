@@ -334,7 +334,7 @@ starlight-tabs [role="tab"][aria-selected="true"] {
   );
 }
 
-:root[data-theme="light"] [data-has-hero] .page {
+:root[data-theme="light"][data-has-hero] .page {
   background: radial-gradient(
     ellipse 70% 40% at 50% -10%,
     rgba(9, 9, 11, 0.04),
@@ -350,7 +350,7 @@ starlight-tabs [role="tab"][aria-selected="true"] {
   letter-spacing: -0.03em;
 }
 
-:root[data-theme="light"] [data-has-hero] .hero h1 {
+:root[data-theme="light"][data-has-hero] .hero h1 {
   background: linear-gradient(135deg, #09090b 20%, #52525b 100%);
   -webkit-background-clip: text;
   background-clip: text;
@@ -420,4 +420,11 @@ starlight-tabs [role="tab"][aria-selected="true"] {
     transition-duration: 0.01ms !important;
     transform: none !important;
   }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Sidebar topic icons: optical height alignment between open-book & {}       */
+/* -------------------------------------------------------------------------- */
+.starlight-sidebar-topics li:nth-child(2) .starlight-sidebar-topics-icon svg {
+  transform: scale(0.76);
 }

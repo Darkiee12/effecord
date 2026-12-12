@@ -6,6 +6,7 @@
  * as {@link GatewayFatalClose} or {@link GatewaySendError}.
  *
  * @see https://discord.com/developers/docs/topics/opcodes-and-status-codes#gateway-gateway-close-event-codes
+ * @see https://darkiee12.github.io/effecord/architecture/effect-error-and-layer-model/
  * @module
  */
 import { Data } from "effect";
@@ -16,6 +17,8 @@ import type { GatewayDecodeError } from "#model/gateway";
 /**
  * Typed Effect error (`Data.TaggedError`) raised in the Effect error channel on
  * recoverable WebSocket transport errors, unexpected closes, or write timeouts.
+ *
+ * @see https://discord.com/developers/docs/events/gateway#connections
  */
 export class GatewaySocketError extends Data.TaggedError("GatewaySocketError")<{
   readonly cause: unknown;
@@ -30,6 +33,18 @@ export class GatewaySocketError extends Data.TaggedError("GatewaySocketError")<{
  *
  * Shards do not auto-reconnect after a fatal close; the failure propagates to
  * `DiscordGateway.awaitFailure`.
+ *
+ * @example
+ * ```ts
+ * import { Effect } from "effect";
+ * import { DiscordGateway } from "effecord/gateway";
+ *
+ * const watchFatal = Effect.flatMap(DiscordGateway, (gateway) => gateway.awaitFailure).pipe(
+ *   Effect.catchTag("GatewayFatalClose", (error) =>
+ *     Effect.logError(`Shard ${error.shardId} closed fatally (${error.code}): ${error.reason}`),
+ *   ),
+ * );
+ * ```
  *
  * @see https://discord.com/developers/docs/topics/opcodes-and-status-codes#gateway-gateway-close-event-codes
  */
@@ -67,6 +82,8 @@ export class GatewaySendError extends Data.TaggedError("GatewaySendError")<{
  * Typed Effect error (`Data.TaggedError`) raised in the Effect error channel when
  * Gateway sharding or Identify configuration is invalid (e.g. invalid `shardCount`,
  * out-of-bounds `shardRange`, or `largeThreshold` outside `50`–`250`).
+ *
+ * @see https://discord.com/developers/docs/events/gateway#sharding
  */
 export class GatewayConfigurationError extends Data.TaggedError("GatewayConfigurationError")<{
   readonly reason: string;

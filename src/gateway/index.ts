@@ -1,13 +1,29 @@
 /**
  * Discord WebSocket Gateway subsystem for Effecord.
  *
- * Exposes {@link DiscordGateway}, sharding ({@link GatewaySharder}, {@link shardForGuild}),
- * transport compression ({@link GatewayDecompressor}), guild member chunking
- * ({@link GuildChunker}), shard resume state persistence ({@link ShardStateStore}),
- * collectors, Gateway interaction helpers, metrics ({@link GatewayMetrics}), and
- * typed Gateway error classes.
+ * Exposes {@link DiscordGateway}, transport compression ({@link GatewayDecompressor}),
+ * guild member chunking ({@link GuildChunker}), shard resume state persistence
+ * ({@link ShardStateStore}), collectors, Gateway interaction helpers, metrics
+ * ({@link GatewayMetrics}), and typed Gateway error classes.
+ *
+ * @example
+ * ```ts
+ * import { Effect } from "effect";
+ * import { DiscordGateway } from "effecord/gateway";
+ *
+ * const listen = Effect.gen(function* () {
+ *   const gateway = yield* DiscordGateway;
+ *
+ *   yield* gateway.handleEvent("MessageCreate", ({ data }) =>
+ *     Effect.logInfo(`Message ${data.id}: ${data.content}`),
+ *   );
+ * });
+ * ```
  *
  * @see https://discord.com/developers/docs/events/gateway
+ * @see https://discord.com/developers/docs/events/gateway-events
+ * @see https://darkiee12.github.io/effecord/reference/gateway-and-sharding/
+ * @see https://darkiee12.github.io/effecord/guides/pre-decode-event-filtering/
  * @module
  */
 export * from "#model/gateway";

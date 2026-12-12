@@ -3,16 +3,29 @@ import starlight from "@astrojs/starlight";
 import starlightSidebarTopics from "starlight-sidebar-topics";
 import starlightTypeDoc, { typeDocSidebarGroup } from "starlight-typedoc";
 
+const SITE_URL = "https://darkiee12.github.io";
+const BASE_PATH = "/effecord";
+const OG_IMAGE_URL = `${SITE_URL}${BASE_PATH}/og-image.png`;
+const SITE_DESCRIPTION =
+  "A type-safe Discord API library built on Effect, for both Gateway bots and serverless HTTP interactions.";
+
 export default defineConfig({
-  site: "https://darkiee12.github.io",
-  base: "/effecord",
+  site: SITE_URL,
+  base: BASE_PATH,
   integrations: [
     starlight({
       title: "Effecord",
-      description:
-        "Effect v4 TypeScript library for the Discord API v10 — built for both stateless Edge Workers and stateful multi-shard Gateway bots.",
+      description: SITE_DESCRIPTION,
       favicon: "/favicon.svg",
       customCss: ["./src/styles/custom.css"],
+      head: [
+        { tag: "meta", attrs: { name: "theme-color", content: "#09090b" } },
+        { tag: "meta", attrs: { property: "og:image", content: OG_IMAGE_URL } },
+        { tag: "meta", attrs: { property: "og:image:width", content: "1200" } },
+        { tag: "meta", attrs: { property: "og:image:height", content: "630" } },
+        { tag: "meta", attrs: { property: "og:image:alt", content: "Effecord — Type-safe Discord API library built on Effect" } },
+        { tag: "meta", attrs: { name: "twitter:image", content: OG_IMAGE_URL } },
+      ],
       social: [
         {
           icon: "github",
@@ -136,6 +149,7 @@ export default defineConfig({
             skipErrorChecking: true,
             readme: "none",
             useCodeBlocks: true,
+            expandObjects: true,
             parametersFormat: "table",
             propertiesFormat: "table",
             enumMembersFormat: "table",
