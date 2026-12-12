@@ -175,7 +175,7 @@ yield* sendInteractionResponse(
   - `container([child1, child2], options?)` or `container({ components: [...], accentColor?, spoiler? })` — takes an **array** (not rest args).
   - `section(accessory, ...texts)` or `section({ accessory, components: [text1, ...] })` — **accessory button/thumbnail comes FIRST**, followed by 1–3 `textDisplay(...)` items.
   - `textDisplay(content)`, `separator()`, `mediaGallery([...])`, `file(...)`.
-  - Always set `.componentsV2()` on `MessageBuilder` (or `flags: MessageBitSet.of("IsComponentsV2")`).
+  - Always set `.componentsV2()` on `MessageBuilder` (or `flags: MessageBitSet.of("IsComponentsV2")` with `MessageBitSet` from `effecord/model`).
 - **Dynamic arrays**: Use `*Of` helpers (`actionRowOf`, `containerOf`, `sectionOf`, `stringSelectOf`) which return `Result.Result<T, ComponentValidationError>` instead of throwing.
 
 ```ts
@@ -203,7 +203,7 @@ const response = InteractionResponse.reply(card);
 ### `MessageBuilder`
 - Start with `MessageBuilder.empty()` (method call!) or `MessageBuilder.content("text")` or `MessageBuilder.make({ ... })`.
 - Chain `.content(...)`, `.embed(...)`, `.embeds([...])`, `.actionRow(...)`, `.component(...)`, `.button(...)`, `.selectMenu(...)`, `.file({ data: new Blob(...), filename })`, `.ephemeral()`, `.componentsV2()`, `.allowedMentions(...)`.
-- Pass a `MessageBuilder` directly to `InteractionResponse.reply(builder)` / `.ephemeral(builder)` / `.update(builder)`, `InteractionFollowup.for(ctx).send(builder)`, `MessageOps.reply(msg, builder)`, or `ChannelOps.say(channelId, builder)`.
+- Pass a `MessageBuilder` directly to `InteractionResponse.reply(builder)` / `.ephemeral(builder)` / `.update(builder)`, `InteractionFollowup.for(ctx).send(builder)` / `.editOriginal(builder, filesOrOptions?)`, `MessageOps.reply(msg, builder)`, or `ChannelOps.say(channelId, builder)`.
 
 ### `ModalBuilder`
 - `ModalBuilder.make({ customId, title })` (or `ModalBuilder.make("customId", "Title")`).
