@@ -197,7 +197,7 @@ jobs:
       - name: Stage publish to npm via Trusted Publishing (OIDC)
         run: |
           VERSION="${{ needs.validate.outputs.version }}"
-          TARBALL="release-artifacts/effecord-${VERSION}.tgz"
+          TARBALL="./release-artifacts/effecord-${VERSION}.tgz"
           npm --version
           if ! npm view effecord version >/dev/null 2>&1; then
             echo "Package 'effecord' is not yet bootstrapped on npmjs.com — skipping OIDC stage publish for ${VERSION}."
