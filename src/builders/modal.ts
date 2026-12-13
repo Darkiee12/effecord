@@ -158,46 +158,39 @@ const failValidation = (
 
 const validateModalTopLevelComponent = (
   component: ModalTopLevelComponent,
-): ModalValidationError | undefined => {
+): Result.Result<void, ModalValidationError> => {
   switch (component.type) {
     case ComponentType.enums.ActionRow: {
       if (component.components.length !== 1) {
-        return new ModalValidationError({
-          field: "modal",
-          reason: "Modal ActionRow must contain exactly 1 TextInput component",
-        });
+        return failValidation(
+          "modal",
+          "Modal ActionRow must contain exactly 1 TextInput component",
+        );
       }
 
       const child = component.components[0];
 
       if (child === undefined) {
-        return new ModalValidationError({
-          field: "modal",
-          reason: "Modal ActionRow must contain a TextInput component",
-        });
+        return failValidation("modal", "Modal ActionRow must contain a TextInput component");
       }
 
-      const check = validateModalComponent(child);
-
-      return Result.isFailure(check)
-        ? new ModalValidationError({ field: "modal", reason: check.failure.reason })
-        : undefined;
+      return Result.mapBoth(validateModalComponent(child), {
+        onSuccess: () => undefined,
+        onFailure: (failure) =>
+          new ModalValidationError({ field: "modal", reason: failure.reason }),
+      });
     }
 
     case ComponentType.enums.TextDisplay:
       return component.id !== undefined && !Number.isInteger(component.id)
-        ? new ModalValidationError({
-            field: "modal",
-            reason: "Modal TextDisplay id must be an integer",
-          })
-        : undefined;
-    case ComponentType.enums.Label: {
-      const check = validateModalComponent(component);
-
-      return Result.isFailure(check)
-        ? new ModalValidationError({ field: "modal", reason: check.failure.reason })
-        : undefined;
-    }
+        ? failValidation("modal", "Modal TextDisplay id must be an integer")
+        : Result.void;
+    case ComponentType.enums.Label:
+      return Result.mapBoth(validateModalComponent(component), {
+        onSuccess: () => undefined,
+        onFailure: (failure) =>
+          new ModalValidationError({ field: "modal", reason: failure.reason }),
+      });
   }
 };
 
@@ -231,10 +224,10 @@ const buildModalData = (
   }
 
   for (const component of state.components) {
-    const err = validateModalTopLevelComponent(component);
+    const check = validateModalTopLevelComponent(component);
 
-    if (err !== undefined) {
-      return Result.fail(err);
+    if (Result.isFailure(check)) {
+      return Result.fail(check.failure);
     }
   }
 

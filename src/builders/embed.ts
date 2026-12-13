@@ -271,25 +271,17 @@ const checkMediaDimensions = (
     readonly width?: number;
     readonly placeholderVersion?: number;
   },
-): EmbedValidationError | undefined => {
-  if (
-    !isOptionalInt(media.height) ||
-    !isOptionalInt(media.width) ||
-    !isOptionalInt(media.placeholderVersion)
-  ) {
-    return new EmbedValidationError({
-      field,
-      reason: "Media height, width, and placeholderVersion must be integers",
-    });
-  }
-
-  return undefined;
-};
+): Result.Result<void, EmbedValidationError> =>
+  !isOptionalInt(media.height) ||
+  !isOptionalInt(media.width) ||
+  !isOptionalInt(media.placeholderVersion)
+    ? failValidation(field, "Media height, width, and placeholderVersion must be integers")
+    : Result.void;
 
 const assignMediaAndMeta = (
   state: EmbedState,
   draft: MutableEmbedDraft,
-): EmbedValidationError | undefined => {
+): Result.Result<void, EmbedValidationError> => {
   if (state.type !== undefined) {
     draft.type = state.type;
   }
@@ -299,30 +291,30 @@ const assignMediaAndMeta = (
   }
 
   if (state.image !== undefined) {
-    const err = checkMediaDimensions("image", state.image);
+    const imageResult = checkMediaDimensions("image", state.image);
 
-    if (err !== undefined) {
-      return err;
+    if (Result.isFailure(imageResult)) {
+      return imageResult;
     }
 
     draft.image = state.image;
   }
 
   if (state.thumbnail !== undefined) {
-    const err = checkMediaDimensions("thumbnail", state.thumbnail);
+    const thumbnailResult = checkMediaDimensions("thumbnail", state.thumbnail);
 
-    if (err !== undefined) {
-      return err;
+    if (Result.isFailure(thumbnailResult)) {
+      return thumbnailResult;
     }
 
     draft.thumbnail = state.thumbnail;
   }
 
   if (state.video !== undefined) {
-    const err = checkMediaDimensions("video", state.video);
+    const videoResult = checkMediaDimensions("video", state.video);
 
-    if (err !== undefined) {
-      return err;
+    if (Result.isFailure(videoResult)) {
+      return videoResult;
     }
 
     draft.video = state.video;
@@ -340,7 +332,7 @@ const assignMediaAndMeta = (
     draft.flags = state.flags;
   }
 
-  return undefined;
+  return Result.void;
 };
 
 const validateAndCopyFields = (
@@ -461,10 +453,10 @@ const assignTextFields = (
 
 const buildDraft = (state: EmbedState): Result.Result<Embed, EmbedValidationError> => {
   const draft: MutableEmbedDraft = {};
-  const metaErr = assignMediaAndMeta(state, draft);
+  const metaResult = assignMediaAndMeta(state, draft);
 
-  if (metaErr !== undefined) {
-    return Result.fail(metaErr);
+  if (Result.isFailure(metaResult)) {
+    return Result.fail(metaResult.failure);
   }
 
   const textResult = assignTextFields(state, draft);

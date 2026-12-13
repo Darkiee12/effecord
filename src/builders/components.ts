@@ -183,8 +183,25 @@ export type AtLeastOne<A> = readonly [A, ...ReadonlyArray<A>];
  */
 export type AtLeastTwo<A> = readonly [A, A, ...ReadonlyArray<A>];
 
-const validationFailure = (reason: string): ComponentValidationError =>
-  new ComponentValidationError({ reason });
+type ValidationResult = Result.Result<void, ComponentValidationError>;
+
+const failValidation = (reason: string): ValidationResult =>
+  Result.fail(new ComponentValidationError({ reason }));
+
+const validateEach = <A>(
+  items: ReadonlyArray<A>,
+  check: (item: A) => ValidationResult,
+): ValidationResult => {
+  for (const item of items) {
+    const result = check(item);
+
+    if (Result.isFailure(result)) {
+      return result;
+    }
+  }
+
+  return Result.void;
+};
 
 const isOptionalInt = (value: number | undefined): boolean =>
   value === undefined || Number.isInteger(value);
@@ -192,82 +209,43 @@ const isOptionalInt = (value: number | undefined): boolean =>
 const isOptionalNullableInt = (value: number | null | undefined): boolean =>
   value === undefined || value === null || Number.isInteger(value);
 
-const checkUnfurledMedia = (media: UnfurledMediaItem): ComponentValidationError | undefined => {
-  if (
-    !isOptionalNullableInt(media.height) ||
-    !isOptionalNullableInt(media.width) ||
-    !isOptionalNullableInt(media.placeholderVersion)
-  ) {
-    return validationFailure(
-      "UnfurledMediaItem dimensions and placeholderVersion must be integers",
-    );
-  }
+const checkUnfurledMedia = (media: UnfurledMediaItem): ValidationResult =>
+  !isOptionalNullableInt(media.height) ||
+  !isOptionalNullableInt(media.width) ||
+  !isOptionalNullableInt(media.placeholderVersion)
+    ? failValidation("UnfurledMediaItem dimensions and placeholderVersion must be integers")
+    : Result.void;
 
-  return undefined;
-};
-
-const checkButton = (button: ButtonComponent): ComponentValidationError | undefined => {
-  if (!isOptionalInt(button.id)) {
-    return validationFailure("Button id must be an integer");
-  }
-
-  return undefined;
-};
+const checkButton = (button: ButtonComponent): ValidationResult =>
+  isOptionalInt(button.id) ? Result.void : failValidation("Button id must be an integer");
 
 const checkSelectBase = (component: {
   readonly id?: number;
   readonly minValues?: number;
   readonly maxValues?: number;
-}): ComponentValidationError | undefined => {
-  if (
-    !isOptionalInt(component.id) ||
-    !isOptionalInt(component.minValues) ||
-    !isOptionalInt(component.maxValues)
-  ) {
-    return validationFailure("Select component id, minValues, and maxValues must be integers");
-  }
+}): ValidationResult =>
+  !isOptionalInt(component.id) ||
+  !isOptionalInt(component.minValues) ||
+  !isOptionalInt(component.maxValues)
+    ? failValidation("Select component id, minValues, and maxValues must be integers")
+    : Result.void;
 
-  return undefined;
-};
-
-const checkActionRowChild = (
-  child: ActionRowChildComponent,
-): ComponentValidationError | undefined => {
+const checkActionRowChild = (child: ActionRowChildComponent): ValidationResult => {
   switch (child.type) {
     case ComponentType.enums.Button:
       return checkButton(child);
-    case ComponentType.enums.StringSelect: {
-      const baseErr = checkSelectBase(child);
-
-      if (baseErr !== undefined) {
-        return baseErr;
-      }
-
-      if (child.options.length > MAX_SELECT_OPTIONS) {
-        return validationFailure(`String select may contain at most ${MAX_SELECT_OPTIONS} options`);
-      }
-
-      return undefined;
-    }
-
-    case ComponentType.enums.ChannelSelect: {
-      const baseErr = checkSelectBase(child);
-
-      if (baseErr !== undefined) {
-        return baseErr;
-      }
-
-      if (child.channelTypes !== undefined) {
-        for (const channelType of child.channelTypes) {
-          if (!Number.isInteger(channelType)) {
-            return validationFailure("ChannelSelect channelTypes entries must be integers");
-          }
-        }
-      }
-
-      return undefined;
-    }
-
+    case ComponentType.enums.StringSelect:
+      return Result.flatMap(checkSelectBase(child), () =>
+        child.options.length > MAX_SELECT_OPTIONS
+          ? failValidation(`String select may contain at most ${MAX_SELECT_OPTIONS} options`)
+          : Result.void,
+      );
+    case ComponentType.enums.ChannelSelect:
+      return Result.flatMap(checkSelectBase(child), () =>
+        child.channelTypes !== undefined && !child.channelTypes.every(Number.isInteger)
+          ? failValidation("ChannelSelect channelTypes entries must be integers")
+          : Result.void,
+      );
     case ComponentType.enums.UserSelect:
     case ComponentType.enums.RoleSelect:
     case ComponentType.enums.MentionableSelect:
@@ -275,15 +253,15 @@ const checkActionRowChild = (
   }
 };
 
-const checkActionRow = (row: ActionRowComponent): ComponentValidationError | undefined => {
+const checkActionRow = (row: ActionRowComponent): ValidationResult => {
   if (!isOptionalInt(row.id)) {
-    return validationFailure("ActionRow id must be an integer");
+    return failValidation("ActionRow id must be an integer");
   }
 
   const children = row.components;
 
   if (children.length === 0) {
-    return validationFailure("Action row must contain at least 1 component");
+    return failValidation("Action row must contain at least 1 component");
   }
 
   let selectCount = 0;
@@ -293,103 +271,78 @@ const checkActionRow = (row: ActionRowComponent): ComponentValidationError | und
       selectCount += 1;
     }
 
-    const childErr = checkActionRowChild(child);
+    const childResult = checkActionRowChild(child);
 
-    if (childErr !== undefined) {
-      return childErr;
+    if (Result.isFailure(childResult)) {
+      return childResult;
     }
   }
 
   if (selectCount > 1 || (selectCount === 1 && children.length > 1)) {
-    return validationFailure(
-      "Action row may contain either a single select menu or up to 5 buttons",
-    );
+    return failValidation("Action row may contain either a single select menu or up to 5 buttons");
   }
 
   if (children.length > MAX_ACTION_ROW_BUTTONS) {
-    return validationFailure(`Action row may contain at most ${MAX_ACTION_ROW_BUTTONS} buttons`);
+    return failValidation(`Action row may contain at most ${MAX_ACTION_ROW_BUTTONS} buttons`);
   }
 
-  return undefined;
+  return Result.void;
 };
 
-const checkTextDisplay = (component: TextDisplayComponent): ComponentValidationError | undefined =>
-  isOptionalInt(component.id) ? undefined : validationFailure("TextDisplay id must be an integer");
+const checkTextDisplay = (component: TextDisplayComponent): ValidationResult =>
+  isOptionalInt(component.id) ? Result.void : failValidation("TextDisplay id must be an integer");
 
-const checkThumbnail = (component: ThumbnailComponent): ComponentValidationError | undefined => {
+const checkThumbnail = (component: ThumbnailComponent): ValidationResult =>
+  isOptionalInt(component.id)
+    ? checkUnfurledMedia(component.media)
+    : failValidation("Thumbnail id must be an integer");
+
+const checkSection = (component: SectionComponent): ValidationResult => {
   if (!isOptionalInt(component.id)) {
-    return validationFailure("Thumbnail id must be an integer");
-  }
-
-  return checkUnfurledMedia(component.media);
-};
-
-const checkSection = (component: SectionComponent): ComponentValidationError | undefined => {
-  if (!isOptionalInt(component.id)) {
-    return validationFailure("Section id must be an integer");
+    return failValidation("Section id must be an integer");
   }
 
   const count = component.components.length;
 
   if (count < 1 || count > MAX_SECTION_TEXTS) {
-    return validationFailure(
+    return failValidation(
       `Section requires between 1 and ${MAX_SECTION_TEXTS} text display components`,
     );
   }
 
-  for (const text of component.components) {
-    const err = checkTextDisplay(text);
-
-    if (err !== undefined) {
-      return err;
-    }
-  }
-
-  return component.accessory.type === ComponentType.enums.Button
-    ? checkButton(component.accessory)
-    : checkThumbnail(component.accessory);
+  return Result.flatMap(validateEach(component.components, checkTextDisplay), () =>
+    component.accessory.type === ComponentType.enums.Button
+      ? checkButton(component.accessory)
+      : checkThumbnail(component.accessory),
+  );
 };
 
-const checkMediaGallery = (
-  component: MediaGalleryComponent,
-): ComponentValidationError | undefined => {
+const checkMediaGalleryItem = (item: MediaGalleryItem): ValidationResult =>
+  checkUnfurledMedia(item.media);
+
+const checkMediaGallery = (component: MediaGalleryComponent): ValidationResult => {
   if (!isOptionalInt(component.id)) {
-    return validationFailure("MediaGallery id must be an integer");
+    return failValidation("MediaGallery id must be an integer");
   }
 
   const count = component.items.length;
 
   if (count < 1 || count > MAX_MEDIA_GALLERY_ITEMS) {
-    return validationFailure(
-      `MediaGallery requires between 1 and ${MAX_MEDIA_GALLERY_ITEMS} items`,
-    );
+    return failValidation(`MediaGallery requires between 1 and ${MAX_MEDIA_GALLERY_ITEMS} items`);
   }
 
-  for (const item of component.items) {
-    const err = checkUnfurledMedia(item.media);
-
-    if (err !== undefined) {
-      return err;
-    }
-  }
-
-  return undefined;
+  return validateEach(component.items, checkMediaGalleryItem);
 };
 
-const checkFile = (component: FileComponent): ComponentValidationError | undefined => {
-  if (!isOptionalInt(component.id) || !isOptionalInt(component.size)) {
-    return validationFailure("File component id and size must be integers");
-  }
+const checkFile = (component: FileComponent): ValidationResult =>
+  !isOptionalInt(component.id) || !isOptionalInt(component.size)
+    ? failValidation("File component id and size must be integers")
+    : checkUnfurledMedia(component.file);
 
-  return checkUnfurledMedia(component.file);
-};
+const checkSeparator = (component: SeparatorComponent): ValidationResult =>
+  isOptionalInt(component.id) ? Result.void : failValidation("Separator id must be an integer");
 
-const checkSeparator = (component: SeparatorComponent): ComponentValidationError | undefined =>
-  isOptionalInt(component.id) ? undefined : validationFailure("Separator id must be an integer");
-
-const checkContainerChild = (
-  child: ContainerChildComponent,
-): ComponentValidationError | undefined => {
+const checkContainerChild = (child: ContainerChildComponent): ValidationResult => {
   switch (child.type) {
     case ComponentType.enums.ActionRow:
       return checkActionRow(child);
@@ -406,9 +359,9 @@ const checkContainerChild = (
   }
 };
 
-const checkContainer = (component: ContainerComponent): ComponentValidationError | undefined => {
+const checkContainer = (component: ContainerComponent): ValidationResult => {
   if (!isOptionalInt(component.id)) {
-    return validationFailure("Container id must be an integer");
+    return failValidation("Container id must be an integer");
   }
 
   const color = component.accentColor;
@@ -418,25 +371,15 @@ const checkContainer = (component: ContainerComponent): ComponentValidationError
     color !== null &&
     (!Number.isInteger(color) || color < 0 || color > MAX_ACCENT_COLOR)
   ) {
-    return validationFailure(
+    return failValidation(
       `Container accentColor must be an integer between 0 and ${MAX_ACCENT_COLOR}`,
     );
   }
 
-  for (const child of component.components) {
-    const err = checkContainerChild(child);
-
-    if (err !== undefined) {
-      return err;
-    }
-  }
-
-  return undefined;
+  return validateEach(component.components, checkContainerChild);
 };
 
-const checkMessageComponent = (
-  component: MessageComponent,
-): ComponentValidationError | undefined => {
+const checkMessageComponent = (component: MessageComponent): ValidationResult => {
   switch (component.type) {
     case ComponentType.enums.ActionRow:
       return checkActionRow(component);
@@ -465,62 +408,54 @@ const checkMessageComponent = (
   }
 };
 
-const checkTextInput = (child: TextInputComponent): ComponentValidationError | undefined =>
+const checkTextInput = (child: TextInputComponent): ValidationResult =>
   isOptionalInt(child.id) && isOptionalInt(child.minLength) && isOptionalInt(child.maxLength)
-    ? undefined
-    : validationFailure("TextInput id, minLength, and maxLength must be integers");
+    ? Result.void
+    : failValidation("TextInput id, minLength, and maxLength must be integers");
 
-const checkFileUpload = (child: FileUploadComponent): ComponentValidationError | undefined => {
+const checkFileUpload = (child: FileUploadComponent): ValidationResult => {
   if (
     !isOptionalInt(child.id) ||
     !isOptionalInt(child.minValues) ||
     !isOptionalInt(child.maxValues)
   ) {
-    return validationFailure("FileUpload id, minValues, and maxValues must be integers");
+    return failValidation("FileUpload id, minValues, and maxValues must be integers");
   }
 
-  if (child.fileTypes !== undefined && child.fileTypes.length > MAX_FILE_UPLOAD_TYPES) {
-    return validationFailure(`FileUpload may specify at most ${MAX_FILE_UPLOAD_TYPES} fileTypes`);
-  }
-
-  return undefined;
+  return child.fileTypes !== undefined && child.fileTypes.length > MAX_FILE_UPLOAD_TYPES
+    ? failValidation(`FileUpload may specify at most ${MAX_FILE_UPLOAD_TYPES} fileTypes`)
+    : Result.void;
 };
 
-const checkRadioGroup = (child: RadioGroupComponent): ComponentValidationError | undefined => {
+const checkRadioGroup = (child: RadioGroupComponent): ValidationResult => {
   if (!isOptionalInt(child.id)) {
-    return validationFailure("RadioGroup id must be an integer");
+    return failValidation("RadioGroup id must be an integer");
   }
 
-  if (child.options.length < MIN_RADIO_OPTIONS || child.options.length > MAX_RADIO_OPTIONS) {
-    return validationFailure(
-      `RadioGroup requires between ${MIN_RADIO_OPTIONS} and ${MAX_RADIO_OPTIONS} options`,
-    );
-  }
-
-  return undefined;
+  return child.options.length < MIN_RADIO_OPTIONS || child.options.length > MAX_RADIO_OPTIONS
+    ? failValidation(
+        `RadioGroup requires between ${MIN_RADIO_OPTIONS} and ${MAX_RADIO_OPTIONS} options`,
+      )
+    : Result.void;
 };
 
-const checkCheckboxGroup = (
-  child: CheckboxGroupComponent,
-): ComponentValidationError | undefined => {
+const checkCheckboxGroup = (child: CheckboxGroupComponent): ValidationResult => {
   if (
     !isOptionalInt(child.id) ||
     !isOptionalInt(child.minValues) ||
     !isOptionalInt(child.maxValues)
   ) {
-    return validationFailure("CheckboxGroup id, minValues, and maxValues must be integers");
+    return failValidation("CheckboxGroup id, minValues, and maxValues must be integers");
   }
 
-  if (child.options.length < MIN_CHECKBOX_OPTIONS || child.options.length > MAX_CHECKBOX_OPTIONS) {
-    return validationFailure(
-      `CheckboxGroup requires between ${MIN_CHECKBOX_OPTIONS} and ${MAX_CHECKBOX_OPTIONS} options`,
-    );
-  }
-
-  return undefined;
+  return child.options.length < MIN_CHECKBOX_OPTIONS || child.options.length > MAX_CHECKBOX_OPTIONS
+    ? failValidation(
+        `CheckboxGroup requires between ${MIN_CHECKBOX_OPTIONS} and ${MAX_CHECKBOX_OPTIONS} options`,
+      )
+    : Result.void;
 };
 
-const checkLabelChild = (child: LabelChildComponent): ComponentValidationError | undefined => {
+const checkLabelChild = (child: LabelChildComponent): ValidationResult => {
   switch (child.type) {
     case ComponentType.enums.TextInput:
       return checkTextInput(child);
@@ -538,18 +473,16 @@ const checkLabelChild = (child: LabelChildComponent): ComponentValidationError |
       return checkCheckboxGroup(child);
     case ComponentType.enums.Checkbox:
       return isOptionalInt(child.id)
-        ? undefined
-        : validationFailure("Checkbox id must be an integer");
+        ? Result.void
+        : failValidation("Checkbox id must be an integer");
   }
 };
 
-const checkModalComponent = (component: ModalComponent): ComponentValidationError | undefined => {
+const checkModalComponent = (component: ModalComponent): ValidationResult => {
   if (component.type === ComponentType.enums.Label) {
-    if (!isOptionalInt(component.id)) {
-      return validationFailure("Label id must be an integer");
-    }
-
-    return checkLabelChild(component.component);
+    return isOptionalInt(component.id)
+      ? checkLabelChild(component.component)
+      : failValidation("Label id must be an integer");
   }
 
   return checkLabelChild(component);
@@ -699,22 +632,16 @@ const validateActionRowChildren = (
  */
 export const validateMessageComponent = (
   component: MessageComponent,
-): Result.Result<MessageComponent, ComponentValidationError> => {
-  const error = checkMessageComponent(component);
-
-  return error === undefined ? Result.succeed(component) : Result.fail(error);
-};
+): Result.Result<MessageComponent, ComponentValidationError> =>
+  Result.map(checkMessageComponent(component), () => component);
 
 /**
  * Validate a modal component (label, text display, or label child).
  */
 export const validateModalComponent = (
   component: ModalComponent,
-): Result.Result<ModalComponent, ComponentValidationError> => {
-  const error = checkModalComponent(component);
-
-  return error === undefined ? Result.succeed(component) : Result.fail(error);
-};
+): Result.Result<ModalComponent, ComponentValidationError> =>
+  Result.map(checkModalComponent(component), () => component);
 
 /**
  * Non-throwing validator for a top-level message `components` array, enforcing
@@ -725,17 +652,8 @@ export const validateModalComponent = (
  */
 export const validateMessageComponents = (
   components: ReadonlyArray<MessageComponent>,
-): Result.Result<ReadonlyArray<MessageComponent>, ComponentValidationError> => {
-  for (const component of components) {
-    const error = checkMessageComponent(component);
-
-    if (error !== undefined) {
-      return Result.fail(error);
-    }
-  }
-
-  return Result.succeed(components);
-};
+): Result.Result<ReadonlyArray<MessageComponent>, ComponentValidationError> =>
+  Result.map(validateEach(components, checkMessageComponent), () => components);
 
 /**
  * Accepted emoji input for buttons and select options: a unicode string or a {@link PartialComponentEmoji}.
