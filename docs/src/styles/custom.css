@@ -430,32 +430,39 @@ html[data-has-hero] .hero .actions {
 
 @media (min-width: 50rem) {
   html[data-has-hero] .hero {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: 1fr;
     align-items: center;
     justify-items: center;
-    gap: clamp(2.5rem, 5vw, 4.5rem);
-    padding-block: clamp(4rem, 9vmin, 6.5rem) clamp(2.75rem, 6vmin, 4.25rem);
+    text-align: center;
+    gap: 1.75rem;
+    padding-block: clamp(3.5rem, 8vmin, 6rem) clamp(2.5rem, 5vmin, 3.75rem);
   }
 
   html[data-has-hero] .hero > img {
     order: 0;
-    width: min(100%, 24rem);
-    max-width: 24rem;
+    width: clamp(14rem, 28vw, 22rem);
+    max-width: 22rem;
     margin-inline: auto;
   }
 
   html[data-has-hero] .hero .stack,
   html[data-has-hero] .hero .copy {
-    align-items: flex-start;
-    text-align: left;
+    width: 100%;
+    align-items: center;
+    text-align: center;
+  }
+
+  html[data-has-hero] .hero h1 {
+    max-width: 22ch;
   }
 
   html[data-has-hero] .hero .tagline {
-    margin-inline: 0;
+    max-width: 48ch;
+    margin-inline: auto;
   }
 
   html[data-has-hero] .hero .actions {
-    justify-content: flex-start;
+    justify-content: center;
   }
 }
 
