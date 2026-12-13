@@ -40,3 +40,6 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 
 # Generated API docs (starlight-typedoc)
 docs/src/content/docs/api/
+
+# Benchmark local outputs
+bench/results/

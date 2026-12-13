@@ -5,11 +5,11 @@ description: Module reference for effecord/model, effecord/model/snowflake, effe
 
 **Subpaths:** `effecord/model`, `effecord/model/snowflake`, `effecord/model/*`
 
-Every Discord v10 entity in Effecord is defined with **Effect Schema**, decoding Discord's snake_case wire JSON into camelCase TypeScript structs with branded Snowflake IDs and BigInt `BitSet` flags.
+Every Discord v10 entity in effecord is defined with **Effect Schema**, decoding Discord's snake_case wire JSON into camelCase TypeScript structs with branded Snowflake IDs and BigInt `BitSet` flags.
 
 ## Snowflakes (`effecord/model/snowflake`)
 
-Discord IDs are 64-bit unsigned integers transmitted as decimal strings. Effecord decodes them into branded `bigint`s (`Snowflake`, plus entity-branded IDs like `GuildId`, `ChannelId`, `UserId`, `RoleId`, `MessageId`, `InteractionId`, `CommandId`, `ApplicationId`):
+Discord IDs are 64-bit unsigned integers transmitted as decimal strings. effecord decodes them into branded `bigint`s (`Snowflake`, plus entity-branded IDs like `GuildId`, `ChannelId`, `UserId`, `RoleId`, `MessageId`, `InteractionId`, `CommandId`, `ApplicationId`):
 
 ```ts
 import { Schema } from "effect";

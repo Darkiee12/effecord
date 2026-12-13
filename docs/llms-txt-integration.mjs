@@ -104,12 +104,10 @@ function cleanMdxBody(body, siteOrigin, basePath) {
 
 function collectSectionDocs(docsRoot, sectionDir, baseUrl, siteOrigin, basePath) {
   const fullDir = join(docsRoot, sectionDir);
-  let entries = [];
-  try {
-    entries = readdirSync(fullDir, { withFileTypes: true });
-  } catch {
+  if (!existsSync(fullDir)) {
     return [];
   }
+  const entries = readdirSync(fullDir, { withFileTypes: true });
   return entries
     .filter((entry) => entry.isFile() && /\.(md|mdx)$/.test(entry.name))
     .sort((a, b) => a.name.localeCompare(b.name))
@@ -171,7 +169,7 @@ export default function llmsTxtIntegration({ siteUrl, basePath, title, descripti
           `> ${description}`,
           "",
           `- [Full Documentation (llms-full.txt)](${baseUrl}/llms-full.txt): Complete guides, architecture docs, module overviews, and verified API quick reference in a single Markdown file.`,
-          `- [API Reference](${baseUrl}/api/): Generated TypeDoc reference for every Effecord export.`,
+          `- [API Reference](${baseUrl}/api/): Generated TypeDoc reference for every effecord export.`,
           `- Agent Skill install: \`bunx skills add Darkiee12/effecord\``,
           "",
         ];

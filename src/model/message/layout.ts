@@ -27,12 +27,29 @@ export const ActionRowChildComponent = Schema.Union([
 
 export type ActionRowChildComponent = typeof ActionRowChildComponent.Type;
 
+const isValidActionRowChildren = (
+  children: ReadonlyArray<ActionRowChildComponent>,
+): boolean | string => {
+  let selectCount = 0;
+
+  for (const child of children) {
+    if (child.type !== 2) {
+      selectCount += 1;
+    }
+  }
+
+  return selectCount > 1 || (selectCount === 1 && children.length > 1)
+    ? "Action row may contain either a single select menu or up to 5 buttons"
+    : true;
+};
+
 export const ActionRowComponent = Schema.Struct({
   type: Schema.Literal(1),
   id: Schema.optionalKey(Schema.Int),
   components: Schema.Array(ActionRowChildComponent).check(
     Schema.isMinLength(1),
     Schema.isMaxLength(5),
+    Schema.makeFilter(isValidActionRowChildren),
   ),
 });
 
@@ -129,7 +146,9 @@ export const ContainerComponent = Schema.Struct({
   type: Schema.Literal(17),
   id: Schema.optionalKey(Schema.Int),
   components: Schema.Array(ContainerChildComponent),
-  accentColor: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+  accentColor: Schema.optionalKey(
+    Schema.NullOr(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 0xffffff }))),
+  ),
   spoiler: Schema.optionalKey(Schema.Boolean),
 }).pipe(
   Schema.encodeKeys({

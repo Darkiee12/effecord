@@ -5,7 +5,7 @@ description: Module reference for effecord/interactions and effecord/interaction
 
 **Subpaths:** `effecord/interactions`, `effecord/interactions/fast`
 
-Effecord's interaction layer is completely transport-agnostic: define your commands, components, modals, and autocomplete handlers once, then serve them via Cloudflare Workers, `Bun.serve`, or the Gateway.
+effecord's interaction layer is completely transport-agnostic: define your commands, components, modals, and autocomplete handlers once, then serve them via Cloudflare Workers, `Bun.serve`, or the Gateway.
 
 ## Defining Commands
 
@@ -47,15 +47,15 @@ const router = InteractionRouter.make({
 
 ## Responses & Followups
 
-- **`InteractionResponse`**: `reply`, `ephemeral`, `defer`, `deferAnd`, `deferUpdate`, `deferUpdateAnd`, `update`, `autocomplete`, `modal`, `withFiles`, `respondAnd`.
+- **`InteractionResponse`**: `reply`, `replyWithFiles`, `replyMessage`, `ephemeral`, `ephemeralWithFiles`, `ephemeralMessage`, `defer`, `deferAnd`, `deferUpdate`, `deferUpdateAnd`, `update`, `updateEmpty`, `updateWithFiles`, `updateMessage`, `autocomplete`, `modal`, `withFiles`, `respondAnd`.
 - **`InteractionFollowup.for(ctxOrInteraction)`**: `getOriginal`, `editOriginal`, `deleteOriginal`, `send`, `get`, `edit`, `delete` (backed by `DiscordRest` with `Redacted` interaction tokens).
 - **`sendInteractionResponse(target, response)`**: REST helper for responding outside a router (e.g., inside `awaitMessageComponent` — pass the interaction directly as `target` and `InteractionResponse.update(...)` as `response`).
 
 ## HTTP Adapters & Webhook Events
 
-- **`WebFetchHandler.worker(options)`** — Returns `{ fetch(request, env, ctx) }` for Cloudflare Workers. Accepts per-request `layer: (env) => Layer` or a shared `runtime` + optional `requestContext`.
-- **`WebFetchHandler.make(options)`** — Returns `(request, ctx?) => Promise<Response>` for `Bun.serve`, Deno, or Node Fetch servers.
-- **`createInteractionHttpHandler` / `toWebFetchHandler` / `WebFetchHandler.fromRuntime`** — Lower-level Effect HTTP adapters.
+- **`WebFetchHandler.worker(options)`** — Returns `{ fetch(request, env, ctx) }` for Cloudflare Workers (no services required). Use `workerWithLayer` for per-request `layer: (env) => Layer`, or `workerWithRuntime` / `workerWithRuntimeLayer` / `workerWithRuntimeContext` for a shared `ManagedRuntime`.
+- **`WebFetchHandler.make(options)`** — Returns `(request, ctx?) => Promise<Response>` for `Bun.serve`, Deno, or Node Fetch servers (plus `makeWithLayer`, `makeWithContext`, `makeWithRuntime`, `makeWithRuntimeLayer`, `makeWithRuntimeContext`).
+- **`createInteractionHttpHandler` / `toWebFetchHandler` / `WebFetchHandler.from*`** — Lower-level Effect HTTP adapters (`from`, `fromLayer`, `fromContext`, `fromPerRequest`, `fromRuntime`, `fromRuntimeWithLayer`, `fromRuntimeWithContext`).
 - **`toWebhookEventWebFetchHandler` / `createWebhookEventHttpHandler` / `parseVerifiedWebhookEvent`** — Ed25519-verified handlers for Discord Webhook Events (e.g. `APPLICATION_AUTHORIZED`, `ENTITLEMENT_CREATE`).
 
 ## Opt-In Fast Codec

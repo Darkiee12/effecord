@@ -57,7 +57,7 @@ const echo = SlashCommand.global("echo", "Deferred followup echo")
 
 const router = InteractionRouter.make({ commands: [ping, echo] });
 
-const interactionsWorker = WebFetchHandler.worker({
+const interactionsWorker = WebFetchHandler.workerWithLayer({
   publicKey: (env: WorkerEnv) => env.DISCORD_PUBLIC_KEY,
   codec: fastInteractionCodec,
   router,
@@ -79,9 +79,9 @@ export default {
 
 Every router handler returns an `Effect` yielding one of these `InteractionResponse` helpers:
 
-- `InteractionResponse.reply(input)` — `CHANNEL_MESSAGE_WITH_SOURCE` (type 4). Accepts a `string`, a `MessageBuilder`, or `{ content?, embeds?, components?, files?, ephemeral?, componentsV2?, allowedMentions? }`.
-- `InteractionResponse.ephemeral(input)` — Same as `.reply(input)` with `Ephemeral` flag forced on.
-- `InteractionResponse.update(input)` — `UPDATE_MESSAGE` (type 7) for button/select handlers. Accepts a `string`, a `MessageBuilder`, or `{ content?, embeds?, components?, files?, componentsV2?, allowedMentions? }`.
+- `InteractionResponse.reply(input)` — `CHANNEL_MESSAGE_WITH_SOURCE` (type 4) JSON response. Accepts a `string` or `{ content?, embeds?, components?, ephemeral?, componentsV2?, allowedMentions? }` (no `files`). Use `InteractionResponse.replyWithFiles(options)` for multipart file uploads and `InteractionResponse.replyMessage(builder)` for a `MessageBuilder`.
+- `InteractionResponse.ephemeral(input)` / `.ephemeralWithFiles(options)` / `.ephemeralMessage(builder)` — Same as `.reply*` with the `Ephemeral` flag forced on.
+- `InteractionResponse.update(input)` — `UPDATE_MESSAGE` (type 7) JSON response for button/select handlers. Accepts a `string` or `{ content?, embeds?, components?, componentsV2?, allowedMentions? }` (no `files`). Use `InteractionResponse.updateEmpty()` for an empty update, `InteractionResponse.updateWithFiles(options)` for multipart file uploads, and `InteractionResponse.updateMessage(builder)` for a `MessageBuilder`.
 - `InteractionResponse.modal(modalOrData)` — `MODAL` (type 9). Accepts a `ModalBuilder` or built modal data.
 - `InteractionResponse.autocomplete(choices)` — `APPLICATION_COMMAND_AUTOCOMPLETE_RESULT` (type 8). Accepts `ReadonlyArray<{ name: string; value: string | number }>`.
 - `InteractionResponse.defer(options?)` — `DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE` (type 5). Pass `{ ephemeral: true }` for an ephemeral thinking state.
@@ -110,7 +110,7 @@ const file = {
 
 ## Runtime Notes
 
-- **Per-request layers vs zero-scope context**: Pass `layer: (env) => ...` when handlers require `DiscordRest` or custom Effect services. For zero-scope hot paths with pre-built services, use `requestContext` instead of rebuilding a scoped layer per request.
+- **Per-request layers vs zero-scope context**: Use `WebFetchHandler.worker` when handlers need no services, `WebFetchHandler.workerWithLayer` with `layer: (env) => ...` when handlers require `DiscordRest` or custom Effect services, or `WebFetchHandler.workerWithRuntimeContext` with a shared `runtime` + `requestContext` for zero-scope hot paths.
 - **Webhook Events**: Use `toWebhookEventWebFetchHandler` from `effecord/interactions` for Discord Application Webhook Events (`APPLICATION_AUTHORIZED`, `APPLICATION_DEAUTHORIZED`, `ENTITLEMENT_CREATE`). Unlike `WebFetchHandler.worker`, `publicKey` is a static `string`, `onEvent` must have `R = never` (provide any services inside `onEvent`), and it returns `(request: Request, executionCtx?: WebFetchExecutionContext) => Promise<Response>`—wrap it in `fetch(request, env, ctx)` on Workers. Because `WebhookEventBody` unions `UnknownWebhookEvent` (`type: Schema.String`), narrow `envelope.event` with `Schema.is(...)` from `effecord/model/webhook`:
 
 ```ts

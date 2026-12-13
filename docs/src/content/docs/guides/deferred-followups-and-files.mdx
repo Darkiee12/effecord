@@ -71,4 +71,4 @@ export const exportCommand = SlashCommand.global("export", "Export JSON transcri
 );
 ```
 
-To return files on an immediate non-deferred interaction response, wrap your reply with `InteractionResponse.withFiles(InteractionResponse.reply("Attached!"), files)`—Effecord automatically serializes `multipart/form-data` with `payload_json` and `files[n]` parts on both HTTP Interactions and Gateway REST responses.
+To return files on an immediate non-deferred interaction response, wrap your reply with `InteractionResponse.withFiles(InteractionResponse.reply("Attached!"), files)`—effecord automatically serializes `multipart/form-data` with `payload_json` and `files[n]` parts on both HTTP Interactions and Gateway REST responses.

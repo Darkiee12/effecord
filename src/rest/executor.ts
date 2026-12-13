@@ -91,29 +91,31 @@ const stripTrailingSlashes = (value: string): string => value.replace(/\/+$/, ""
  * Fails in the Effect error channel with {@link InvalidRestOptionsError} if the
  * provided string is not a valid `http:` or `https:` URL.
  */
+const HttpBaseUrl = Schema.URLFromString.check(
+  Schema.makeFilter(
+    (url) =>
+      url.protocol === "http:" ||
+      url.protocol === "https:" ||
+      "Expected baseUrl protocol to be http or https",
+  ),
+);
+
+const decodeHttpBaseUrl = Schema.decodeUnknownEffect(HttpBaseUrl);
+
 export const resolveBaseUrl = (
   input: Option.Option<string>,
 ): Effect.Effect<string, InvalidRestOptionsError> =>
   Option.match(input, {
     onNone: () => Effect.succeed(DISCORD_API_URL),
     onSome: (raw) =>
-      Effect.try({
-        try: () => new URL(raw),
-        catch: () =>
-          new InvalidRestOptionsError({
-            field: "baseUrl",
-            message: "Expected baseUrl to be a valid http or https URL",
-          }),
-      }).pipe(
-        Effect.flatMap((parsed) =>
-          parsed.protocol === "http:" || parsed.protocol === "https:"
-            ? Effect.succeed(stripTrailingSlashes(raw))
-            : Effect.fail(
-                new InvalidRestOptionsError({
-                  field: "baseUrl",
-                  message: "Expected baseUrl protocol to be http or https",
-                }),
-              ),
+      decodeHttpBaseUrl(raw).pipe(
+        Effect.as(stripTrailingSlashes(raw)),
+        Effect.mapError(
+          () =>
+            new InvalidRestOptionsError({
+              field: "baseUrl",
+              message: "Expected baseUrl to be a valid http or https URL",
+            }),
         ),
       ),
   });

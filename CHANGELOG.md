@@ -5,6 +5,39 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-13
+
+### Changed
+
+- **Overload Elimination & Cleaner API Surfaces (Breaking)**:
+  - Removed redundant multi-signature function overloads across `effecord/builders`, `effecord/interactions`, `effecord/client`, and `effecord/gateway` in favor of unified object/options inputs and explicit named helpers (`selectOption({ label, value })`, `actionRow({ components })`, `mediaGallery({ items })`, `container({ components })`, `WebFetchHandler.from` / `WebFetchHandler.make` / `WebFetchHandler.worker`, `InteractionResponse.replyMessage` / `ephemeralMessage`, `SlashCommand` builder methods, and `DiscordClient` entrypoints).
+  - Updated README, examples, Agent Skills (`.agents/skills/effecord`), tests, and typetests to reflect the streamlined signatures.
+- **Documentation Site (`docs/`)**:
+  - Redesigned the Starlight landing page with a lowercase Didact Gothic `effecord` SVG wordmark (light & dark variants) reused across the centered hero and navbar, centered hero slogan and action buttons, elevated card-style codeblocks, and isometric cube `<FeaturePoints />` lists.
+  - Normalized `effecord` branding to lowercase across all docs pages and refreshed copy to highlight modular, type-safe, multi-runtime Discord v10 primitives.
+
+### Added
+
+- **Benchmark Suite (`bench/`)**:
+  - Added reproducible runtime (`p50`, `p75`, `p95`, `p99`, ops/s, heap alloc/op), TypeScript (`tsc --extendedDiagnostics`), and subpath bundle size benchmarks (`bun run bench` / `bench/harness/cli.ts`), with dated baseline tracking in `bench/baselines/baseline.json`.
+
+### Performance
+
+- **REST Rate-Limiter (`src/rest/ratelimiter/{coordinator,route,headers}.ts`)**:
+  - Replaced high-allocation bucket bookkeeping and header parsing with direct hot-path state updates and low-overhead route keying: `50x withPermit+observe` improved from `434.06 ms` → `11.16 ms` p50 at 500 buckets (**39× faster**) and `42.34 ms` → `2.31 ms` p50 at 100 buckets (**18× faster**); `parseRateLimitHeaders` improved from `938.2 ns` → `325.7 ns` p50 (**2.9× faster**).
+- **Builders (`src/builders/{components,embed,modal}.ts`, `src/model/message/layout.ts`)**:
+  - Replaced `Schema.encodeResult` → `Schema.decodeResult` round-trips with Effect v4 `Schema.makeEffect` type-side validation (moving `ActionRowComponent` cardinality and `ContainerComponent.accentColor` `0..0xffffff` bounds directly into the model schemas as the single source of truth) and eliminated internal `Option<T>` / closure allocations in `EmbedBuilder` and `ModalBuilder` (preserving all public `Option<T>` APIs):
+    - `validateMessageComponents`: `37.34 µs` → `5.70 µs` p50 (`5.93 µs` p75, `14.09 µs` p99, `0 B/op`, **6.5× faster**)
+    - `EmbedBuilder` minimal `.build()`: `2.49 µs` → `58.8 ns` p50 (`65.0 ns` p75, `261.2 ns` p99, `0 B/op`, **42× faster**)
+    - `EmbedBuilder` 25 fields + hex + Date `.build()`: `15.90 µs` → `1.37 µs` p50 (`1.44 µs` p75, `8.25 µs` p99, `0 B/op`, **11.6× faster**)
+    - `ModalBuilder` 3 inputs `.toResponse()`: `11.03 µs` → `2.22 µs` p50 (`2.58 µs` p75, `4.46 µs` p99, `0 B/op`, **5.0× faster**)
+    - `MessageBuilder` `.toCreateMessageBody()`: `5.55 µs` → `1.63 µs` p50 (`1.72 µs` p75, `5.05 µs` p99, `0 B/op`, **3.4× faster**)
+
+### Fixed
+
+- Removed unused `TypeOperatorType` import and replaced error-obscuring `try/catch` blocks in `docs/typedoc-effect-cleanup.mjs` (`URL.canParse`) and `docs/llms-txt-integration.mjs` (`existsSync`).
+- Extracted `assignTextFields` from `buildDraft` in `src/builders/embed.ts` for cleaner structure without adding hot-path allocations.
+
 ## [0.1.0] - 2026-12-12
 
 ### Added
@@ -35,4 +68,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Utilities (`effecord/util`)**:
   - `Stream`-based cursor pagination (`paginateChannelMessages`, `paginateGuildMembers`, `paginateGuildBans`, `paginateAuditLog`, `paginateReactions`, `paginateArchivedThreads`), permission calculators (`computeBasePermissions`, `computeOverwrites`, `computeChannelPermissions`), Markdown formatting, CDN URL builders, OAuth2 `botInviteUrl`, `BitSet`, and `Num`.
 
+[0.2.0]: https://github.com/Darkiee12/effecord/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Darkiee12/effecord/releases/tag/v0.1.0

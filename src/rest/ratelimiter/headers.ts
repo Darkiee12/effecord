@@ -9,7 +9,6 @@
  */
 import { Duration, Option, Schema } from "effect";
 import { Headers } from "effect/http";
-import { decodeInteger, decodeNumber } from "#util/num";
 
 /**
  * Schema for Discord's `X-RateLimit-Scope` header value (`"user"`, `"global"`, or `"shared"`).
@@ -48,7 +47,51 @@ export interface RateLimitHeaders {
   readonly global: boolean;
 }
 
-const decodeScope = Schema.decodeUnknownOption(RateLimitScope);
+const INTEGER_PATTERN = /^\d+$/;
+const NUMBER_PATTERN = /^(?:\d+(?:\.\d+)?|\.\d+)$/;
+
+const parseBucket = (raw: Option.Option<string>): Option.Option<string> => {
+  if (Option.isNone(raw)) return Option.none();
+
+  const trimmed = raw.value.trim();
+
+  return trimmed.length > 0 ? Option.some(trimmed) : Option.none();
+};
+
+const isRateLimitScope = Schema.is(RateLimitScope);
+
+const parseScope = (raw: Option.Option<string>): Option.Option<RateLimitScope> =>
+  Option.filter(raw, isRateLimitScope);
+
+const parseInteger = (raw: Option.Option<string>): Option.Option<number> => {
+  if (Option.isNone(raw)) return Option.none();
+
+  const trimmed = raw.value.trim();
+
+  if (!INTEGER_PATTERN.test(trimmed)) return Option.none();
+
+  const parsed = Number(trimmed);
+
+  return Number.isSafeInteger(parsed) ? Option.some(parsed) : Option.none();
+};
+
+const parseNumber = (raw: Option.Option<string>): Option.Option<number> => {
+  if (Option.isNone(raw)) return Option.none();
+
+  const trimmed = raw.value.trim();
+
+  if (!NUMBER_PATTERN.test(trimmed)) return Option.none();
+
+  const parsed = Number(trimmed);
+
+  return Number.isFinite(parsed) ? Option.some(parsed) : Option.none();
+};
+
+const parseSecondsDuration = (raw: Option.Option<string>): Option.Option<Duration.Duration> => {
+  const seconds = parseNumber(raw);
+
+  return Option.isSome(seconds) ? Option.some(Duration.seconds(seconds.value)) : Option.none();
+};
 
 /**
  * Parse Discord rate-limit headers from an HTTP response's `Headers`.
@@ -57,35 +100,20 @@ const decodeScope = Schema.decodeUnknownOption(RateLimitScope);
  * @see https://discord.com/developers/docs/topics/rate-limits#header-format
  */
 export const parseRateLimitHeaders = (headers: Headers.Headers): RateLimitHeaders => {
-  const get = (name: string) => Headers.get(headers, name);
-
-  const read = <A>(name: string, decode: (value: string) => Option.Option<A>): Option.Option<A> =>
-    Option.flatMap(get(name), decode);
-
-  const scope = read("x-ratelimit-scope", decodeScope);
+  const scope = parseScope(Headers.get(headers, "x-ratelimit-scope"));
+  const resetSeconds = parseNumber(Headers.get(headers, "x-ratelimit-reset"));
+  const rawGlobal = Headers.get(headers, "x-ratelimit-global");
 
   return {
-    bucket: get("x-ratelimit-bucket").pipe(
-      Option.map((value) => value.trim()),
-      Option.filter((value) => value.length > 0),
-    ),
-
-    limit: read("x-ratelimit-limit", decodeInteger),
-    remaining: read("x-ratelimit-remaining", decodeInteger),
-
-    resetAt: read("x-ratelimit-reset", decodeNumber).pipe(Option.map((seconds) => seconds * 1_000)),
-
-    resetAfter: read("x-ratelimit-reset-after", decodeNumber).pipe(Option.map(Duration.seconds)),
-
-    retryAfter: read("retry-after", decodeNumber).pipe(Option.map(Duration.seconds)),
-
+    bucket: parseBucket(Headers.get(headers, "x-ratelimit-bucket")),
+    limit: parseInteger(Headers.get(headers, "x-ratelimit-limit")),
+    remaining: parseInteger(Headers.get(headers, "x-ratelimit-remaining")),
+    resetAt: Option.isSome(resetSeconds) ? Option.some(resetSeconds.value * 1_000) : Option.none(),
+    resetAfter: parseSecondsDuration(Headers.get(headers, "x-ratelimit-reset-after")),
+    retryAfter: parseSecondsDuration(Headers.get(headers, "retry-after")),
     scope,
-
     global:
-      get("x-ratelimit-global").pipe(
-        Option.map((value) => value.trim().toLowerCase() === "true"),
-        Option.getOrElse(() => false),
-      ) ||
+      (Option.isSome(rawGlobal) && rawGlobal.value.trim().toLowerCase() === "true") ||
       (Option.isSome(scope) && scope.value === "global"),
   };
 };

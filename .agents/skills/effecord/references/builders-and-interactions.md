@@ -50,10 +50,12 @@ const poll = SlashCommand.global("poll", "Create a yes/no poll")
           }),
         ],
         components: [
-          actionRow(
-            successButton({ customId: "poll:yes", label: "Yes" }),
-            dangerButton({ customId: "poll:no", label: "No" }),
-          ),
+          actionRow({
+            components: [
+              successButton({ customId: "poll:yes", label: "Yes" }),
+              dangerButton({ customId: "poll:no", label: "No" }),
+            ],
+          }),
         ],
       }),
     );
@@ -168,13 +170,13 @@ yield* sendInteractionResponse(
 ## Immutable Bounded Builders (`effecord/builders`)
 
 ### Components V1 & V2
-- **Buttons**: `primaryButton`, `secondaryButton`, `successButton`, `dangerButton` (all take `{ customId, label?, emoji?, disabled? }`), `linkButton({ url, label?, emoji?, disabled? })`, `premiumButton({ skuId, disabled? })`, or generic `button(style, options)` (`1` Primary, `2` Secondary, `3` Success, `4` Danger) / `button(options)`.
-- **Selects**: `stringSelect({ customId, options: [selectOption({ label, value })], placeholder? })`, `userSelect`, `roleSelect`, `channelSelect`, `mentionableSelect` (inside a V2 `container([...])`, still wrap select menus in `actionRow(...)`).
-- **V1 layout**: `actionRow(...children)` (variadic, up to 5 buttons or 1 select).
+- **Buttons**: `primaryButton`, `secondaryButton`, `successButton`, `dangerButton` (all take `{ customId, label?, emoji?, disabled? }`), `linkButton({ url, label?, emoji?, disabled? })`, `premiumButton({ skuId, disabled? })`, or generic `button({ style, ... })` (`1` Primary, `2` Secondary, `3` Success, `4` Danger).
+- **Selects**: `stringSelect({ customId, options: [selectOption({ label, value })], placeholder? })`, `userSelect`, `roleSelect`, `channelSelect`, `mentionableSelect` (inside a V2 `container({ components: [...] })`, still wrap select menus in `actionRow({ components: [...] })`).
+- **V1 layout**: `actionRow({ components: [...], id? })` (up to 5 buttons or 1 select).
 - **V2 layout**:
-  - `container([child1, child2], options?)` or `container({ components: [...], accentColor?, spoiler? })` — takes an **array** (not rest args).
-  - `section(accessory, ...texts)` or `section({ accessory, components: [text1, ...] })` — **accessory button/thumbnail comes FIRST**, followed by 1–3 `textDisplay(...)` items.
-  - `textDisplay(content)`, `separator()`, `mediaGallery([...])`, `file(...)`.
+  - `container({ components: [child1, child2], accentColor?, spoiler?, id? })`
+  - `section({ accessory, components: [text1, ...], id? })` — button/thumbnail `accessory` plus 1–3 `textDisplay(...)` items (or strings).
+  - `textDisplay(content)` / `textDisplay({ content, id? })`, `separator()`, `mediaGallery({ items: [...], id? })`, `file(media)` / `file({ file, spoiler?, id? })`.
   - Always set `.componentsV2()` on `MessageBuilder` (or `flags: MessageBitSet.of("IsComponentsV2")` with `MessageBitSet` from `effecord/model`).
 - **Dynamic arrays**: Use `*Of` helpers (`actionRowOf`, `containerOf`, `sectionOf`, `stringSelectOf`) which return `Result.Result<T, ComponentValidationError>` instead of throwing.
 
@@ -185,29 +187,31 @@ import { InteractionResponse } from "effecord/interactions";
 const card = MessageBuilder.empty()
   .componentsV2()
   .component(
-    container([
-      section(
-        primaryButton({ customId: "ticket:close", label: "Close Ticket" }),
-        textDisplay("### Support Ticket\nClick to close when resolved."),
-      ),
-    ]),
+    container({
+      components: [
+        section({
+          accessory: primaryButton({ customId: "ticket:close", label: "Close Ticket" }),
+          components: [textDisplay("### Support Ticket\nClick to close when resolved.")],
+        }),
+      ],
+    }),
   );
 
-const response = InteractionResponse.reply(card);
+const response = InteractionResponse.replyMessage(card);
 ```
 
 ### `EmbedBuilder`
-- `EmbedBuilder.make({ title?, description?, color?, url?, timestamp? }).field(name, value, inline?)`
+- `EmbedBuilder.make({ title?, description?, color?, url?, timestamp? }).field({ name, value, inline? })` (use `EmbedBuilder.from(builder)` to clone an existing builder).
 - Passing an `EmbedBuilder` directly to `InteractionResponse`, `InteractionFollowup`, or `MessageBuilder.embed(...)` calls `.build()` automatically. To handle `EmbedValidationError` in Effect without throwing, call `.buildResult()` or `.buildEffect()`.
 
 ### `MessageBuilder`
 - Start with `MessageBuilder.empty()` (method call!) or `MessageBuilder.content("text")` or `MessageBuilder.make({ ... })`.
 - Chain `.content(...)`, `.embed(...)`, `.embeds([...])`, `.actionRow(...)`, `.component(...)`, `.button(...)`, `.selectMenu(...)`, `.file({ data: new Blob(...), filename })`, `.ephemeral()`, `.componentsV2()`, `.allowedMentions(...)`.
-- Pass a `MessageBuilder` directly to `InteractionResponse.reply(builder)` / `.ephemeral(builder)` / `.update(builder)`, `InteractionFollowup.for(ctx).send(builder)` / `.editOriginal(builder, filesOrOptions?)`, `MessageOps.reply(msg, builder)`, or `ChannelOps.say(channelId, builder)`.
+- Pass a `MessageBuilder` to `InteractionResponse.replyMessage(builder)` / `.ephemeralMessage(builder)` / `.updateMessage(builder)`, `InteractionFollowup.for(ctx).send(builder)` / `.editOriginal(builder, filesOrOptions?)`, `MessageOps.reply(msg, builder)`, or `ChannelOps.say(channelId, builder)`.
 
 ### `ModalBuilder`
-- `ModalBuilder.make({ customId, title })` (or `ModalBuilder.make("customId", "Title")`).
-- Add up to 5 top-level components with `.textInput({ customId, label, style, required?, placeholder?, minLength?, maxLength? })`, `.label(text, component)`, `.textDisplay(content)`, or `.actionRow(textInput)`.
+- `ModalBuilder.make({ customId, title })` (use `ModalBuilder.from(builder)` to clone an existing builder).
+- Add up to 5 top-level components with `.textInput({ customId, label, style, required?, placeholder?, minLength?, maxLength? })`, `.label({ label: text, component, description? })`, `.textDisplay(content)`, or `.actionRow(textInput)`.
 - Pass directly to `InteractionResponse.modal(builder)`, or call `.buildEffect()` / `.toResponseEffect()` to handle `ModalValidationError` in Effect.
 
 ## Idempotent Command Sync & Subcommand Autocomplete

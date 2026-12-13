@@ -697,7 +697,7 @@ describe("HTTP interactions endpoint adapter", () => {
       }),
     );
 
-    const layerFetch = toWebFetchHandler(serviceHandler, greetingLayer);
+    const layerFetch = WebFetchHandler.fromLayer(serviceHandler, greetingLayer);
 
     expect(layerBuilds).toBe(0);
 
@@ -721,7 +721,7 @@ describe("HTTP interactions endpoint adapter", () => {
       Layer.succeed(GreetingService, { prefix: "Managed" }),
     );
 
-    const runtimeFetch = toWebFetchHandler(serviceHandler, managedRuntime);
+    const runtimeFetch = WebFetchHandler.fromRuntime(serviceHandler, managedRuntime);
 
     const runtimeRes = await runtimeFetch(
       await makeSignedRequest(privateKey, JSON.stringify(guildCommandWire("hello"))),
@@ -742,7 +742,7 @@ describe("HTTP interactions endpoint adapter", () => {
     expect(disposedRes.status).toBe(500);
 
     const serviceContext = Context.make(GreetingService, { prefix: "DirectContext" });
-    const contextFetch = toWebFetchHandler(serviceHandler, serviceContext);
+    const contextFetch = WebFetchHandler.fromContext(serviceHandler, serviceContext);
 
     const contextRes = await contextFetch(
       await makeSignedRequest(privateKey, JSON.stringify(guildCommandWire("hello"))),
@@ -764,7 +764,7 @@ describe("HTTP interactions endpoint adapter", () => {
       ),
     );
 
-    const failingLayerFetch = toWebFetchHandler(serviceHandler, failingLayer);
+    const failingLayerFetch = WebFetchHandler.fromLayer(serviceHandler, failingLayer);
 
     const failingLayerRes = await failingLayerFetch(
       await makeSignedRequest(privateKey, JSON.stringify(guildCommandWire("hello"))),
@@ -879,7 +879,7 @@ describe("HTTP interactions endpoint adapter", () => {
         ),
     });
 
-    const fetchHandler = toWebFetchHandler(
+    const fetchHandler = WebFetchHandler.fromLayer(
       handler,
       Layer.succeed(GreetingService, { prefix: "Worker" }),
     );
@@ -971,7 +971,7 @@ describe("HTTP interactions endpoint adapter", () => {
     const doneDeferred = Deferred.makeUnsafe<string>();
     const handler = createInteractionHttpHandler({ publicKey, router });
 
-    const fetchHandler = toWebFetchHandler(
+    const fetchHandler = WebFetchHandler.fromLayer(
       handler,
       Layer.mergeAll(
         Layer.succeed(GreetingService, { prefix: "Detached" }),
@@ -1050,7 +1050,7 @@ describe("HTTP interactions endpoint adapter", () => {
 
     const handler = createInteractionHttpHandler({ publicKey, router });
 
-    const fetchHandler = toWebFetchHandler(
+    const fetchHandler = WebFetchHandler.fromLayer(
       handler,
       Layer.succeed(GreetingService, { prefix: "Strict" }),
     );
@@ -1104,7 +1104,7 @@ describe("HTTP interactions endpoint adapter", () => {
       ],
     });
 
-    const viaFrom = WebFetchHandler.from(
+    const viaFrom = WebFetchHandler.fromLayer(
       createInteractionHttpHandler({ publicKey, router: serviceRouter }),
       Layer.succeed(GreetingService, { prefix: "FromLayer" }),
     );
@@ -1119,7 +1119,7 @@ describe("HTTP interactions endpoint adapter", () => {
       data: { content: "FromLayer:mason" },
     });
 
-    const makeWithLayer = WebFetchHandler.make({
+    const makeWithLayer = WebFetchHandler.makeWithLayer({
       publicKey,
       router: serviceRouter,
       layer: Layer.succeed(GreetingService, { prefix: "MakeLayer" }),
@@ -1136,7 +1136,7 @@ describe("HTTP interactions endpoint adapter", () => {
 
     const runtime = ManagedRuntime.make(Layer.succeed(GreetingService, { prefix: "MakeRuntime" }));
 
-    const makeWithRuntime = WebFetchHandler.make({
+    const makeWithRuntime = WebFetchHandler.makeWithRuntime({
       publicKey,
       router: serviceRouter,
       runtime,
@@ -1153,7 +1153,7 @@ describe("HTTP interactions endpoint adapter", () => {
 
     await runtime.dispose();
 
-    const makeWithContext = WebFetchHandler.make({
+    const makeWithContext = WebFetchHandler.makeWithContext({
       publicKey,
       router: serviceRouter,
       context: Context.make(GreetingService, { prefix: "MakeContext" }),
@@ -1332,7 +1332,7 @@ describe("HTTP interactions endpoint adapter", () => {
       ],
     });
 
-    const workerExport = WebFetchHandler.worker({
+    const workerExport = WebFetchHandler.workerWithLayer({
       publicKey: (env: TestEnv) => env.PUBLIC_KEY,
       router,
       layer: (env: TestEnv) =>
@@ -1712,7 +1712,7 @@ describe("HTTP interactions endpoint adapter", () => {
         ],
       });
 
-      const workerExport = WebFetchHandler.worker({
+      const workerExport = WebFetchHandler.workerWithRuntimeLayer({
         publicKey: (env: TestEnv) => env.PUBLIC_KEY,
         router,
         runtime: longLivedRuntime,
@@ -1811,7 +1811,7 @@ describe("HTTP interactions endpoint adapter", () => {
         ],
       });
 
-      const runtimeOnlyWorker = WebFetchHandler.worker({
+      const runtimeOnlyWorker = WebFetchHandler.workerWithRuntime({
         publicKey: (env: TestEnv) => env.PUBLIC_KEY,
         router: appOnlyRouter,
         runtime: longLivedRuntime,
@@ -1836,7 +1836,7 @@ describe("HTTP interactions endpoint adapter", () => {
         readonly reason: string;
       }> {}
 
-      const failingLayerWorker = WebFetchHandler.worker({
+      const failingLayerWorker = WebFetchHandler.workerWithRuntimeLayer({
         publicKey,
         router,
         runtime: longLivedRuntime,
@@ -1866,7 +1866,7 @@ describe("HTTP interactions endpoint adapter", () => {
       expect(partialCleanup).toBe(1);
       expect(appDisposals).toBe(0);
 
-      const makeSplit = WebFetchHandler.make({
+      const makeSplit = WebFetchHandler.makeWithRuntimeLayer({
         publicKey,
         router,
         runtime: longLivedRuntime,
@@ -2085,7 +2085,7 @@ describe("HTTP interactions endpoint adapter", () => {
         readonly ENV_NAME: string;
       }
 
-      const workerExport = WebFetchHandler.worker({
+      const workerExport = WebFetchHandler.workerWithRuntimeContext({
         publicKey: (env: TestWorkerEnv) => env.PUBLIC_KEY,
         router,
         codec: fastInteractionCodec,
@@ -2137,7 +2137,7 @@ describe("HTTP interactions endpoint adapter", () => {
       await Promise.all(deferredScheduled);
       expect(followupEvents).toEqual(["WorkerApp|staging|/discord"]);
 
-      const makeFastHandler = WebFetchHandler.make({
+      const makeFastHandler = WebFetchHandler.makeWithRuntimeContext({
         publicKey,
         router,
         codec: fastInteractionCodec,
@@ -2159,16 +2159,14 @@ describe("HTTP interactions endpoint adapter", () => {
         data: { content: "WorkerApp:make:/discord" },
       });
 
-      const fromRuntimeFastHandler = WebFetchHandler.fromRuntime(
+      const fromRuntimeFastHandler = WebFetchHandler.fromRuntimeWithContext(
         createInteractionHttpHandler({ publicKey, router, codec: fastInteractionCodec }),
         longLivedRuntime,
-        {
-          requestContext: (request) =>
-            Context.make(WorkerEnvService, {
-              envName: "fromRuntime",
-              path: new URL(request.url).pathname,
-            }),
-        },
+        (request) =>
+          Context.make(WorkerEnvService, {
+            envName: "fromRuntime",
+            path: new URL(request.url).pathname,
+          }),
       );
 
       const fromRuntimeRes = await fromRuntimeFastHandler(
@@ -2330,13 +2328,11 @@ describe("HTTP interactions endpoint adapter", () => {
     const runtime = ManagedRuntime.make(Layer.empty);
 
     try {
-      const fetchHandler = WebFetchHandler.fromRuntime(
+      const fetchHandler = WebFetchHandler.fromRuntimeWithContext(
         createInteractionHttpHandler({ publicKey, router }),
         runtime,
-        {
-          requestContext: () => {
-            throw new Error("super-secret-request-context-crash");
-          },
+        () => {
+          throw new Error("super-secret-request-context-crash");
         },
       );
 
@@ -2348,7 +2344,7 @@ describe("HTTP interactions endpoint adapter", () => {
       const bodyText = await response.text();
       expect(bodyText).not.toContain("super-secret-request-context-crash");
 
-      const workerExport = WebFetchHandler.worker({
+      const workerExport = WebFetchHandler.workerWithRuntimeContext({
         publicKey: () => publicKey,
         router,
         runtime,

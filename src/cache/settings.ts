@@ -17,6 +17,7 @@ import {
   Option,
   Predicate,
   Result,
+  Schema,
 } from "effect";
 
 import type { GuildId } from "#model/guild";
@@ -136,11 +137,18 @@ const DEFAULT_GUILD_POLICY: GuildCachePolicy = {
   presences: DEFAULT_DISABLED_STORE,
 };
 
+const isMaxEntries = Schema.is(
+  Schema.Union([
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    Schema.Number.check(Schema.makeFilter((value) => value === Infinity)),
+  ]),
+);
+
 const validateMaxEntries = (
   field: string,
   value: number,
 ): Result.Result<number, InvalidCacheOptionsError> =>
-  value === Infinity || (Number.isInteger(value) && value >= 0)
+  isMaxEntries(value)
     ? Result.succeed(value)
     : Result.fail(
         new InvalidCacheOptionsError({

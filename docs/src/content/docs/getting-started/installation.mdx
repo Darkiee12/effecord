@@ -1,11 +1,11 @@
 ---
 title: Installation
-description: Install Effecord and Effect v4 in Bun, Node.js, Deno, or Cloudflare Workers, or add the Effecord skill for AI coding agents.
+description: Install effecord and Effect v4 in Bun, Node.js, Deno, or Cloudflare Workers, or add the effecord skill for AI coding agents.
 ---
 
 import { Tabs, TabItem, Aside } from "@astrojs/starlight/components";
 
-Effecord targets **Effect v4** (`effect` `^4.1.7`) as a peer dependency and ships pure ESM with `"sideEffects": false`.
+effecord targets **Effect v4** (`effect` `^4.1.7`) as a peer dependency and ships pure ESM with `"sideEffects": false`.
 
 ## Install
 
@@ -45,7 +45,7 @@ Effecord targets **Effect v4** (`effect` `^4.1.7`) as a peer dependency and ship
     </Tabs>
   </TabItem>
   <TabItem label="For agents">
-    Install the official [Agent Skills](https://agentskills.io) package so coding agents automatically follow Effecord's subpath imports, Effect v4 idioms, and Cloudflare Worker / Gateway patterns:
+    Install the official [Agent Skills](https://agentskills.io) package so coding agents automatically follow effecord's subpath imports, Effect v4 idioms, and Cloudflare Worker / Gateway patterns:
 
     <Tabs syncKey="pkg">
       <TabItem label="npm">
@@ -99,7 +99,7 @@ Effecord targets **Effect v4** (`effect` `^4.1.7`) as a peer dependency and ship
 
 ## TypeScript & Module Configuration
 
-Set `"type": "module"` in `package.json` so Node.js and bundlers resolve Effecord's ESM `"exports"` map cleanly. Effecord uses strict TypeScript types and compile-time tuple/literal bounds for builders, so configure modern module resolution in `tsconfig.json`:
+Set `"type": "module"` in `package.json` so Node.js and bundlers resolve effecord's ESM `"exports"` map cleanly. effecord uses strict TypeScript types and compile-time tuple/literal bounds for builders, so configure modern module resolution in `tsconfig.json`:
 
 ```json
 {

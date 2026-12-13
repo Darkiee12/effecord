@@ -11,7 +11,7 @@ import {
 
 describe("ModalBuilder", () => {
   test("builds V2 label-wrapped inputs, modal-only components, and legacy action rows", () => {
-    const modal = ModalBuilder.make("feedback_modal", "Send Feedback")
+    const modal = ModalBuilder.make({ customId: "feedback_modal", title: "Send Feedback" })
       .textDisplay("Tell us what you think below.")
       .textInput({
         customId: "summary",
@@ -24,23 +24,26 @@ describe("ModalBuilder", () => {
         required: true,
         labelId: 101,
       })
-      .label(
-        "Category",
-        Components.stringSelect({
+      .label({
+        label: "Category",
+        component: Components.stringSelect({
           customId: "category",
           options: [
-            Components.selectOption("Bug", "bug"),
-            Components.selectOption("Feature", "feature"),
+            Components.selectOption({ label: "Bug", value: "bug" }),
+            Components.selectOption({ label: "Feature", value: "feature" }),
           ],
         }),
-      )
-      .label(
-        "Severity",
-        Components.radioGroup({
+      })
+      .label({
+        label: "Severity",
+        component: Components.radioGroup({
           customId: "severity",
-          options: [Components.radioOption("low", "Low"), Components.radioOption("high", "High")],
+          options: [
+            Components.radioOption({ value: "low", label: "Low" }),
+            Components.radioOption({ value: "high", label: "High" }),
+          ],
         }),
-      )
+      })
       .actionRow({
         customId: "legacy_note",
         style: TextInputStyle.enums.Paragraph,
@@ -154,7 +157,10 @@ describe("ModalBuilder", () => {
       ModalBuilder.customId("pipe_modal"),
       ModalBuilder.title("Pipe Modal"),
       ModalBuilder.textDisplay("Header"),
-      ModalBuilder.label("Agree", Components.checkbox({ customId: "agree", default: true })),
+      ModalBuilder.label({
+        label: "Agree",
+        component: Components.checkbox({ customId: "agree", default: true }),
+      }),
       ModalBuilder.textInput({ customId: "comment", label: "Comment" }),
       ModalBuilder.build,
     );
@@ -164,7 +170,10 @@ describe("ModalBuilder", () => {
 
     const responseViaPipe = ModalBuilder.make({ customId: "resp", title: "Resp" }).pipe(
       ModalBuilder.addComponents(
-        Components.label("Upload", Components.fileUpload({ customId: "files" })),
+        Components.label({
+          label: "Upload",
+          component: Components.fileUpload({ customId: "files" }),
+        }),
       ),
       ModalBuilder.toResponse,
     );
@@ -172,14 +181,16 @@ describe("ModalBuilder", () => {
     expect(responseViaPipe.type).toBe(9);
     expect(responseViaPipe.data.components).toHaveLength(1);
 
-    const result = ModalBuilder.make("r", "R")
+    const result = ModalBuilder.make({ customId: "r", title: "R" })
       .textInput({ customId: "x", label: "X" })
       .toResponseResult();
 
     expect(Result.isSuccess(result)).toBe(true);
 
     const effectResponse = Effect.runSync(
-      ModalBuilder.make("e", "E").textInput({ customId: "y", label: "Y" }).toResponseEffect(),
+      ModalBuilder.make({ customId: "e", title: "E" })
+        .textInput({ customId: "y", label: "Y" })
+        .toResponseEffect(),
     );
 
     expect(effectResponse.data.customId).toBe("e");
@@ -224,7 +235,7 @@ describe("ModalBuilder", () => {
         .build(),
     ).toThrow(ModalValidationError);
 
-    const emptyModal = ModalBuilder.make("valid_id", "Valid Title");
+    const emptyModal = ModalBuilder.make({ customId: "valid_id", title: "Valid Title" });
 
     expect(Result.isFailure(emptyModal.buildResult())).toBe(true);
     expect(() => Effect.runSync(emptyModal.buildEffect())).toThrow(ModalValidationError);
@@ -232,11 +243,16 @@ describe("ModalBuilder", () => {
     expect(() => Effect.runSync(emptyModal.toResponseEffect())).toThrow(ModalValidationError);
 
     const sixInputs = Array.from({ length: 6 }, (_, i) =>
-      Components.label(`Field ${i}`, Components.shortTextInput({ customId: `f${i}` })),
+      Components.label({
+        label: `Field ${i}`,
+        component: Components.shortTextInput({ customId: `f${i}` }),
+      }),
     );
 
     expect(() =>
-      ModalBuilder.make("valid_id", "Valid Title").addComponents(sixInputs).build(),
+      ModalBuilder.make({ customId: "valid_id", title: "Valid Title" })
+        .addComponents(sixInputs)
+        .build(),
     ).toThrow(ModalValidationError);
   });
 
@@ -244,10 +260,10 @@ describe("ModalBuilder", () => {
     const acceptAnyNonEmptyModal = (builder: ModalBuilder): InteractionModalCallbackData =>
       builder.build();
 
-    const modal5 = ModalBuilder.make("m5", "Five Components")
+    const modal5 = ModalBuilder.make({ customId: "m5", title: "Five Components" })
       .textDisplay("1")
       .textInput({ customId: "t2", label: "Two" })
-      .label("Three", Components.shortTextInput({ customId: "t3" }))
+      .label({ label: "Three", component: Components.shortTextInput({ customId: "t3" }) })
       .actionRow({ customId: "t4" })
       .textDisplay("5");
 
@@ -262,7 +278,7 @@ describe("ModalBuilder", () => {
       // @ts-expect-error - cannot build empty ModalBuilder.default()
       ModalBuilder.default().build();
       // @ts-expect-error - cannot build empty ModalBuilder.make(id, title)
-      ModalBuilder.make("valid_id", "Valid Title").build();
+      ModalBuilder.make({ customId: "valid_id", title: "Valid Title" }).build();
       // @ts-expect-error - cannot toResponse empty ModalBuilder
       ModalBuilder.empty().toResponse();
       // @ts-expect-error - cannot build after clearComponents()
@@ -275,7 +291,7 @@ describe("ModalBuilder", () => {
       // @ts-expect-error - 6th component via .textInput rejected
       modal5.textInput({ customId: "t6", label: "Six" });
       // @ts-expect-error - 6th component via .label rejected
-      modal5.label("Six", Components.shortTextInput({ customId: "t6" }));
+      modal5.label({ label: "Six", component: Components.shortTextInput({ customId: "t6" }) });
       // @ts-expect-error - 6th component via .textDisplay rejected
       modal5.textDisplay("6");
       // @ts-expect-error - 6th component via .actionRow rejected
@@ -283,7 +299,11 @@ describe("ModalBuilder", () => {
       // @ts-expect-error - 6th component via .addComponents rejected
       modal5.addComponents(item);
       // @ts-expect-error - 6 components in ModalBuilder.make rejected
-      ModalBuilder.make("m6", "Six", [item, item, item, item, item, item]);
+      ModalBuilder.make({
+        customId: "m6",
+        title: "Six",
+        components: [item, item, item, item, item, item],
+      });
 
       modal5.pipe(
         // @ts-expect-error - 6th component via pipeable ModalBuilder.textDisplay rejected

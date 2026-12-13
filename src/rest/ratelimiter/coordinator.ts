@@ -21,10 +21,9 @@ import {
   Effect,
   Fiber,
   Layer,
-  MutableHashMap,
   Option,
   Queue,
-  Ref,
+  Schema,
 } from "effect";
 import type { RateLimitHeaders } from "./headers";
 import { discoveredKey, provisionalKey, routeKey } from "./route";
@@ -48,8 +47,14 @@ interface Waiter {
   readonly reply: Deferred.Deferred<Option.Option<Permit>>;
 }
 
+interface ActivePermit {
+  key: string;
+  decremented: boolean;
+}
+
 interface Bucket {
   readonly waiting: Array<Waiter>;
+  readonly activePermits: Set<ActivePermit>;
   inFlight: number;
   limit: Option.Option<number>;
   remaining: Option.Option<number>;
@@ -59,20 +64,10 @@ interface Bucket {
   lastUsedAt: number;
 }
 
-interface ActivePermit {
-  key: string;
-  decremented: boolean;
-}
-
 interface WakeEntry {
   readonly deadline: number;
   readonly fiber: Fiber.Fiber<boolean>;
 }
-
-class SublimitKey extends Data.Class<{
-  readonly method: HttpMethod;
-  readonly path: string;
-}> {}
 
 type WakeKey = Data.TaggedEnum<{
   Evict: {};
@@ -82,11 +77,20 @@ type WakeKey = Data.TaggedEnum<{
     readonly key: string;
   };
   Sublimit: {
-    readonly key: SublimitKey;
+    readonly key: string;
   };
 }>;
 
 const WakeKey = Data.taggedEnum<WakeKey>();
+
+const wakeMapKey = (key: WakeKey): string =>
+  WakeKey.$match(key, {
+    Evict: () => "e",
+    InvalidRequests: () => "i",
+    Global: () => "g",
+    Bucket: ({ key: bucketKey }) => `b:${bucketKey}`,
+    Sublimit: ({ key: subkey }) => `s:${subkey}`,
+  });
 
 const IDLE_BUCKET_TTL_MILLIS = 5 * 60 * 1_000;
 const INVALID_REQUEST_WINDOW_MILLIS = 10 * 60 * 1_000;
@@ -165,164 +169,219 @@ const retryDelayMillis = (headers: RateLimitHeaders): number =>
     ),
   );
 
+const bucketExpiresAt = (bucket: Bucket): number =>
+  Math.max(bucket.lastUsedAt + IDLE_BUCKET_TTL_MILLIS, bucket.resetAt, bucket.blockedUntil);
+
+const sublimitKey = (method: HttpMethod, route: Route): string => `${method}\0${route.path}`;
+
 const makeCoordinator = Effect.fnUntraced(function* (
   invalidRequestLimit: number,
   globalLimit: number,
 ) {
   const inbox = yield* Queue.bounded<Command>(1_024);
-  const ids = yield* Ref.make(0);
+  let nextId = 0;
 
-  const buckets = MutableHashMap.empty<string, Bucket>();
-  const aliases = MutableHashMap.empty<string, string>();
-  const active = MutableHashMap.empty<number, ActivePermit>();
-  const wakes = MutableHashMap.empty<WakeKey, WakeEntry>();
-  const sublimits = MutableHashMap.empty<SublimitKey, number>();
+  const buckets = new Map<string, Bucket>();
+  const waitingBuckets = new Set<string>();
+  const aliases = new Map<string, string>();
+  const active = new Map<number, ActivePermit>();
+  const wakes = new Map<string, WakeEntry>();
+  const sublimits = new Map<string, number>();
+  const observedPermits = new WeakSet<Permit>();
 
   const globalWaiting: Array<Waiter> = [];
   let globalBlockedUntil = 0;
   const globalAdmissions: Array<number> = [];
+  let globalHead = 0;
   const invalidRequests: Array<number> = [];
   let nextInvalidRequest = 0;
 
+  let nextEvictDeadline = 0;
+  let wasInvalidBlocked = false;
+  let wasGlobalBlocked = false;
   let closed = false;
   const pendingAcquires = new Set<Deferred.Deferred<Option.Option<Permit>>>();
   const pendingAcks = new Set<Deferred.Deferred<void>>();
 
   const countsTowardGlobal = (route: Route): boolean => route.rateLimit.global;
 
-  const sublimitKey = (method: HttpMethod, route: Route): SublimitKey =>
-    new SublimitKey({ method, path: route.path });
+  const getBucket = (key: string): Bucket => {
+    const existing = buckets.get(key);
 
-  const getBucket = (key: string): Bucket =>
-    Option.getOrElse(MutableHashMap.get(buckets, key), () => {
-      const bucket: Bucket = {
-        waiting: [],
-        inFlight: 0,
-        limit: Option.none(),
-        remaining: Option.none(),
-        resetAt: 0,
-        serverResetAt: Option.none(),
-        blockedUntil: 0,
-        lastUsedAt: 0,
-      };
+    if (existing !== undefined) return existing;
 
-      MutableHashMap.set(buckets, key, bucket);
+    const bucket: Bucket = {
+      waiting: [],
+      activePermits: new Set(),
+      inFlight: 0,
+      limit: Option.none(),
+      remaining: Option.none(),
+      resetAt: 0,
+      serverResetAt: Option.none(),
+      blockedUntil: 0,
+      lastUsedAt: 0,
+    };
 
-      return bucket;
-    });
+    buckets.set(key, bucket);
+
+    return bucket;
+  };
 
   const scheduleWake = (key: WakeKey, deadline: number, now: number) =>
     Effect.gen(function* () {
-      const previous = MutableHashMap.get(wakes, key);
+      const mapKey = wakeMapKey(key);
+      const previous = wakes.get(mapKey);
 
-      if (Option.exists(previous, (wake) => wake.deadline === deadline)) return;
+      if (previous !== undefined && previous.deadline === deadline) return;
 
-      yield* Option.match(previous, {
-        onNone: () => Effect.void,
-        onSome: (wake) => Fiber.interrupt(wake.fiber).pipe(Effect.forkChild, Effect.asVoid),
-      });
+      if (previous !== undefined) {
+        yield* Fiber.interrupt(previous.fiber).pipe(Effect.forkChild, Effect.asVoid);
+      }
 
       const fiber = yield* Effect.sleep(Duration.millis(Math.max(0, deadline - now))).pipe(
         Effect.andThen(Queue.offer(inbox, Command.Wake({ key, deadline }))),
         Effect.forkChild,
       );
 
-      MutableHashMap.set(wakes, key, { deadline, fiber });
+      wakes.set(mapKey, { deadline, fiber });
     });
 
   const cancelWake = (key: WakeKey) =>
-    Effect.suspend(() =>
-      Option.match(MutableHashMap.get(wakes, key), {
-        onNone: () => Effect.void,
-        onSome: (previous) => {
-          MutableHashMap.remove(wakes, key);
+    Effect.suspend(() => {
+      const mapKey = wakeMapKey(key);
+      const previous = wakes.get(mapKey);
 
-          return Fiber.interrupt(previous.fiber).pipe(Effect.forkChild, Effect.asVoid);
-        },
-      }),
-    );
+      if (previous === undefined) return Effect.void;
+
+      wakes.delete(mapKey);
+
+      return Fiber.interrupt(previous.fiber).pipe(Effect.forkChild, Effect.asVoid);
+    });
+
+  const scheduleBucketEvictionIfIdle = (bucket: Bucket, now: number) => {
+    if (bucket.inFlight !== 0 || bucket.waiting.length !== 0) return Effect.void;
+
+    const expiresAt = bucketExpiresAt(bucket);
+
+    if (nextEvictDeadline !== 0 && expiresAt >= nextEvictDeadline) return Effect.void;
+
+    nextEvictDeadline = expiresAt;
+
+    return scheduleWake(WakeKey.Evict(), expiresAt, now);
+  };
 
   const evictIdleBuckets = (now: number) =>
     Effect.gen(function* () {
-      let nextEviction: Option.Option<number> = Option.none();
+      let nextEviction = 0;
 
       for (const [key, bucket] of buckets) {
         if (bucket.waiting.length !== 0 || bucket.inFlight !== 0) continue;
 
-        yield* cancelWake(WakeKey.Bucket({ key }));
-
-        const expiresAt = Math.max(
-          bucket.lastUsedAt + IDLE_BUCKET_TTL_MILLIS,
-          bucket.resetAt,
-          bucket.blockedUntil,
-        );
+        const expiresAt = bucketExpiresAt(bucket);
 
         if (now >= expiresAt) {
-          MutableHashMap.remove(buckets, key);
-        } else {
-          nextEviction = minOption(nextEviction, Option.some(expiresAt));
+          buckets.delete(key);
+          yield* cancelWake(WakeKey.Bucket({ key }));
+        } else if (nextEviction === 0 || expiresAt < nextEviction) {
+          nextEviction = expiresAt;
         }
       }
 
-      yield* Option.match(nextEviction, {
-        onNone: () => cancelWake(WakeKey.Evict()),
-        onSome: (deadline) => scheduleWake(WakeKey.Evict(), deadline, now),
-      });
+      if (nextEviction === 0) {
+        nextEvictDeadline = 0;
+        yield* cancelWake(WakeKey.Evict());
+      } else {
+        nextEvictDeadline = nextEviction;
+        yield* scheduleWake(WakeKey.Evict(), nextEviction, now);
+      }
     });
 
   const hasInvalidRequestBlock = (now: number) =>
     Effect.gen(function* () {
-      const invalidDeadline = Arr.get(invalidRequests, nextInvalidRequest).pipe(
-        Option.map((oldest) => oldest + INVALID_REQUEST_WINDOW_MILLIS),
-        Option.filter((deadline) => now < deadline),
-      );
+      if (invalidRequests.length < invalidRequestLimit) return false;
 
-      if (Option.isSome(invalidDeadline)) {
-        yield* scheduleWake(WakeKey.InvalidRequests(), invalidDeadline.value, now);
+      const oldest = invalidRequests[nextInvalidRequest];
 
-        return true;
+      if (oldest !== undefined) {
+        const deadline = oldest + INVALID_REQUEST_WINDOW_MILLIS;
+
+        if (now < deadline) {
+          yield* scheduleWake(WakeKey.InvalidRequests(), deadline, now);
+
+          return true;
+        }
       }
 
-      yield* cancelWake(WakeKey.InvalidRequests());
+      if (wakes.has("i")) {
+        yield* cancelWake(WakeKey.InvalidRequests());
+      }
 
       return false;
     });
 
+  const pruneGlobalAdmissions = (now: number): void => {
+    while (globalHead < globalAdmissions.length) {
+      const oldest = globalAdmissions[globalHead];
+
+      if (oldest === undefined || oldest + 1_000 > now) break;
+
+      globalHead += 1;
+    }
+
+    if (globalHead === globalAdmissions.length) {
+      globalAdmissions.length = 0;
+      globalHead = 0;
+    } else if (globalHead > 64 && globalHead * 2 >= globalAdmissions.length) {
+      globalAdmissions.splice(0, globalHead);
+      globalHead = 0;
+    }
+  };
+
+  const pushGlobalAdmission = (now: number): void => {
+    globalAdmissions.push(now);
+  };
+
   const scheduleGlobalLimitWake = (now: number) =>
     Effect.gen(function* () {
-      if (globalAdmissions.length < globalLimit) return false;
+      if (globalAdmissions.length - globalHead < globalLimit) return false;
 
-      yield* Option.match(Arr.head(globalAdmissions), {
-        onNone: () => Effect.void,
-        onSome: (oldest) => scheduleWake(WakeKey.Global(), oldest + 1_000, now),
-      });
+      const oldest = globalAdmissions[globalHead];
+
+      if (oldest !== undefined) {
+        yield* scheduleWake(WakeKey.Global(), oldest + 1_000, now);
+      }
 
       return true;
     });
 
-  const drainGlobalQueue = (now: number) =>
+  const checkGlobalBlocked = (now: number) =>
     Effect.gen(function* () {
-      while (Option.exists(Arr.head(globalAdmissions), (admission) => admission + 1_000 <= now)) {
-        globalAdmissions.shift();
-      }
+      pruneGlobalAdmissions(now);
+
+      const oldest =
+        globalAdmissions.length - globalHead >= globalLimit
+          ? globalAdmissions[globalHead]
+          : undefined;
 
       const globalDeadline = Math.max(
         globalBlockedUntil,
-        globalAdmissions.length >= globalLimit
-          ? Option.match(Arr.head(globalAdmissions), {
-              onNone: () => 0,
-              onSome: (oldest) => oldest + 1_000,
-            })
-          : 0,
+        oldest !== undefined ? oldest + 1_000 : 0,
       );
 
-      let globalBlocked = now < globalDeadline;
+      const globalBlocked = now < globalDeadline;
 
       if (globalBlocked) {
         yield* scheduleWake(WakeKey.Global(), globalDeadline, now);
       }
 
-      while (true) {
+      return globalBlocked;
+    });
+
+  const drainGlobalQueue = (now: number, initialGlobalBlocked: boolean) =>
+    Effect.gen(function* () {
+      let globalBlocked = initialGlobalBlocked;
+
+      while (globalWaiting.length > 0) {
         const next = takeFirst(
           globalWaiting,
           (waiter) => !globalBlocked || !countsTowardGlobal(waiter.route),
@@ -337,7 +396,7 @@ const makeCoordinator = Effect.fnUntraced(function* (
           continue;
         }
 
-        globalAdmissions.push(now);
+        pushGlobalAdmission(now);
         yield* Deferred.succeed(
           waiter.reply,
           Option.some({
@@ -361,7 +420,7 @@ const makeCoordinator = Effect.fnUntraced(function* (
         if (countsTowardGlobal(candidate.route) && globalBlocked) continue;
 
         const subkey = sublimitKey(candidate.method, candidate.route);
-        const deadline = Option.getOrElse(MutableHashMap.get(sublimits, subkey), () => 0);
+        const deadline = sublimits.get(subkey) ?? 0;
 
         if (now >= deadline) {
           return Option.some(index);
@@ -407,6 +466,10 @@ const makeCoordinator = Effect.fnUntraced(function* (
 
       if (Option.isNone(nextWaiter)) return globalBlocked;
 
+      if (bucket.waiting.length === 0) {
+        waitingBuckets.delete(key);
+      }
+
       const waiter = nextWaiter.value;
       const decremented = Option.exists(bucket.remaining, (remaining) => remaining > 0);
       bucket.inFlight += 1;
@@ -415,11 +478,13 @@ const makeCoordinator = Effect.fnUntraced(function* (
       const usesGlobal = countsTowardGlobal(waiter.route);
 
       if (usesGlobal) {
-        globalAdmissions.push(now);
+        pushGlobalAdmission(now);
       }
 
       bucket.remaining = Option.map(bucket.remaining, (remaining) => Math.max(0, remaining - 1));
-      MutableHashMap.set(active, waiter.id, { key, decremented });
+      const activeEntry: ActivePermit = { key, decremented };
+      active.set(waiter.id, activeEntry);
+      bucket.activePermits.add(activeEntry);
 
       yield* Deferred.succeed(
         waiter.reply,
@@ -437,69 +502,155 @@ const makeCoordinator = Effect.fnUntraced(function* (
       return globalBlocked;
     });
 
-  const drain = Effect.gen(function* () {
-    const now = yield* Clock.currentTimeMillis;
+  const drainAll = (now: number) =>
+    Effect.gen(function* () {
+      if (yield* hasInvalidRequestBlock(now)) {
+        wasInvalidBlocked = true;
 
-    yield* evictIdleBuckets(now);
+        return;
+      }
 
-    if (yield* hasInvalidRequestBlock(now)) return;
+      wasInvalidBlocked = false;
 
-    let globalBlocked = yield* drainGlobalQueue(now);
+      let globalBlocked = yield* checkGlobalBlocked(now);
+      globalBlocked = yield* drainGlobalQueue(now, globalBlocked);
 
-    for (const [key, bucket] of buckets) {
-      globalBlocked = yield* drainBucket(key, bucket, now, globalBlocked);
-    }
-  });
+      for (const key of waitingBuckets) {
+        const bucket = buckets.get(key);
 
-  const release = (id: number, now: number, refundRemaining = false): void => {
-    const entry = MutableHashMap.get(active, id);
+        if (bucket !== undefined) {
+          globalBlocked = yield* drainBucket(key, bucket, now, globalBlocked);
+        }
+      }
 
-    if (Option.isNone(entry)) return;
+      wasGlobalBlocked = globalBlocked;
+    });
 
-    MutableHashMap.remove(active, id);
-    const bucket = MutableHashMap.get(buckets, entry.value.key);
+  const drainTarget = (now: number, targetKey: Option.Option<string>) =>
+    Effect.gen(function* () {
+      if (yield* hasInvalidRequestBlock(now)) {
+        wasInvalidBlocked = true;
 
-    if (Option.isSome(bucket)) {
-      bucket.value.inFlight = Math.max(0, bucket.value.inFlight - 1);
-      bucket.value.lastUsedAt = now;
+        return;
+      }
 
-      if (refundRemaining && entry.value.decremented) {
-        bucket.value.remaining = Option.flatMap(bucket.value.remaining, (remaining) =>
-          minOption(bucket.value.limit, Option.some(remaining + 1)),
+      if (wasInvalidBlocked) {
+        yield* drainAll(now);
+
+        return;
+      }
+
+      let globalBlocked = yield* checkGlobalBlocked(now);
+
+      if (wasGlobalBlocked && !globalBlocked) {
+        wasGlobalBlocked = false;
+        globalBlocked = yield* drainGlobalQueue(now, false);
+
+        for (const key of waitingBuckets) {
+          const bucket = buckets.get(key);
+
+          if (bucket !== undefined) {
+            globalBlocked = yield* drainBucket(key, bucket, now, globalBlocked);
+          }
+        }
+
+        wasGlobalBlocked = globalBlocked;
+
+        return;
+      }
+
+      wasGlobalBlocked = globalBlocked;
+
+      if (Option.isNone(targetKey)) {
+        wasGlobalBlocked = yield* drainGlobalQueue(now, globalBlocked);
+
+        return;
+      }
+
+      const bucket = buckets.get(targetKey.value);
+
+      if (bucket !== undefined && bucket.waiting.length > 0) {
+        wasGlobalBlocked = yield* drainBucket(targetKey.value, bucket, now, globalBlocked);
+      }
+    });
+
+  const release = (id: number, now: number, refundRemaining = false): Option.Option<string> => {
+    const entry = active.get(id);
+
+    if (entry === undefined) return Option.none();
+
+    active.delete(id);
+    const bucket = buckets.get(entry.key);
+
+    if (bucket !== undefined) {
+      bucket.activePermits.delete(entry);
+      bucket.inFlight = Math.max(0, bucket.inFlight - 1);
+      bucket.lastUsedAt = now;
+
+      if (refundRemaining && entry.decremented) {
+        bucket.remaining = Option.flatMap(bucket.remaining, (remaining) =>
+          minOption(bucket.limit, Option.some(remaining + 1)),
         );
       }
     }
+
+    return Option.some(entry.key);
   };
 
-  const removeWaiting = (id: number): void => {
-    const matches = (waiter: Waiter) => waiter.id === id;
+  const removeWaiting = (id: number) =>
+    Effect.gen(function* () {
+      const matches = (waiter: Waiter) => waiter.id === id;
 
-    if (Option.isSome(takeFirst(globalWaiting, matches))) return;
+      if (Option.isSome(takeFirst(globalWaiting, matches))) return Option.none<string>();
 
-    for (const bucket of MutableHashMap.values(buckets)) {
-      if (Option.isSome(takeFirst(bucket.waiting, matches))) return;
-    }
-  };
+      for (const key of waitingBuckets) {
+        const bucket = buckets.get(key);
+
+        if (bucket === undefined) continue;
+
+        if (Option.isSome(takeFirst(bucket.waiting, matches))) {
+          if (bucket.waiting.length === 0) {
+            waitingBuckets.delete(key);
+            yield* cancelWake(WakeKey.Bucket({ key }));
+          }
+
+          return Option.some(key);
+        }
+      }
+
+      return Option.none<string>();
+    });
 
   const mergeBucketInto = (sourceKey: string, source: Bucket, targetKey: string) =>
     Effect.gen(function* () {
       const target = getBucket(targetKey);
-      target.waiting.push(...source.waiting);
-      target.waiting.sort((a, b) => a.id - b.id);
-      source.waiting.length = 0;
+
+      if (source.waiting.length > 0) {
+        target.waiting.push(...source.waiting);
+        target.waiting.sort((a, b) => a.id - b.id);
+        source.waiting.length = 0;
+        waitingBuckets.delete(sourceKey);
+        waitingBuckets.add(targetKey);
+      }
+
       target.blockedUntil = Math.max(target.blockedUntil, source.blockedUntil);
       target.resetAt = Math.max(target.resetAt, source.resetAt);
       target.serverResetAt = maxOption(target.serverResetAt, source.serverResetAt);
       target.limit = Option.orElse(target.limit, () => source.limit);
       target.remaining = minOption(target.remaining, source.remaining);
 
-      for (const entry of MutableHashMap.values(active)) {
-        if (entry.key === sourceKey) entry.key = targetKey;
+      if (source.activePermits.size > 0) {
+        for (const entry of source.activePermits) {
+          entry.key = targetKey;
+          target.activePermits.add(entry);
+        }
+
+        source.activePermits.clear();
       }
 
       target.inFlight += source.inFlight;
       source.inFlight = 0;
-      MutableHashMap.remove(buckets, sourceKey);
+      buckets.delete(sourceKey);
       yield* cancelWake(WakeKey.Bucket({ key: sourceKey }));
 
       return target;
@@ -514,7 +665,7 @@ const makeCoordinator = Effect.fnUntraced(function* (
       }
 
       const hash = headers.bucket.value;
-      MutableHashMap.set(aliases, routeKey(permit.method, permit.route), hash);
+      aliases.set(routeKey(permit.method, permit.route), hash);
       const discovered = discoveredKey(permit.route, hash);
 
       if (discovered === initialKey) {
@@ -526,12 +677,7 @@ const makeCoordinator = Effect.fnUntraced(function* (
       return { key: discovered, bucket: target };
     });
 
-  const applyObservedHeaders = (
-    key: string,
-    bucket: Bucket,
-    headers: RateLimitHeaders,
-    now: number,
-  ): void => {
+  const applyObservedHeaders = (bucket: Bucket, headers: RateLimitHeaders, now: number): void => {
     bucket.lastUsedAt = now;
 
     if (bucket.resetAt > 0 && now >= bucket.resetAt) {
@@ -568,8 +714,10 @@ const makeCoordinator = Effect.fnUntraced(function* (
         ? Option.some(reported)
         : minOption(bucket.remaining, Option.some(reported));
 
-      for (const entry of MutableHashMap.values(active)) {
-        if (entry.key === key) entry.decremented = false;
+      if (bucket.activePermits.size > 0) {
+        for (const entry of bucket.activePermits) {
+          entry.decremented = false;
+        }
       }
     }
 
@@ -595,11 +743,13 @@ const makeCoordinator = Effect.fnUntraced(function* (
 
         if (headers.global) {
           globalBlockedUntil = Math.max(globalBlockedUntil, until);
+          wasGlobalBlocked = true;
+          yield* scheduleWake(WakeKey.Global(), globalBlockedUntil, now);
         } else if (Option.exists(headers.scope, (scope) => scope === "shared")) {
           const subkey = sublimitKey(permit.method, permit.route);
-          const previous = Option.getOrElse(MutableHashMap.get(sublimits, subkey), () => 0);
+          const previous = sublimits.get(subkey) ?? 0;
           const deadline = Math.max(previous, until);
-          MutableHashMap.set(sublimits, subkey, deadline);
+          sublimits.set(subkey, deadline);
           yield* scheduleWake(WakeKey.Sublimit({ key: subkey }), deadline, now);
         } else {
           bucket.blockedUntil = Math.max(bucket.blockedUntil, until);
@@ -621,40 +771,52 @@ const makeCoordinator = Effect.fnUntraced(function* (
   const handle = (command: Command) =>
     Command.$match(command, {
       Acquire: ({ waiter }) =>
-        Effect.sync(() => {
-          Option.match(provisionalKey(waiter.method, waiter.route), {
-            onNone: () => {
-              globalWaiting.push(waiter);
-            },
-            onSome: (provisional) => {
-              const key = Option.match(
-                MutableHashMap.get(aliases, routeKey(waiter.method, waiter.route)),
-                {
-                  onNone: () => provisional,
-                  onSome: (knownHash) => discoveredKey(waiter.route, knownHash),
-                },
-              );
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis;
 
-              getBucket(key).waiting.push(waiter);
-            },
-          });
+          if (waiter.route.rateLimit.kind === "None") {
+            globalWaiting.push(waiter);
+            yield* drainTarget(now, Option.none());
+
+            return;
+          }
+
+          const knownHash = aliases.get(routeKey(waiter.method, waiter.route));
+
+          const key =
+            knownHash !== undefined
+              ? discoveredKey(waiter.route, knownHash)
+              : Option.getOrElse(provisionalKey(waiter.method, waiter.route), () => "");
+
+          const bucket = getBucket(key);
+          bucket.waiting.push(waiter);
+          waitingBuckets.add(key);
+          yield* drainTarget(now, Option.some(key));
         }),
 
       RecordInvalidRequest: ({ reply }) =>
         Effect.gen(function* () {
-          invalidRequests[nextInvalidRequest] = yield* Clock.currentTimeMillis;
+          const now = yield* Clock.currentTimeMillis;
+          invalidRequests[nextInvalidRequest] = now;
           nextInvalidRequest = (nextInvalidRequest + 1) % invalidRequestLimit;
+
+          if (yield* hasInvalidRequestBlock(now)) {
+            wasInvalidBlocked = true;
+          }
+
           yield* Deferred.succeed(reply, undefined);
         }),
 
       Observe: ({ permit, headers, status, reply }) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
-          const activePermit = MutableHashMap.get(active, permit.id);
+          const activePermit = active.get(permit.id);
 
-          if (Option.isNone(activePermit)) {
+          if (activePermit === undefined) {
             if (status === 429 && headers.global) {
               globalBlockedUntil = Math.max(globalBlockedUntil, now + retryDelayMillis(headers));
+              wasGlobalBlocked = true;
+              yield* scheduleWake(WakeKey.Global(), globalBlockedUntil, now);
             }
 
             yield* Deferred.succeed(reply, undefined);
@@ -664,52 +826,99 @@ const makeCoordinator = Effect.fnUntraced(function* (
 
           release(permit.id, now);
 
-          const { key, bucket } = yield* resolveObservedBucket(
-            activePermit.value.key,
-            permit,
-            headers,
-          );
+          const { key, bucket } = yield* resolveObservedBucket(activePermit.key, permit, headers);
 
-          applyObservedHeaders(key, bucket, headers, now);
+          applyObservedHeaders(bucket, headers, now);
           yield* applyObservedStatus(bucket, permit, headers, status, now);
           yield* Deferred.succeed(reply, undefined);
+
+          if (bucket.waiting.length > 0) {
+            yield* drainTarget(now, Option.some(key));
+          } else {
+            yield* scheduleBucketEvictionIfIdle(bucket, now);
+          }
         }),
 
       Release: ({ id, reply }) =>
         Effect.gen(function* () {
-          release(id, yield* Clock.currentTimeMillis);
+          const now = yield* Clock.currentTimeMillis;
+          const releasedKey = release(id, now);
           yield* Deferred.succeed(reply, undefined);
+
+          if (Option.isSome(releasedKey)) {
+            const bucket = buckets.get(releasedKey.value);
+
+            if (bucket !== undefined) {
+              if (bucket.waiting.length > 0) {
+                yield* drainTarget(now, releasedKey);
+              } else {
+                yield* scheduleBucketEvictionIfIdle(bucket, now);
+              }
+            }
+          }
         }),
 
       Cancel: ({ id }) =>
         Effect.gen(function* () {
-          removeWaiting(id);
-          release(id, yield* Clock.currentTimeMillis, true);
+          const now = yield* Clock.currentTimeMillis;
+          const removedWaitingKey = yield* removeWaiting(id);
+          const releasedKey = release(id, now, true);
+          const affectedKey = Option.orElse(releasedKey, () => removedWaitingKey);
+
+          if (Option.isSome(affectedKey)) {
+            const bucket = buckets.get(affectedKey.value);
+
+            if (bucket !== undefined) {
+              if (bucket.waiting.length > 0) {
+                yield* drainTarget(now, affectedKey);
+              } else {
+                yield* scheduleBucketEvictionIfIdle(bucket, now);
+              }
+            }
+          }
         }),
 
       Wake: ({ key, deadline }) =>
-        Effect.sync(() => {
-          if (
-            !Option.exists(MutableHashMap.get(wakes, key), (wake) => wake.deadline === deadline)
-          ) {
+        Effect.gen(function* () {
+          const mapKey = wakeMapKey(key);
+          const existing = wakes.get(mapKey);
+
+          if (existing === undefined || existing.deadline !== deadline) {
             return;
           }
 
-          MutableHashMap.remove(wakes, key);
+          wakes.delete(mapKey);
+          const now = yield* Clock.currentTimeMillis;
 
-          if (
-            WakeKey.$is("Sublimit")(key) &&
-            Option.exists(MutableHashMap.get(sublimits, key.key), (until) => until <= deadline)
-          ) {
-            MutableHashMap.remove(sublimits, key.key);
-          }
+          yield* WakeKey.$match(key, {
+            Evict: () => {
+              nextEvictDeadline = 0;
+
+              return evictIdleBuckets(now);
+            },
+            InvalidRequests: () => drainAll(now),
+            Global: () => drainAll(now),
+            Bucket: ({ key: bucketKey }) => drainTarget(now, Option.some(bucketKey)),
+            Sublimit: ({ key: subkey }) => {
+              const until = sublimits.get(subkey);
+
+              if (until !== undefined && until <= deadline) {
+                sublimits.delete(subkey);
+              }
+
+              return drainAll(now);
+            },
+          });
         }),
-    }).pipe(Effect.andThen(drain));
+    });
 
   const actor = yield* Effect.gen(function* () {
     while (true) {
-      const command = yield* Queue.take(inbox);
-      yield* handle(command);
+      const batch = yield* Queue.takeAll(inbox);
+
+      for (const command of batch) {
+        yield* handle(command);
+      }
     }
   }).pipe(Effect.forkScoped);
 
@@ -746,7 +955,8 @@ const makeCoordinator = Effect.fnUntraced(function* (
     Effect.gen(function* () {
       if (closed) return yield* Effect.interrupt;
 
-      const id = yield* Ref.updateAndGet(ids, (n) => n + 1);
+      nextId += 1;
+      const id = nextId;
       const reply = yield* Deferred.make<Option.Option<Permit>>();
       const waiter: Waiter = { id, method, route, reply };
       pendingAcquires.add(reply);
@@ -805,7 +1015,13 @@ const makeCoordinator = Effect.fnUntraced(function* (
   };
 
   const observe = (permit: Permit, headers: RateLimitHeaders, status: number) =>
-    sendAck((reply) => Command.Observe({ permit, headers, status, reply }));
+    sendAck((reply) => Command.Observe({ permit, headers, status, reply })).pipe(
+      Effect.andThen(
+        Effect.sync(() => {
+          observedPermits.add(permit);
+        }),
+      ),
+    );
 
   const releasePermit = (permit: Permit) =>
     sendAck((reply) => Command.Release({ id: permit.id, reply }));
@@ -823,7 +1039,10 @@ const makeCoordinator = Effect.fnUntraced(function* (
           Effect.ensuring(
             Option.match(permit, {
               onNone: () => Effect.void,
-              onSome: releasePermit,
+              onSome: (granted) =>
+                Effect.suspend(() =>
+                  observedPermits.has(granted) ? Effect.void : releasePermit(granted),
+                ),
             }),
           ),
         );
@@ -892,8 +1111,14 @@ export class InvalidGlobalRateLimitError extends Data.TaggedError("InvalidGlobal
  * Fails in the Effect error channel with {@link InvalidRequestLimitError} if `limit` is not
  * an integer in `[1, 9_999]`.
  */
+const isValidInvalidRequestLimit = Schema.is(
+  Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 9_999 })),
+);
+
+const isValidGlobalRateLimit = Schema.is(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)));
+
 export const makeWithInvalidRequestLimit = (limit: number) =>
-  Number.isSafeInteger(limit) && limit >= 1 && limit < 10_000
+  isValidInvalidRequestLimit(limit)
     ? makeCoordinator(limit, DEFAULT_GLOBAL_RATE_LIMIT)
     : Effect.fail(new InvalidRequestLimitError({ limit }));
 
@@ -908,15 +1133,11 @@ export const makeWithOptions = (options: RateLimitCoordinatorOptions = {}) =>
     const invalidRequestLimit = options.invalidRequestLimit ?? DEFAULT_INVALID_REQUEST_LIMIT;
     const globalLimit = options.globalLimit ?? DEFAULT_GLOBAL_RATE_LIMIT;
 
-    if (
-      !Number.isSafeInteger(invalidRequestLimit) ||
-      invalidRequestLimit < 1 ||
-      invalidRequestLimit >= 10_000
-    ) {
+    if (!isValidInvalidRequestLimit(invalidRequestLimit)) {
       return yield* new InvalidRequestLimitError({ limit: invalidRequestLimit });
     }
 
-    if (!Number.isSafeInteger(globalLimit) || globalLimit < 1) {
+    if (!isValidGlobalRateLimit(globalLimit)) {
       return yield* new InvalidGlobalRateLimitError({ limit: globalLimit });
     }
 

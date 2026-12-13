@@ -7,7 +7,6 @@ import {
   Command,
   createInteractionHttpHandler,
   InteractionResponse,
-  type InteractionResponseInput,
   InteractionRouter,
   type MultipartInteractionResponse,
   SlashCommand,
@@ -43,7 +42,7 @@ describe("SlashCommand type-level inference", () => {
   });
 });
 
-describe("InteractionResponse files and builder overloads", () => {
+describe("InteractionResponse files and builder constructors", () => {
   test("preserves narrowed JSON return types when files are omitted and widens when files or MessageBuilder are passed", () => {
     const file: UploadFile = {
       filename: "report.txt",
@@ -56,18 +55,13 @@ describe("InteractionResponse files and builder overloads", () => {
       InteractionResponse.ephemeral({ content: "Hidden" }),
     ).type.toBe<ChannelMessageResponseBody>();
 
-    expect(InteractionResponse.reply({ content: "With file", files: [file] })).type.toBe<
+    expect(InteractionResponse.replyWithFiles({ content: "With file", files: [file] })).type.toBe<
       ChannelMessageResponseBody | MultipartInteractionResponse
     >();
-    expect(InteractionResponse.ephemeral({ content: "Secret file", files: [file] })).type.toBe<
-      ChannelMessageResponseBody | MultipartInteractionResponse
-    >();
-    expect(InteractionResponse.reply(MessageBuilder.content("From builder"))).type.toBe<
-      ChannelMessageResponseBody | MultipartInteractionResponse
-    >();
-
-    const dynamicInput: InteractionResponseInput = MessageBuilder.content("Dynamic");
-    expect(InteractionResponse.reply(dynamicInput)).type.toBe<
+    expect(
+      InteractionResponse.ephemeralWithFiles({ content: "Secret file", files: [file] }),
+    ).type.toBe<ChannelMessageResponseBody | MultipartInteractionResponse>();
+    expect(InteractionResponse.replyMessage(MessageBuilder.content("From builder"))).type.toBe<
       ChannelMessageResponseBody | MultipartInteractionResponse
     >();
 
@@ -81,7 +75,7 @@ describe("InteractionResponse files and builder overloads", () => {
   });
 });
 
-describe("WebFetchHandler requestLayer/requestContext mutual exclusion and codec", () => {
+describe("WebFetchHandler explicit constructors and codec", () => {
   class ReqSvc extends Context.Service<ReqSvc, { readonly id: string }>()("typetest/ReqSvc") {}
 
   const router = InteractionRouter.make({
@@ -100,8 +94,8 @@ describe("WebFetchHandler requestLayer/requestContext mutual exclusion and codec
 
   const runtime = ManagedRuntime.make(Layer.empty);
 
-  test("accepts fastInteractionCodec for codec across worker, make, and fromRuntime", () => {
-    expect(WebFetchHandler.worker).type.toBeCallableWith({
+  test("accepts fastInteractionCodec for codec across worker, make, and fromRuntime constructors", () => {
+    expect(WebFetchHandler.workerWithRuntimeContext).type.toBeCallableWith({
       publicKey: (_env: { readonly PUBLIC_KEY: string }) => _env.PUBLIC_KEY,
       router,
       codec: fastInteractionCodec,
@@ -109,7 +103,7 @@ describe("WebFetchHandler requestLayer/requestContext mutual exclusion and codec
       requestContext: () => Context.make(ReqSvc, { id: "worker" }),
     });
 
-    expect(WebFetchHandler.make).type.toBeCallableWith({
+    expect(WebFetchHandler.makeWithRuntimeContext).type.toBeCallableWith({
       publicKey: "00".repeat(32),
       router,
       codec: fastInteractionCodec,
@@ -123,26 +117,24 @@ describe("WebFetchHandler requestLayer/requestContext mutual exclusion and codec
       codec: fastInteractionCodec,
     });
 
-    expect(WebFetchHandler.fromRuntime).type.toBeCallableWith(httpHandler, runtime, {
-      requestContext: () => Context.make(ReqSvc, { id: "fromRuntime" }),
-    });
+    expect(WebFetchHandler.fromRuntimeWithContext).type.toBeCallableWith(httpHandler, runtime, () =>
+      Context.make(ReqSvc, { id: "fromRuntime" }),
+    );
   });
 
-  test("rejects mutually exclusive requestLayer and requestContext on worker, make, and fromRuntime", () => {
-    expect(WebFetchHandler.worker).type.not.toBeCallableWith({
+  test("rejects mismatched requestLayer and requestContext options on explicit runtime constructors", () => {
+    expect(WebFetchHandler.workerWithRuntimeLayer).type.not.toBeCallableWith({
       publicKey: (_env: { readonly PUBLIC_KEY: string }) => _env.PUBLIC_KEY,
       router,
       runtime,
-      requestLayer: () => Layer.succeed(ReqSvc, { id: "layer" }),
       requestContext: () => Context.make(ReqSvc, { id: "context" }),
     });
 
-    expect(WebFetchHandler.make).type.not.toBeCallableWith({
+    expect(WebFetchHandler.makeWithRuntimeContext).type.not.toBeCallableWith({
       publicKey: "00".repeat(32),
       router,
       runtime,
       requestLayer: () => Layer.succeed(ReqSvc, { id: "layer" }),
-      requestContext: () => Context.make(ReqSvc, { id: "context" }),
     });
 
     const httpHandler = createInteractionHttpHandler({
@@ -150,9 +142,10 @@ describe("WebFetchHandler requestLayer/requestContext mutual exclusion and codec
       router,
     });
 
-    expect(WebFetchHandler.fromRuntime).type.not.toBeCallableWith(httpHandler, runtime, {
-      requestLayer: () => Layer.succeed(ReqSvc, { id: "layer" }),
-      requestContext: () => Context.make(ReqSvc, { id: "context" }),
-    });
+    expect(WebFetchHandler.fromRuntimeWithLayer).type.not.toBeCallableWith(
+      httpHandler,
+      runtime,
+      () => Context.make(ReqSvc, { id: "context" }),
+    );
   });
 });

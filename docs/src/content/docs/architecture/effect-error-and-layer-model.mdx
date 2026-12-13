@@ -1,13 +1,13 @@
 ---
 title: Effect Error & Layer Model
-description: How Effecord models Discord services as Effect v4 Context.Services, composable Layers, and typed TaggedErrors.
+description: How effecord models Discord services as Effect v4 Context.Services, composable Layers, and typed TaggedErrors.
 ---
 
-Effecord is built natively on **Effect v4** (`effect` `^4.1.7`). Every runtime capability is a `Context.Service`, every dependency graph is a `Layer`, and every expected failure is a typed `TaggedError`.
+effecord is built natively on **Effect v4** (`effect` `^4.1.7`). Every runtime capability is a `Context.Service`, every dependency graph is a `Layer`, and every expected failure is a typed `TaggedError`.
 
 ## Services & Layers
 
-Instead of mutating global singletons or class instances with hidden state, Effecord separates service interfaces from implementations:
+Instead of mutating global singletons or class instances with hidden state, effecord separates service interfaces from implementations:
 
 | Service | Subpath | Default Layer | Swappable Alternatives |
 | :--- | :--- | :--- | :--- |
@@ -26,7 +26,7 @@ import { Layer, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { DiscordClient, GatewayIntentBitSet, ShardStateStore } from "effecord";
 
-const live = DiscordClient.layer({
+const live = DiscordClient.layerWithCache({
   token: Redacted.make(process.env.DISCORD_TOKEN ?? ""),
   intents: GatewayIntentBitSet.of("Guilds", "GuildMessages"),
   shardState: ShardStateStore.redis(Bun.redis),
@@ -41,7 +41,7 @@ const live = DiscordClient.layer({
 
 ## Typed Errors (`TaggedError` vs. Sync Throws)
 
-Effecord **never** hides expected operational failures behind untyped runtime throws:
+effecord **never** hides expected operational failures behind untyped runtime throws:
 
 - **REST errors:** `DiscordApiError` (`status`, `method`, `route`, `body` with `code`, `message`, `errors`, `retryAfter`, `global`), `InvalidRestOptionsError`, `InvalidGlobalRateLimitError`, `InvalidRequestLimitError`, plus `HttpClientError` and `Schema.SchemaError`.
 - **Gateway errors:** `GatewaySocketError`, `GatewayFatalClose`, `GatewayZombieConnection`, `GatewaySendError`, `GatewayConfigurationError`, `GatewayDiscoveryError`, `GatewayDecodeError`, `GatewayDecompressionError`, `ChunkGuildTimeoutError`.
@@ -61,7 +61,7 @@ const sendGreeting = (channelId: ChannelId) =>
     const rest = yield* DiscordRest;
     return yield* rest.messages.create({
       channelId,
-      body: { content: "Hello from Effecord!" },
+      body: { content: "Hello from effecord!" },
     });
   }).pipe(
     Effect.catchTag("DiscordApiError", (err) =>

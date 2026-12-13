@@ -66,6 +66,9 @@ import {
   unfurledMedia,
   userDefaultValue,
   userSelect,
+  validateMessageComponent,
+  validateMessageComponents,
+  validateModalComponent,
   withAccentColor,
 } from "#builders";
 import { ChannelId } from "#model/channel";
@@ -111,21 +114,23 @@ describe("Components V1 constructors", () => {
     const skuId = Schema.decodeSync(SkuId)("999999999999999999");
     const emojiId = Schema.decodeSync(EmojiId)("888888888888888888");
 
-    const row = actionRow(
-      primaryButton({
-        customId: "primary",
-        label: "Primary",
-        emoji: unicodeComponentEmoji("🔥"),
-      }),
-      secondaryButton({
-        customId: "secondary",
-        label: "Secondary",
-        emoji: customComponentEmoji(emojiId, { name: "blob", animated: true }),
-      }),
-      successButton({ customId: "success", label: "Success", disabled: true }),
-      dangerButton({ customId: "danger", label: "Danger", emoji: "⚠️" }),
-      linkButton({ url: "https://example.com", label: "Docs", id: 12 }),
-    );
+    const row = actionRow({
+      components: [
+        primaryButton({
+          customId: "primary",
+          label: "Primary",
+          emoji: unicodeComponentEmoji("🔥"),
+        }),
+        secondaryButton({
+          customId: "secondary",
+          label: "Secondary",
+          emoji: customComponentEmoji(emojiId, { name: "blob", animated: true }),
+        }),
+        successButton({ customId: "success", label: "Success", disabled: true }),
+        dangerButton({ customId: "danger", label: "Danger", emoji: "⚠️" }),
+        linkButton({ url: "https://example.com", label: "Docs", id: 12 }),
+      ],
+    });
 
     const wire = Schema.encodeUnknownSync(MessageComponent)(row);
 
@@ -163,8 +168,12 @@ describe("Components V1 constructors", () => {
     const unifiedPremium = button({ style: ButtonStyle.enums.Premium, skuId });
 
     expect(
-      roundTripMessage(actionRow(unifiedInteractive, unifiedLink, premium, unifiedPremium)),
-    ).toEqual(actionRow(unifiedInteractive, unifiedLink, premium, unifiedPremium));
+      roundTripMessage(
+        actionRow({ components: [unifiedInteractive, unifiedLink, premium, unifiedPremium] }),
+      ),
+    ).toEqual(
+      actionRow({ components: [unifiedInteractive, unifiedLink, premium, unifiedPremium] }),
+    );
   });
 
   test("constructs and round-trips string and entity select menus", () => {
@@ -180,7 +189,13 @@ describe("Components V1 constructors", () => {
       maxValues: 2,
       required: true,
       options: [
-        selectOption("Ant", "ant", { description: "Tiny", emoji: "🐜", default: true }),
+        selectOption({
+          label: "Ant",
+          value: "ant",
+          description: "Tiny",
+          emoji: "🐜",
+          default: true,
+        }),
         selectOption({ label: "Moth", value: "moth" }),
       ],
     });
@@ -197,7 +212,7 @@ describe("Components V1 constructors", () => {
 
     const mntSelect = mentionableSelect({
       customId: "mentionables",
-      defaultValues: [selectDefaultValue(rawSnowflake, "user")],
+      defaultValues: [selectDefaultValue({ id: rawSnowflake, type: "user" })],
     });
 
     const chSelect = channelSelect({
@@ -207,12 +222,14 @@ describe("Components V1 constructors", () => {
     });
 
     for (const select of [strSelect, usrSelect, rlSelect, mntSelect, chSelect]) {
-      const row = actionRow(select);
+      const row = actionRow({ components: [select] });
 
       expect(roundTripMessage(row)).toEqual(row);
     }
 
-    const encodedChannel = Schema.encodeUnknownSync(MessageComponent)(actionRow(chSelect));
+    const encodedChannel = Schema.encodeUnknownSync(MessageComponent)(
+      actionRow({ components: [chSelect] }),
+    );
 
     expect(encodedChannel).toEqual({
       type: 1,
@@ -251,7 +268,12 @@ describe("Components V1 constructors", () => {
     expect(longInput.style).toBe(2);
     expect(explicitInput.style).toBe(1);
 
-    const wrappedText = label("Biography", longInput, { description: "Tell us more", id: 9 });
+    const wrappedText = label({
+      label: "Biography",
+      component: longInput,
+      description: "Tell us more",
+      id: 9,
+    });
 
     const wrappedUpload = label({
       label: "Resume",
@@ -264,29 +286,32 @@ describe("Components V1 constructors", () => {
       }),
     });
 
-    const wrappedRadio = label(
-      "Class",
-      radioGroup({
+    const wrappedRadio = label({
+      label: "Class",
+      component: radioGroup({
         customId: "class",
         required: true,
         options: [
-          radioOption("warrior", "Warrior", { description: "Melee", default: true }),
+          radioOption({ value: "warrior", label: "Warrior", description: "Melee", default: true }),
           radioOption({ value: "mage", label: "Mage" }),
         ],
       }),
-    );
+    });
 
-    const wrappedCheckboxGroup = label(
-      "Days",
-      checkboxGroup({
+    const wrappedCheckboxGroup = label({
+      label: "Days",
+      component: checkboxGroup({
         customId: "days",
         minValues: 1,
         maxValues: 3,
-        options: [checkboxOption("mon", "Monday", { default: true })],
+        options: [checkboxOption({ value: "mon", label: "Monday", default: true })],
       }),
-    );
+    });
 
-    const wrappedCheckbox = label("Confirm", checkbox({ customId: "confirm", default: true }));
+    const wrappedCheckbox = label({
+      label: "Confirm",
+      component: checkbox({ customId: "confirm", default: true }),
+    });
 
     for (const modalItem of [
       wrappedText,
@@ -317,13 +342,17 @@ describe("Components V1 constructors", () => {
 
 describe("Components V2 constructors", () => {
   test("builds and round-trips full Components V2 containers, sections, galleries, files, and separators", () => {
-    const thumb = thumbnail("https://example.com/thumb.webp", {
+    const thumb = thumbnail({
+      media: "https://example.com/thumb.webp",
       description: "Preview",
       spoiler: false,
       id: 11,
     });
 
-    const secThumb = section(thumb, "# Title", textDisplay("Subtitle", { id: 12 }));
+    const secThumb = section({
+      accessory: thumb,
+      components: ["# Title", textDisplay({ content: "Subtitle", id: 12 })],
+    });
 
     const secButton = section({
       id: 13,
@@ -331,15 +360,19 @@ describe("Components V2 constructors", () => {
       accessory: primaryButton({ customId: "act", label: "Act" }),
     });
 
-    const gallery = mediaGallery(
-      "https://example.com/one.png",
-      mediaGalleryItem(unfurledMedia({ url: "https://example.com/two.png" }), {
-        description: null,
-        spoiler: true,
-      }),
-    );
+    const gallery = mediaGallery({
+      items: [
+        "https://example.com/one.png",
+        mediaGalleryItem({
+          media: unfurledMedia({ url: "https://example.com/two.png" }),
+          description: null,
+          spoiler: true,
+        }),
+      ],
+    });
 
-    const attachedFile = file(attachmentMedia("report.pdf"), {
+    const attachedFile = file({
+      file: attachmentMedia("report.pdf"),
       spoiler: true,
       name: "report.pdf",
       size: 2048,
@@ -350,8 +383,8 @@ describe("Components V2 constructors", () => {
     const sepLarge = largeSeparator({ divider: false, id: 15 });
     const sepDefault = separator();
 
-    const tree = container(
-      [
+    const tree = container({
+      components: [
         textDisplay("# Container Header"),
         secThumb,
         secButton,
@@ -360,10 +393,12 @@ describe("Components V2 constructors", () => {
         sepSmall,
         sepLarge,
         sepDefault,
-        actionRow([secondaryButton({ customId: "done", label: "Done" })], { id: 16 }),
+        actionRow({ components: [secondaryButton({ customId: "done", label: "Done" })], id: 16 }),
       ],
-      { accentColor: 0x5865f2, spoiler: false, id: 1 },
-    );
+      accentColor: 0x5865f2,
+      spoiler: false,
+      id: 1,
+    });
 
     const wire = Schema.encodeUnknownSync(MessageComponent)(tree);
 
@@ -390,7 +425,7 @@ describe("Components V2 constructors", () => {
     expect(disabledBtn.disabled).toBe(true);
     expect(disabledBtn.id).toBe(5);
 
-    const baseRow = Components.actionRow(baseBtn);
+    const baseRow = Components.actionRow({ components: [baseBtn] });
 
     const grownRow = pipe(
       baseRow,
@@ -402,17 +437,17 @@ describe("Components V2 constructors", () => {
     expect(baseRow.components).toHaveLength(1);
     expect(grownRow.components).toHaveLength(2);
 
-    const baseSection = Components.section(
-      Components.thumbnail("https://example.com/a.png"),
-      "First",
-    );
+    const baseSection = Components.section({
+      accessory: Components.thumbnail("https://example.com/a.png"),
+      components: ["First"],
+    });
 
     const grownSection = pipe(baseSection, Components.addSectionTexts("Second"));
 
     expect(baseSection.components).toHaveLength(1);
     expect(grownSection.components).toHaveLength(2);
 
-    const baseGallery = Components.mediaGallery("https://example.com/1.png");
+    const baseGallery = Components.mediaGallery({ items: ["https://example.com/1.png"] });
     const grownGallery = pipe(baseGallery, Components.addMediaItems("https://example.com/2.png"));
 
     expect(baseGallery.items).toHaveLength(1);
@@ -420,12 +455,12 @@ describe("Components V2 constructors", () => {
 
     const baseSelect = Components.stringSelect({
       customId: "s",
-      options: [Components.selectOption("A", "a")],
+      options: [Components.selectOption({ label: "A", value: "a" })],
     });
 
     const updatedSelect = pipe(
       baseSelect,
-      Components.addSelectOptions(Components.selectOption("B", "b")),
+      Components.addSelectOptions(Components.selectOption({ label: "B", value: "b" })),
       Components.withPlaceholder("Choose"),
       Components.withMinValues(1),
       Components.withMaxValues(2),
@@ -440,7 +475,7 @@ describe("Components V2 constructors", () => {
     expect(updatedSelect.maxValues).toBe(2);
     expect(updatedSelect.required).toBe(true);
 
-    const baseContainer = Components.container([Components.textDisplay("Top")]);
+    const baseContainer = Components.container({ components: [Components.textDisplay("Top")] });
 
     const updatedContainer = pipe(
       baseContainer,
@@ -472,24 +507,26 @@ describe("Components V2 constructors", () => {
     const usrSel = userSelect({ customId: "u" });
     const thumb = thumbnail("https://example.com/t.png");
 
-    const row5 = actionRow(b1, b2, b3, b4, b5);
-    const selectRow = actionRow(usrSel);
-    const sec3 = section(thumb, "1", "2", "3");
+    const row5 = actionRow({ components: [b1, b2, b3, b4, b5] });
+    const selectRow = actionRow({ components: [usrSel] });
+    const sec3 = section({ accessory: thumb, components: ["1", "2", "3"] });
 
-    const gallery10 = mediaGallery(
-      "https://example.com/1.png",
-      "https://example.com/2.png",
-      "https://example.com/3.png",
-      "https://example.com/4.png",
-      "https://example.com/5.png",
-      "https://example.com/6.png",
-      "https://example.com/7.png",
-      "https://example.com/8.png",
-      "https://example.com/9.png",
-      "https://example.com/10.png",
-    );
+    const gallery10 = mediaGallery({
+      items: [
+        "https://example.com/1.png",
+        "https://example.com/2.png",
+        "https://example.com/3.png",
+        "https://example.com/4.png",
+        "https://example.com/5.png",
+        "https://example.com/6.png",
+        "https://example.com/7.png",
+        "https://example.com/8.png",
+        "https://example.com/9.png",
+        "https://example.com/10.png",
+      ],
+    });
 
-    const opt = selectOption("Opt", "opt");
+    const opt = selectOption({ label: "Opt", value: "opt" });
 
     const select25 = stringSelect({
       customId: "sel25",
@@ -531,8 +568,8 @@ describe("Components V2 constructors", () => {
     expectTypeOf(select25).toExtend<StringSelectComponent>();
     expectTypeOf(select25).toExtend<BoundedStringSelect>();
 
-    const rOpt = radioOption("a", "A");
-    const cOpt = checkboxOption("a", "A");
+    const rOpt = radioOption({ value: "a", label: "A" });
+    const cOpt = checkboxOption({ value: "a", label: "A" });
 
     expect(
       radioGroup({
@@ -555,9 +592,9 @@ describe("Components V2 constructors", () => {
       }).fileTypes,
     ).toHaveLength(10);
 
-    expect(container([], { accentColor: 0 }).accentColor).toBe(0);
-    expect(container([], { accentColor: 0xffffff }).accentColor).toBe(0xffffff);
-    expect(container([], { accentColor: null }).accentColor).toBeNull();
+    expect(container({ components: [], accentColor: 0 }).accentColor).toBe(0);
+    expect(container({ components: [], accentColor: 0xffffff }).accentColor).toBe(0xffffff);
+    expect(container({ components: [], accentColor: null }).accentColor).toBeNull();
 
     const dynamicButtons: ReadonlyArray<typeof b1> = [b1];
     const dynamicTexts: ReadonlyArray<string> = ["a"];
@@ -572,47 +609,33 @@ describe("Components V2 constructors", () => {
     const plainSelect: StringSelectComponent = select25;
 
     const rejectInvalidCalls = () => {
-      // @ts-expect-error - empty actionRow rejected
-      actionRow();
-      // @ts-expect-error - empty array actionRow rejected
-      actionRow([]);
       // @ts-expect-error - empty options actionRow rejected
       actionRow({ components: [] });
-      // @ts-expect-error - 6th button rejected in variadic actionRow
-      actionRow(b1, b2, b3, b4, b5, b6);
-      // @ts-expect-error - 6th button rejected in array actionRow
-      actionRow([b1, b2, b3, b4, b5, b6]);
       // @ts-expect-error - 6th button rejected in options actionRow
       actionRow({ components: [b1, b2, b3, b4, b5, b6] });
-      // @ts-expect-error - cannot mix button and select in variadic actionRow
-      actionRow(b1, usrSel);
-      // @ts-expect-error - cannot mix select and button in variadic actionRow
-      actionRow(usrSel, b1);
-      // @ts-expect-error - cannot mix button and select in array actionRow
-      actionRow([b1, usrSel]);
+      // @ts-expect-error - cannot mix button and select in actionRow
+      actionRow({ components: [b1, usrSel] });
+      // @ts-expect-error - cannot mix select and button in actionRow
+      actionRow({ components: [usrSel, b1] });
       // @ts-expect-error - cannot pass two selects in actionRow
-      actionRow(usrSel, usrSel);
-      // @ts-expect-error - cannot pass two selects in array actionRow
-      actionRow([usrSel, usrSel]);
+      actionRow({ components: [usrSel, usrSel] });
       // @ts-expect-error - dynamic array rejected by strict actionRow (use actionRowOf)
-      actionRow(dynamicButtons);
+      actionRow({ components: dynamicButtons });
 
       // @ts-expect-error - piped addRowComponents exceeding 5 rejected
       pipe(row5, addRowComponents(b6));
       // @ts-expect-error - piped addRowComponents adding multiple pushing over 5 rejected
-      pipe(actionRow(b1, b2, b3), addRowComponents(b4, b5, b6));
+      pipe(actionRow({ components: [b1, b2, b3] }), addRowComponents(b4, b5, b6));
       // @ts-expect-error - cannot append a select menu to a button row
-      pipe(actionRow(b1), addRowComponents(usrSel));
+      pipe(actionRow({ components: [b1] }), addRowComponents(usrSel));
       // @ts-expect-error - cannot append a button to a select row
       pipe(selectRow, addRowComponents(b1));
       // @ts-expect-error - plain dynamic ActionRowComponent rejected by strict addRowComponents
       pipe(plainRow, addRowComponents(b1));
 
       // @ts-expect-error - 0 section texts rejected
-      section(thumb);
-      // @ts-expect-error - 4th section text rejected (variadic)
-      section(thumb, "1", "2", "3", "4");
-      // @ts-expect-error - 4th section text rejected (options)
+      section({ components: [], accessory: thumb });
+      // @ts-expect-error - 4th section text rejected
       section({ components: ["1", "2", "3", "4"], accessory: thumb });
       // @ts-expect-error - dynamic array rejected by strict section (use sectionOf)
       section({ components: dynamicTexts, accessory: thumb });
@@ -622,10 +645,8 @@ describe("Components V2 constructors", () => {
       pipe(plainSection, addSectionTexts("4"));
 
       // @ts-expect-error - 0 mediaGallery items rejected
-      mediaGallery();
-      // @ts-expect-error - 11th mediaGallery item rejected (variadic)
-      mediaGallery("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11");
-      // @ts-expect-error - 11th mediaGallery item rejected (options)
+      mediaGallery({ items: [] });
+      // @ts-expect-error - 11th mediaGallery item rejected
       mediaGallery({ items: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"] });
       // @ts-expect-error - dynamic array rejected by strict mediaGallery (use mediaGalleryOf)
       mediaGallery({ items: dynamicGallery });
@@ -704,11 +725,11 @@ describe("Components V2 constructors", () => {
       fileUpload({ customId: "fdyn", fileTypes: dynamicFileTypes });
 
       // @ts-expect-error - negative accentColor rejected
-      container([], { accentColor: -1 });
+      container({ components: [], accentColor: -1 });
       // @ts-expect-error - > 0xffffff accentColor rejected
-      container([], { accentColor: 0x1_000_000 });
+      container({ components: [], accentColor: 0x1_000_000 });
       // @ts-expect-error - non-integer accentColor rejected
-      container([], { accentColor: 12.5 });
+      container({ components: [], accentColor: 12.5 });
       // @ts-expect-error - > 0xffffff accentColor rejected in withAccentColor
       withAccentColor(0x1_000_000);
     };
@@ -723,9 +744,9 @@ describe("Components V2 constructors", () => {
 
     const buttons3 = buttons6.slice(0, 3);
 
-    expect(Result.isSuccess(actionRowOf(buttons3))).toBe(true);
-    expect(Result.isFailure(actionRowOf(buttons6))).toBe(true);
-    expect(Result.isFailure(actionRowOf([]))).toBe(true);
+    expect(Result.isSuccess(actionRowOf({ components: buttons3 }))).toBe(true);
+    expect(Result.isFailure(actionRowOf({ components: buttons6 }))).toBe(true);
+    expect(Result.isFailure(actionRowOf({ components: [] }))).toBe(true);
     expect(
       Result.isFailure(
         actionRowOf({
@@ -734,10 +755,12 @@ describe("Components V2 constructors", () => {
       ),
     ).toBe(true);
 
-    const row2 = actionRow(
-      primaryButton({ customId: "x1", label: "X1" }),
-      primaryButton({ customId: "x2", label: "X2" }),
-    );
+    const row2 = actionRow({
+      components: [
+        primaryButton({ customId: "x1", label: "X1" }),
+        primaryButton({ customId: "x2", label: "X2" }),
+      ],
+    });
 
     const dynamicButtons4 = buttons6.slice(0, 4);
 
@@ -747,13 +770,15 @@ describe("Components V2 constructors", () => {
 
     const thumb = thumbnail("https://example.com/t.png");
 
-    expect(Result.isSuccess(sectionOf(thumb, "one", "two"))).toBe(true);
-    expect(Result.isFailure(sectionOf(thumb))).toBe(true);
+    expect(Result.isSuccess(sectionOf({ accessory: thumb, components: ["one", "two"] }))).toBe(
+      true,
+    );
+    expect(Result.isFailure(sectionOf({ accessory: thumb, components: [] }))).toBe(true);
     expect(
       Result.isFailure(sectionOf({ components: ["1", "2", "3", "4"], accessory: thumb })),
     ).toBe(true);
 
-    const sec2 = section(thumb, "one", "two");
+    const sec2 = section({ accessory: thumb, components: ["one", "two"] });
 
     expect(Result.isSuccess(addSectionTextsOf("three")(sec2))).toBe(true);
     expect(Result.isFailure(addSectionTextsOf("three", "four")(sec2))).toBe(true);
@@ -761,17 +786,20 @@ describe("Components V2 constructors", () => {
     const urls10 = Array.from({ length: 10 }, (_, i) => `https://example.com/${i}.png`);
     const urls11 = [...urls10, "https://example.com/10.png"];
 
-    expect(Result.isSuccess(mediaGalleryOf(...urls10))).toBe(true);
-    expect(Result.isFailure(mediaGalleryOf())).toBe(true);
+    expect(Result.isSuccess(mediaGalleryOf({ items: urls10 }))).toBe(true);
+    expect(Result.isFailure(mediaGalleryOf({ items: [] }))).toBe(true);
     expect(Result.isFailure(mediaGalleryOf({ items: urls11 }))).toBe(true);
 
-    const gal8 = mediaGallery("1", "2", "3", "4", "5", "6", "7", "8");
+    const gal8 = mediaGallery({ items: ["1", "2", "3", "4", "5", "6", "7", "8"] });
 
     expect(Result.isSuccess(addMediaItemsOf("9", "10")(gal8))).toBe(true);
     expect(Result.isFailure(addMediaItemsOf("9", "10", "11")(gal8))).toBe(true);
 
-    const options25 = Array.from({ length: 25 }, (_, i) => selectOption(`L${i}`, `v${i}`));
-    const options26 = [...options25, selectOption("L25", "v25")];
+    const options25 = Array.from({ length: 25 }, (_, i) =>
+      selectOption({ label: `L${i}`, value: `v${i}` }),
+    );
+
+    const options26 = [...options25, selectOption({ label: "L25", value: "v25" })];
 
     expect(Result.isSuccess(stringSelectOf({ customId: "ok", options: options25 }))).toBe(true);
     expect(Result.isFailure(stringSelectOf({ customId: "empty", options: [] }))).toBe(true);
@@ -781,7 +809,7 @@ describe("Components V2 constructors", () => {
 
     const sel24 = stringSelect({
       customId: "s24",
-      options: [selectOption("A", "a")],
+      options: [selectOption({ label: "A", value: "a" })],
     });
 
     expect(Result.isSuccess(addSelectOptionsOf(...options25.slice(0, 24))(sel24))).toBe(true);
@@ -790,11 +818,17 @@ describe("Components V2 constructors", () => {
     const dynamicNegColor: number = -1;
     const dynamicOverColor: number = 0x1_000_000;
 
-    expect(Result.isSuccess(containerOf([], { accentColor: 0x5865f2 }))).toBe(true);
-    expect(Result.isFailure(containerOf([], { accentColor: dynamicNegColor }))).toBe(true);
-    expect(Result.isFailure(containerOf([], { accentColor: dynamicOverColor }))).toBe(true);
-    expect(() => container([], { accentColor: dynamicNegColor })).toThrow(ComponentValidationError);
-    expect(() => container([], { accentColor: dynamicOverColor })).toThrow(
+    expect(Result.isSuccess(containerOf({ components: [], accentColor: 0x5865f2 }))).toBe(true);
+    expect(Result.isFailure(containerOf({ components: [], accentColor: dynamicNegColor }))).toBe(
+      true,
+    );
+    expect(Result.isFailure(containerOf({ components: [], accentColor: dynamicOverColor }))).toBe(
+      true,
+    );
+    expect(() => container({ components: [], accentColor: dynamicNegColor })).toThrow(
+      ComponentValidationError,
+    );
+    expect(() => container({ components: [], accentColor: dynamicOverColor })).toThrow(
       ComponentValidationError,
     );
 
@@ -805,22 +839,177 @@ describe("Components V2 constructors", () => {
     ).toBe(true);
     expect(Result.isFailure(fileUploadOf({ customId: "f_bad", fileTypes: types11 }))).toBe(true);
 
-    const radio11 = Array.from({ length: 11 }, (_, i) => radioOption(`v${i}`, `L${i}`));
+    const radio11 = Array.from({ length: 11 }, (_, i) =>
+      radioOption({ value: `v${i}`, label: `L${i}` }),
+    );
 
     expect(Result.isSuccess(radioGroupOf({ customId: "r_ok", options: radio11.slice(0, 2) }))).toBe(
       true,
     );
     expect(
-      Result.isFailure(radioGroupOf({ customId: "r_1", options: [radioOption("a", "A")] })),
+      Result.isFailure(
+        radioGroupOf({ customId: "r_1", options: [radioOption({ value: "a", label: "A" })] }),
+      ),
     ).toBe(true);
     expect(Result.isFailure(radioGroupOf({ customId: "r_11", options: radio11 }))).toBe(true);
 
-    const check11 = Array.from({ length: 11 }, (_, i) => checkboxOption(`v${i}`, `L${i}`));
+    const check11 = Array.from({ length: 11 }, (_, i) =>
+      checkboxOption({ value: `v${i}`, label: `L${i}` }),
+    );
 
     expect(
       Result.isSuccess(checkboxGroupOf({ customId: "c_ok", options: check11.slice(0, 1) })),
     ).toBe(true);
     expect(Result.isFailure(checkboxGroupOf({ customId: "c_0", options: [] }))).toBe(true);
     expect(Result.isFailure(checkboxGroupOf({ customId: "c_11", options: check11 }))).toBe(true);
+  });
+
+  test("validateMessageComponent, validateMessageComponents, and validateModalComponent enforce model Schema rules", () => {
+    const validContainer = container({
+      accentColor: 0x5865f2,
+      components: [
+        actionRow({
+          components: [primaryButton({ customId: "ok", label: "OK" })],
+        }),
+        textDisplay("Hello"),
+      ],
+    });
+
+    expect(Result.isSuccess(validateMessageComponent(validContainer))).toBe(true);
+    expect(Result.isSuccess(validateMessageComponents([validContainer]))).toBe(true);
+
+    const badNestedId = {
+      ...validContainer,
+      components: [textDisplay({ content: "Bad", id: 1.5 })],
+    };
+
+    expect(Result.isFailure(validateMessageComponent(badNestedId))).toBe(true);
+    expect(Result.isFailure(validateMessageComponents([validContainer, badNestedId]))).toBe(true);
+
+    const badAccentColor = {
+      ...validContainer,
+      accentColor: 0x1_000_000,
+    };
+
+    expect(Result.isFailure(validateMessageComponent(badAccentColor))).toBe(true);
+
+    const mixedRow = {
+      type: ComponentType.enums.ActionRow,
+      components: [primaryButton({ customId: "b", label: "B" }), userSelect({ customId: "u" })],
+    } as const;
+
+    expect(Result.isFailure(validateMessageComponent(mixedRow))).toBe(true);
+
+    const validModalLabel = label({
+      label: "Feedback",
+      component: shortTextInput({ customId: "fb", minLength: 1, maxLength: 100 }),
+    });
+
+    expect(Result.isSuccess(validateModalComponent(validModalLabel))).toBe(true);
+
+    const badModalInput = {
+      ...validModalLabel,
+      component: { ...validModalLabel.component, minLength: 1.5 },
+    };
+
+    expect(Result.isFailure(validateModalComponent(badModalInput))).toBe(true);
+  });
+
+  test("enforces runtime length limits for button label (<= 80) and component customId (1..100)", () => {
+    const label80 = "a".repeat(80);
+    const label81 = "a".repeat(81);
+    const id100 = "x".repeat(100);
+    const id101 = "x".repeat(101);
+
+    expect(primaryButton({ customId: id100, label: label80 }).label).toBe(label80);
+    expect(linkButton({ url: "https://example.com", label: label80 }).label).toBe(label80);
+
+    expect(() => primaryButton({ customId: "ok", label: label81 })).toThrow(
+      ComponentValidationError,
+    );
+    expect(() => linkButton({ url: "https://example.com", label: label81 })).toThrow(
+      ComponentValidationError,
+    );
+    expect(() =>
+      button({ style: ButtonStyle.enums.Link, url: "https://example.com", label: label81 }),
+    ).toThrow(ComponentValidationError);
+
+    expect(() => primaryButton({ customId: "", label: "OK" })).toThrow(ComponentValidationError);
+    expect(() => primaryButton({ customId: id101, label: "OK" })).toThrow(ComponentValidationError);
+
+    expect(
+      Result.isFailure(
+        stringSelectOf({
+          customId: id101,
+          options: [selectOption({ label: "A", value: "a" })],
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      Result.isFailure(
+        stringSelectOf({
+          customId: "",
+          options: [selectOption({ label: "A", value: "a" })],
+        }),
+      ),
+    ).toBe(true);
+    expect(() => userSelect({ customId: id101 })).toThrow(ComponentValidationError);
+    expect(() => roleSelect({ customId: "" })).toThrow(ComponentValidationError);
+    expect(() => mentionableSelect({ customId: id101 })).toThrow(ComponentValidationError);
+    expect(() => channelSelect({ customId: "" })).toThrow(ComponentValidationError);
+    expect(() => shortTextInput({ customId: id101 })).toThrow(ComponentValidationError);
+    expect(() => checkbox({ customId: id101 })).toThrow(ComponentValidationError);
+
+    expect(Result.isFailure(fileUploadOf({ customId: id101 }))).toBe(true);
+    expect(
+      Result.isFailure(
+        radioGroupOf({
+          customId: id101,
+          options: [
+            radioOption({ value: "a", label: "A" }),
+            radioOption({ value: "b", label: "B" }),
+          ],
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      Result.isFailure(
+        checkboxGroupOf({
+          customId: id101,
+          options: [checkboxOption({ value: "a", label: "A" })],
+        }),
+      ),
+    ).toBe(true);
+
+    expect(
+      Result.isFailure(
+        validateMessageComponent({
+          type: ComponentType.enums.ActionRow,
+          components: [
+            {
+              type: ComponentType.enums.Button,
+              style: ButtonStyle.enums.Primary,
+              customId: id101,
+              label: "OK",
+            },
+          ],
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      Result.isFailure(
+        validateMessageComponent({
+          type: ComponentType.enums.ActionRow,
+          components: [
+            {
+              type: ComponentType.enums.Button,
+              style: ButtonStyle.enums.Link,
+              url: "https://example.com",
+              label: label81,
+            },
+          ],
+        }),
+      ),
+    ).toBe(true);
   });
 });

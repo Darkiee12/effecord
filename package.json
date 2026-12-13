@@ -1,6 +1,6 @@
 {
   "name": "effecord",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A type-safe Discord API library built on Effect, for both Gateway bots and serverless HTTP interactions.",
   "keywords": [
     "bun",
@@ -85,8 +85,8 @@
     "prepublishOnly": "echo 'Publish from dist/: run bun run build && npm publish ./dist' >&2 && exit 1",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "bun test",
-    "lint": "bun run --bun effect-tsgo oxlint --type-aware -c .oxlintrc.json src test typetest examples scripts",
-    "lint:fix": "bun run --bun effect-tsgo oxlint --type-aware --fix -c .oxlintrc.json src test typetest examples scripts",
+    "lint": "bun run --bun effect-tsgo oxlint --type-aware -c .oxlintrc.json src test typetest examples scripts bench",
+    "lint:fix": "bun run --bun effect-tsgo oxlint --type-aware --fix -c .oxlintrc.json src test typetest examples scripts bench",
     "fmt": "oxfmt --write .",
     "fmt:check": "oxfmt --check .",
     "check": "bun run typecheck && bun run lint && bun run fmt:check",
@@ -96,7 +96,11 @@
     "test:pack": "bun ./scripts/smoke-pack.ts",
     "docs:dev": "bun run --cwd docs dev",
     "docs:build": "bun run --cwd docs build",
-    "docs:preview": "bun run --cwd docs preview"
+    "docs:preview": "bun run --cwd docs preview",
+    "bench": "bun ./bench/harness/cli.ts",
+    "bench:runtime": "bun ./bench/harness/cli.ts runtime",
+    "bench:types": "bun ./bench/typecheck/run.ts",
+    "bench:bundle": "bun ./bench/bundle/run.ts"
   },
   "devDependencies": {
     "@effect/tsgo": "0.67.4",

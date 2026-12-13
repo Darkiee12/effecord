@@ -28,8 +28,8 @@ const bot = Effect.gen(function* () {
               description: "Embeds, auto-packed buttons, and file uploads in a single pipeline.",
               color: 0x5865f2,
             })
-              .field("Author", msg.author.username, true)
-              .field("Channel", `<#${msg.channelId}>`, true),
+              .field({ name: "Author", value: msg.author.username, inline: true })
+              .field({ name: "Channel", value: `<#${msg.channelId}>`, inline: true }),
           )
           .button(
             Components.linkButton({

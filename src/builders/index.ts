@@ -20,12 +20,14 @@
  *   title: "Deployment Complete",
  *   description: "Worker rolled out across all edge regions.",
  *   color: "#57f287",
- * }).field("Region", "Global", true);
+ * }).field({ name: "Region", value: "Global", inline: true });
  *
- * const row = Components.actionRow(
- *   Components.primaryButton({ customId: "deploy:logs", label: "View Logs" }),
- *   Components.linkButton({ url: "https://status.example.com", label: "Status" }),
- * );
+ * const row = Components.actionRow({
+ *   components: [
+ *     Components.primaryButton({ customId: "deploy:logs", label: "View Logs" }),
+ *     Components.linkButton({ url: "https://status.example.com", label: "Status" }),
+ *   ],
+ * });
  *
  * const payload = MessageBuilder.content("Release `v1.4.0` is live.")
  *   .embed(embed)

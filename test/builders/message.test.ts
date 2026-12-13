@@ -72,7 +72,7 @@ describe("MessageBuilder", () => {
       Components.primaryButton({ customId: "ok", label: "OK" }),
     );
 
-    const plainResp = InteractionResponse.reply(plain);
+    const plainResp = InteractionResponse.replyMessage(plain);
     expect(isMultipartInteractionResponse(plainResp)).toBe(false);
 
     if (!isMultipartInteractionResponse(plainResp)) {
@@ -82,7 +82,7 @@ describe("MessageBuilder", () => {
     }
 
     const withAttachment = plain.file({ filename: "report.json", data: '{"ok":true}' });
-    const multipartResp = InteractionResponse.ephemeral(withAttachment);
+    const multipartResp = InteractionResponse.ephemeralMessage(withAttachment);
     expect(isMultipartInteractionResponse(multipartResp)).toBe(true);
 
     if (isMultipartInteractionResponse(multipartResp)) {
@@ -95,7 +95,7 @@ describe("MessageBuilder", () => {
       }
     }
 
-    const updateResp = InteractionResponse.update(withAttachment);
+    const updateResp = InteractionResponse.updateMessage(withAttachment);
     expect(isMultipartInteractionResponse(updateResp)).toBe(true);
 
     if (isMultipartInteractionResponse(updateResp)) {
@@ -118,7 +118,7 @@ describe("MessageBuilder", () => {
     expect(builder.toCreateMessageBody()).toEqual({ poll });
     expect(builder.toInteractionData()).toEqual({ poll });
 
-    const reply = InteractionResponse.reply(builder);
+    const reply = InteractionResponse.replyMessage(builder);
     expect(isMultipartInteractionResponse(reply)).toBe(false);
 
     if (!isMultipartInteractionResponse(reply)) {
@@ -126,7 +126,7 @@ describe("MessageBuilder", () => {
       expect(reply.data.poll).toEqual(poll);
     }
 
-    const updated = InteractionResponse.update(builder.content("Updated text"));
+    const updated = InteractionResponse.updateMessage(builder.content("Updated text"));
     expect(isMultipartInteractionResponse(updated)).toBe(false);
 
     if (!isMultipartInteractionResponse(updated)) {

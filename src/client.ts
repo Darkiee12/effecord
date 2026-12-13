@@ -17,19 +17,10 @@ import { DiscordGateway, GatewayTransport, ShardStateStore } from "#gateway";
 import { DiscordRest } from "#rest";
 
 /**
- * Cache enablement option for {@link DiscordClient.layer}: pass `true` for
- * default in-memory cache settings or a {@link CacheOptions} object to customize
- * the driver, eviction settings, or resource filters.
- */
-export type DiscordClientCacheOption = true | CacheOptions;
-
-/**
  * Options for {@link DiscordClient.layer}, combining `DiscordConfigOptions` with
- * optional cache, shard state persistence, and WebSocket transport overrides.
+ * optional shard state persistence and WebSocket transport overrides.
  */
 export interface DiscordClientLayerOptions extends DiscordConfigOptions {
-  /** Enable and optionally configure `DiscordCache` in the resulting Layer. */
-  readonly cache?: DiscordClientCacheOption;
   /** Custom `ShardStateStore` layer for persisting shard session IDs and sequences. */
   readonly shardState?: Layer.Layer<ShardStateStore>;
   /** Custom `GatewayTransport` layer (defaults to `GatewayTransport.layerWebSocket`). */
@@ -37,12 +28,11 @@ export interface DiscordClientLayerOptions extends DiscordConfigOptions {
 }
 
 /**
- * Narrowed options for {@link DiscordClient.layer} when `cache` is guaranteed
- * to be enabled, causing the returned Layer to provide `DiscordCache`.
+ * Options for {@link DiscordClient.layerWithCache}, adding optional {@link CacheOptions}.
  */
 export interface DiscordClientLayerWithCacheOptions extends DiscordClientLayerOptions {
-  /** Required cache enablement (`true` or custom {@link CacheOptions}). */
-  readonly cache: DiscordClientCacheOption;
+  /** Optional `DiscordCache` configuration (defaults to in-memory cache with standard settings). */
+  readonly cache?: CacheOptions;
 }
 
 /**
@@ -82,9 +72,6 @@ export interface DiscordClientRunWithCacheOptions extends DiscordClientRunOption
 }
 
 const getProcess = () => (typeof process !== "undefined" ? Option.some(process) : Option.none());
-
-const resolveCacheOptions = (cache: DiscordClientCacheOption): CacheOptions | undefined =>
-  cache === true ? undefined : cache;
 
 const buildGatewayLayer = (
   transport?: Layer.Layer<GatewayTransport>,
@@ -182,35 +169,21 @@ const supervise = <A, E, R>(...tasks: ReadonlyArray<Effect.Effect<A, E, R>>) =>
     yield* Effect.raceAllFirst(fibers);
   });
 
-function layer(
-  options: DiscordClientLayerWithCacheOptions,
-): Layer.Layer<
-  DiscordConfig | DiscordRest | DiscordGateway | DiscordCache,
-  CachedClientError,
-  HttpClient.HttpClient
->;
-function layer(
+const layer = (
   options: DiscordClientLayerOptions,
 ): Layer.Layer<
   DiscordConfig | DiscordRest | DiscordGateway,
   BaseClientError,
   HttpClient.HttpClient
->;
-function layer(
-  options: DiscordClientLayerOptions,
+> => wireWithGateway(DiscordConfig.layer(options), options.transport, options.shardState);
+
+const layerWithCache = (
+  options: DiscordClientLayerWithCacheOptions,
 ): Layer.Layer<
-  DiscordConfig | DiscordRest | DiscordGateway,
+  DiscordConfig | DiscordRest | DiscordGateway | DiscordCache,
   CachedClientError,
   HttpClient.HttpClient
-> {
-  const base = wireWithGateway(DiscordConfig.layer(options), options.transport, options.shardState);
-
-  if (options.cache === undefined) {
-    return base;
-  }
-
-  return DiscordCache.layer(resolveCacheOptions(options.cache)).pipe(Layer.provideMerge(base));
-}
+> => DiscordCache.layer(options.cache).pipe(Layer.provideMerge(layer(options)));
 
 /**
  * Minimal, unopinionated Layer builders and Gateway runner helpers that compose
@@ -226,13 +199,22 @@ export const DiscordClient = {
   layerConfig: DiscordGateway.layer.pipe(Layer.provideMerge(DiscordRest.layerConfig)),
 
   /**
-   * Build a client `Layer` with explicit `DiscordConfigOptions` and optional `cache`, `shardState`,
+   * Build a client `Layer` with explicit `DiscordConfigOptions` and optional `shardState`
    * and `transport` overrides. Requires `HttpClient.HttpClient` to be provided downstream.
    *
-   * Fails in the Layer error channel on REST/Gateway startup or cache initialization errors
-   * (`DiscordRestError`, `GatewayError`, or `CacheDriverError` when `cache` is enabled).
+   * Fails in the Layer error channel on REST or Gateway startup errors (`DiscordRestError`
+   * or `GatewayError`).
    */
   layer,
+
+  /**
+   * Build a cached client `Layer` providing `DiscordConfig`, `DiscordRest`, `DiscordGateway`,
+   * and `DiscordCache`. Requires `HttpClient.HttpClient` to be provided downstream.
+   *
+   * Fails in the Layer error channel on REST, Gateway, or Cache initialization errors
+   * (`DiscordRestError`, `GatewayError`, or `CacheDriverError`).
+   */
+  layerWithCache,
 
   /**
    * Race one or more bot fibers against `DiscordGateway.awaitFailure` (and

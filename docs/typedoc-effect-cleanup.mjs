@@ -2,7 +2,6 @@ import {
   Converter,
   IntersectionType,
   ReflectionKind,
-  TypeOperatorType,
   UnionType,
 } from "typedoc";
 
@@ -206,12 +205,10 @@ const formatSlug = (slug) => {
 };
 
 const formatSeeUrl = (rawUrl) => {
-  let url;
-  try {
-    url = new URL(rawUrl);
-  } catch {
+  if (!URL.canParse(rawUrl)) {
     return null;
   }
+  const url = new URL(rawUrl);
 
   const pathParts = url.pathname.split("/").filter(Boolean);
   const hash = url.hash ? url.hash.slice(1) : "";
@@ -235,8 +232,8 @@ const formatSeeUrl = (rawUrl) => {
     const last = docParts[docParts.length - 1] ?? "Documentation";
     const localHref = `${url.pathname}${url.hash}`;
     const label = hash
-      ? `Effecord Docs: ${formatSlug(last)} — ${formatSlug(hash)}`
-      : `Effecord Docs: ${formatSlug(last)}`;
+      ? `effecord Docs: ${formatSlug(last)} — ${formatSlug(hash)}`
+      : `effecord Docs: ${formatSlug(last)}`;
     return `[${label}](${localHref})`;
   }
 

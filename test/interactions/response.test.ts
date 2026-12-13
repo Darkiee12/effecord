@@ -164,7 +164,7 @@ describe("InteractionResponse pure callback builders", () => {
       .title("Status")
       .description("All systems nominal")
       .color("#5865F2")
-      .field("Region", "us-east", true);
+      .field({ name: "Region", value: "us-east", inline: true });
 
     const baseFlags = new MessageBitSet({ bits: 0n }).add("SuppressEmbeds");
 
@@ -172,7 +172,9 @@ describe("InteractionResponse pure callback builders", () => {
       content: "Report ready",
       embeds: [embedFromBuilder, { title: "Raw Embed", color: 0x00ff88 }],
       components: [
-        Components.actionRow(Components.primaryButton({ customId: "refresh", label: "Refresh" })),
+        Components.actionRow({
+          components: [Components.primaryButton({ customId: "refresh", label: "Refresh" })],
+        }),
       ],
       allowedMentions: { users: [targetUserId], repliedUser: true },
       tts: false,
@@ -287,7 +289,7 @@ describe("InteractionResponse pure callback builders", () => {
     });
     expect(decodeResponse(encodeResponse(updateText))).toEqual(updateText);
 
-    const updateEmpty = InteractionResponse.update();
+    const updateEmpty = InteractionResponse.updateEmpty();
     expect(encodeResponse(updateEmpty)).toEqual({ type: 7 });
     expect(decodeResponse(encodeResponse(updateEmpty))).toEqual(updateEmpty);
 
@@ -329,7 +331,7 @@ describe("InteractionResponse pure callback builders", () => {
     });
     expect(decodeResponse(encodedAuto)).toEqual(autoRes);
 
-    const builtModal = ModalBuilder.make("feedback_modal", "Feedback")
+    const builtModal = ModalBuilder.make({ customId: "feedback_modal", title: "Feedback" })
       .textDisplay("Tell us what you think")
       .textInput({
         customId: "notes",
@@ -449,7 +451,7 @@ describe("InteractionResponse pure callback builders", () => {
       filename: "report.txt",
     };
 
-    const replyWithFile = InteractionResponse.reply({
+    const replyWithFile = InteractionResponse.replyWithFiles({
       content: "Here is your report",
       files: [upload],
     });
@@ -464,7 +466,7 @@ describe("InteractionResponse pure callback builders", () => {
       expect(replyWithFile.files).toEqual([upload]);
     }
 
-    const ephemeralWithFile = InteractionResponse.ephemeral({
+    const ephemeralWithFile = InteractionResponse.ephemeralWithFiles({
       content: "Secret report",
       files: [upload],
     });
@@ -482,7 +484,7 @@ describe("InteractionResponse pure callback builders", () => {
       expect(ephemeralWithFile.files).toEqual([upload]);
     }
 
-    const updateWithFile = InteractionResponse.update({
+    const updateWithFile = InteractionResponse.updateWithFiles({
       content: "Updated with attachment",
       files: [upload],
     });
@@ -497,7 +499,7 @@ describe("InteractionResponse pure callback builders", () => {
       expect(updateWithFile.files).toEqual([upload]);
     }
 
-    const replyEmptyFiles = InteractionResponse.reply({
+    const replyEmptyFiles = InteractionResponse.replyWithFiles({
       content: "No files attached",
       files: [],
     });
@@ -511,7 +513,7 @@ describe("InteractionResponse pure callback builders", () => {
       });
     }
 
-    const updateEmptyFiles = InteractionResponse.update({
+    const updateEmptyFiles = InteractionResponse.updateWithFiles({
       content: "Updated without files",
       files: [],
     });

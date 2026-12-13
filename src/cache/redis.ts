@@ -345,11 +345,7 @@ export const redisParentDriver = <P, K, V>(
 
         const pexpire = Option.fromUndefinedOr(client.pexpire);
 
-        if (
-          Option.isSome(ttlMillis) &&
-          Option.isSome(pexpire) &&
-          Number.isFinite(ttlMillis.value)
-        ) {
+        if (Option.isSome(ttlMillis) && Option.isSome(pexpire)) {
           yield* runRedis(() => pexpire.value(hashKey, Math.max(1, Math.ceil(ttlMillis.value))));
         }
       }),

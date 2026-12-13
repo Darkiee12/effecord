@@ -7,7 +7,7 @@ description: Module reference for effecord/util (Stream paginators, permissions,
 
 ## Cursor-Paginated REST Streams
 
-Effecord turns Discord's cursor-paginated endpoints into lazy Effect `Stream`s backed by `DiscordRest`:
+effecord turns Discord's cursor-paginated endpoints into lazy Effect `Stream`s backed by `DiscordRest`:
 
 - `paginateChannelMessages`
 - `paginateGuildMembers`
@@ -38,7 +38,7 @@ const latest500 = (channelId: ChannelId) =>
 
 ## Zero-Overhead Observability
 
-Effecord instruments hot paths using Effect's built-in `Effect.withSpan` and `Metric` primitives with **zero external dependencies**. They are zero-cost no-ops unless your application provides a `Tracer` or `MetricRegistry` layer (such as OpenTelemetry).
+effecord instruments hot paths using Effect's built-in `Effect.withSpan` and `Metric` primitives with **zero external dependencies**. They are zero-cost no-ops unless your application provides a `Tracer` or `MetricRegistry` layer (such as OpenTelemetry).
 
 | Subsystem | Spans | Metrics |
 | :--- | :--- | :--- |

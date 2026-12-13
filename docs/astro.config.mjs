@@ -8,14 +8,20 @@ const SITE_URL = "https://darkiee12.github.io";
 const BASE_PATH = "/effecord";
 const OG_IMAGE_URL = `${SITE_URL}${BASE_PATH}/og-image.png`;
 const SITE_DESCRIPTION =
-  "A type-safe Discord API library built on Effect, for both Gateway bots and serverless HTTP interactions.";
+  "Modular, type-safe Discord v10 primitives built on Effect for Edge Workers, Bun, Deno, and Node.";
 
 export default defineConfig({
   site: SITE_URL,
   base: BASE_PATH,
   integrations: [
     starlight({
-      title: "Effecord",
+      title: "effecord",
+      logo: {
+        dark: "./src/assets/effecord-logo-dark.svg",
+        light: "./src/assets/effecord-logo-light.svg",
+        alt: "effecord",
+        replacesTitle: true,
+      },
       description: SITE_DESCRIPTION,
       favicon: "/favicon.svg",
       customCss: ["./src/styles/custom.css"],
@@ -34,7 +40,7 @@ export default defineConfig({
           tag: "meta",
           attrs: {
             property: "og:image:alt",
-            content: "Effecord — Type-safe Discord API library built on Effect",
+            content: "effecord — Modular, type-safe Discord API library built on Effect",
           },
         },
         { tag: "meta", attrs: { name: "twitter:image", content: OG_IMAGE_URL } },
@@ -187,7 +193,13 @@ export default defineConfig({
     llmsTxtIntegration({
       siteUrl: SITE_URL,
       basePath: BASE_PATH,
-      title: "Effecord",
+      title: "effecord",
+      logo: {
+        dark: "./src/assets/effecord-logo-dark.svg",
+        light: "./src/assets/effecord-logo-light.svg",
+        alt: "effecord",
+        replacesTitle: true,
+      },
       description: SITE_DESCRIPTION,
     }),
   ],

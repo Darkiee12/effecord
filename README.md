@@ -1,10 +1,10 @@
-# Effecord
+# effecord
 
 **An Effect v4 TypeScript library for the Discord API v10.**
 
-Effecord gives you composable, schema-validated building blocks for Discord—REST, Gateway sharding, tiered caching, HTTP & Gateway interactions, compile-time bounded builders, and typed models—modeled as Effect `Context.Service`s and `Layer`s.
+effecord gives you composable, schema-validated building blocks for Discord—REST, Gateway sharding, tiered caching, HTTP & Gateway interactions, compile-time bounded builders, and typed models—modeled as Effect `Context.Service`s and `Layer`s.
 
-Effecord is a **library**, not an opinionated bot framework. Like Rust's [Serenity](https://docs.rs/serenity/latest/serenity/) or Twilight, it does not dictate your folder layout, plugin lifecycle, or dependency container. Compose the exact subpaths you need, or build a higher-level framework (like [Conducord](https://github.com/Darkiee12/conducord)) on top of it.
+effecord is a **library**, not an opinionated bot framework. Like Rust's [Serenity](https://docs.rs/serenity/latest/serenity/) or Twilight, it does not dictate your folder layout, plugin lifecycle, or dependency container. Compose the exact subpaths you need, or build a higher-level framework (like [Conducord](https://github.com/Darkiee12/conducord)) on top of it.
 
 - **Documentation:** [darkiee12.github.io/effecord](https://darkiee12.github.io/effecord)
 - **Examples:** [examples/README.md](./examples/README.md) (14 runnable bots & workers)
@@ -19,7 +19,7 @@ Requires **Effect `^4.1.7`** (`effect` peer dependency). Works on Bun, Node.js (
 
 ## Stateless Edge Workers vs. Stateful Dedicated Gateway
 
-Most Discord libraries assume either a long-lived WebSocket process or a thin HTTP-only wrapper. Effecord treats both as first-class runtimes sharing the exact same `InteractionRouter`, `SlashCommand`, `Builders`, and `DiscordRest` code—without dragging Gateway or cache code into your edge bundle.
+Most Discord libraries assume either a long-lived WebSocket process or a thin HTTP-only wrapper. effecord treats both as first-class runtimes sharing the exact same `InteractionRouter`, `SlashCommand`, `Builders`, and `DiscordRest` code—without dragging Gateway or cache code into your edge bundle.
 
 | Dimension               | Stateless Edge Worker (`effecord/interactions` + `effecord/rest`)                                        | Stateful Dedicated Gateway (`effecord` / `effecord/gateway` + `effecord/cache`)                          |
 | :---------------------- | :------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------- |
@@ -126,15 +126,15 @@ await DiscordClient.run(bot, {
 });
 ```
 
-Use `DiscordClient.runWithCache` (or `DiscordClient.layer({ cache: ... })`) to enable `DiscordCache`, or `DiscordRest.layerFetch(token)` for standalone REST scripts.
+Use `DiscordClient.runWithCache` (or `DiscordClient.layerWithCache(...)`) to enable `DiscordCache`, or `DiscordRest.layerFetch(token)` for standalone REST scripts.
 
 ## Module & Subpath Map
 
-Effecord publishes granular ESM subpaths with `"sideEffects": false` for aggressive tree-shaking:
+effecord publishes granular ESM subpaths with `"sideEffects": false` for aggressive tree-shaking:
 
 | Subpath                      | What It Provides                                                                                                                                                                                                                                                                |
 | :--------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `effecord`                   | Barrel re-export plus `DiscordClient` (`layer`, `layerConfig`, `supervise`, `run`, `runWithCache`)                                                                                                                                                                              |
+| `effecord`                   | Barrel re-export plus `DiscordClient` (`layer`, `layerWithCache`, `layerConfig`, `supervise`, `run`, `runWithCache`)                                                                                                                                                            |
 | `effecord/config`            | `DiscordConfig` service (`layer`, `fromEnv`), REST & Gateway option types (`ShardRange`, `eventTypes`)                                                                                                                                                                          |
 | `effecord/rest`              | `DiscordRest` (22 typed endpoint groups), `DiscordRateLimitCoordinator`, `Multipart` uploads, `MessageOps` / `ChannelOps` / `UserOps`, `DiscordApiError`, `RestMetrics`                                                                                                         |
 | `effecord/gateway`           | `DiscordGateway`, multi-shard `GatewaySharder`, `GatewayEventBus`, `handleGatewayInteractions`, `ShardStateStore` (`memory`, `redis`), `GatewayTransport`, collectors, `GuildChunker`, `GatewayMetrics`                                                                         |

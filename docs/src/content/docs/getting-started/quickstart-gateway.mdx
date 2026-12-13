@@ -35,7 +35,7 @@ node_modules/
 ```
 
 <Aside type="caution">
-  Never commit `.env` or hardcode your bot token in source files. When `token` is omitted from `DiscordClient.run`, Effecord reads `DISCORD_TOKEN` automatically via `DiscordConfig.fromEnv`.
+  Never commit `.env` or hardcode your bot token in source files. When `token` is omitted from `DiscordClient.run`, effecord reads `DISCORD_TOKEN` automatically via `DiscordConfig.fromEnv`.
 </Aside>
 
 ## 2. Write the Bot
@@ -251,11 +251,10 @@ const discordLayer = Layer.unwrap(
   Effect.gen(function* () {
     const token = yield* Config.Redacted("DISCORD_TOKEN");
 
-    return DiscordClient.layer({
+    return DiscordClient.layerWithCache({
       token,
       intents: GatewayIntentBitSet.of("Guilds", "GuildMessages"),
       shardState: ShardStateStore.redis(redis),
-      cache: true,
     });
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
@@ -265,4 +264,4 @@ const appLayer = Layer.mergeAll(discordLayer, AuditDb.layer);
 await Effect.runPromise(DiscordClient.supervise(bot).pipe(Effect.provide(appLayer)));
 ```
 
-`DiscordClient.layer` requires `HttpClient` (satisfied above by `FetchHttpClient.layer`), and `DiscordClient.supervise` races your fibers against `DiscordGateway.awaitFailure` (and `DiscordCache.awaitFailure` when `cache` is enabled) so fatal failures shut down cleanly.
+`DiscordClient.layer` and `DiscordClient.layerWithCache` require `HttpClient` (satisfied above by `FetchHttpClient.layer`), and `DiscordClient.supervise` races your fibers against `DiscordGateway.awaitFailure` (and `DiscordCache.awaitFailure` when `DiscordCache` is provided) so fatal failures shut down cleanly.
