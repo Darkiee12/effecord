@@ -25,13 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **REST Rate-Limiter (`src/rest/ratelimiter/{coordinator,route,headers}.ts`)**:
   - Replaced high-allocation bucket bookkeeping and header parsing with direct hot-path state updates and low-overhead route keying: `50x withPermit+observe` improved from `434.06 ms` → `11.16 ms` p50 at 500 buckets (**39× faster**) and `42.34 ms` → `2.31 ms` p50 at 100 buckets (**18× faster**); `parseRateLimitHeaders` improved from `938.2 ns` → `325.7 ns` p50 (**2.9× faster**).
-- **Builders (`src/builders/{components,embed,modal}.ts`)**:
-  - Replaced `Schema.encodeResult` → `Schema.decodeResult` round-trips with direct structural validators and eliminated internal `Option<T>` / closure allocations (preserving all public `Option<T>` APIs):
-    - `validateMessageComponents`: `37.34 µs` → `56.5 ns` p50 (`58.9 ns` p75, `77.4 ns` p99, `0 B/op`, **661× faster**)
-    - `EmbedBuilder` minimal `.build()`: `2.49 µs` → `62.6 ns` p50 (`76.9 ns` p75, `212.6 ns` p99, `0 B/op`, **40× faster**)
-    - `EmbedBuilder` 25 fields + hex + Date `.build()`: `15.90 µs` → `1.23 µs` p50 (`1.35 µs` p75, `10.90 µs` p99, `0 B/op`, **12.9× faster**)
-    - `ModalBuilder` 3 inputs `.toResponse()`: `11.03 µs` → `662.0 ns` p50 (`692.9 ns` p75, `2.25 µs` p99, `0 B/op`, **16.7× faster**)
-    - `MessageBuilder` `.toCreateMessageBody()`: `5.55 µs` → `1.53 µs` p50 (`1.64 µs` p75, `4.31 µs` p99, `0 B/op`, **3.6× faster**)
+- **Builders (`src/builders/{components,embed,modal}.ts`, `src/model/message/layout.ts`)**:
+  - Replaced `Schema.encodeResult` → `Schema.decodeResult` round-trips with Effect v4 `Schema.makeEffect` type-side validation (moving `ActionRowComponent` cardinality and `ContainerComponent.accentColor` `0..0xffffff` bounds directly into the model schemas as the single source of truth) and eliminated internal `Option<T>` / closure allocations in `EmbedBuilder` and `ModalBuilder` (preserving all public `Option<T>` APIs):
+    - `validateMessageComponents`: `37.34 µs` → `5.70 µs` p50 (`5.93 µs` p75, `14.09 µs` p99, `0 B/op`, **6.5× faster**)
+    - `EmbedBuilder` minimal `.build()`: `2.49 µs` → `58.8 ns` p50 (`65.0 ns` p75, `261.2 ns` p99, `0 B/op`, **42× faster**)
+    - `EmbedBuilder` 25 fields + hex + Date `.build()`: `15.90 µs` → `1.37 µs` p50 (`1.44 µs` p75, `8.25 µs` p99, `0 B/op`, **11.6× faster**)
+    - `ModalBuilder` 3 inputs `.toResponse()`: `11.03 µs` → `2.22 µs` p50 (`2.58 µs` p75, `4.46 µs` p99, `0 B/op`, **5.0× faster**)
+    - `MessageBuilder` `.toCreateMessageBody()`: `5.55 µs` → `1.63 µs` p50 (`1.72 µs` p75, `5.05 µs` p99, `0 B/op`, **3.4× faster**)
 
 ### Fixed
 

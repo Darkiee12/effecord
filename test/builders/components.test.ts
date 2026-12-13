@@ -66,6 +66,9 @@ import {
   unfurledMedia,
   userDefaultValue,
   userSelect,
+  validateMessageComponent,
+  validateMessageComponents,
+  validateModalComponent,
   withAccentColor,
 } from "#builders";
 import { ChannelId } from "#model/channel";
@@ -859,5 +862,56 @@ describe("Components V2 constructors", () => {
     ).toBe(true);
     expect(Result.isFailure(checkboxGroupOf({ customId: "c_0", options: [] }))).toBe(true);
     expect(Result.isFailure(checkboxGroupOf({ customId: "c_11", options: check11 }))).toBe(true);
+  });
+
+  test("validateMessageComponent, validateMessageComponents, and validateModalComponent enforce model Schema rules", () => {
+    const validContainer = container({
+      accentColor: 0x5865f2,
+      components: [
+        actionRow({
+          components: [primaryButton({ customId: "ok", label: "OK" })],
+        }),
+        textDisplay("Hello"),
+      ],
+    });
+
+    expect(Result.isSuccess(validateMessageComponent(validContainer))).toBe(true);
+    expect(Result.isSuccess(validateMessageComponents([validContainer]))).toBe(true);
+
+    const badNestedId = {
+      ...validContainer,
+      components: [textDisplay({ content: "Bad", id: 1.5 })],
+    };
+
+    expect(Result.isFailure(validateMessageComponent(badNestedId))).toBe(true);
+    expect(Result.isFailure(validateMessageComponents([validContainer, badNestedId]))).toBe(true);
+
+    const badAccentColor = {
+      ...validContainer,
+      accentColor: 0x1_000_000,
+    };
+
+    expect(Result.isFailure(validateMessageComponent(badAccentColor))).toBe(true);
+
+    const mixedRow = {
+      type: ComponentType.enums.ActionRow,
+      components: [primaryButton({ customId: "b", label: "B" }), userSelect({ customId: "u" })],
+    } as const;
+
+    expect(Result.isFailure(validateMessageComponent(mixedRow))).toBe(true);
+
+    const validModalLabel = label({
+      label: "Feedback",
+      component: shortTextInput({ customId: "fb", minLength: 1, maxLength: 100 }),
+    });
+
+    expect(Result.isSuccess(validateModalComponent(validModalLabel))).toBe(true);
+
+    const badModalInput = label({
+      label: "Feedback",
+      component: shortTextInput({ customId: "fb", minLength: 1.5 }),
+    });
+
+    expect(Result.isFailure(validateModalComponent(badModalInput))).toBe(true);
   });
 });

@@ -50,7 +50,17 @@
  * @see https://darkiee12.github.io/effecord/reference/builders/
  * @module
  */
-import { Array as Arr, Option, Predicate, Result, Schema } from "effect";
+import {
+  Array as Arr,
+  Cause,
+  Effect,
+  Exit,
+  Option,
+  Predicate,
+  Result,
+  Schema,
+  SchemaIssue,
+} from "effect";
 
 import type { ChannelId } from "#model/channel";
 import type { EmojiId } from "#model/emoji";
@@ -77,8 +87,8 @@ import {
   type MediaGalleryComponent,
   type MediaGalleryItem,
   type MentionableSelectComponent,
-  type MessageComponent,
-  type ModalComponent,
+  MessageComponent,
+  ModalComponent,
   type PartialComponentEmoji,
   type PremiumButtonComponent,
   type RadioGroupComponent,
@@ -183,310 +193,26 @@ export type AtLeastOne<A> = readonly [A, ...ReadonlyArray<A>];
  */
 export type AtLeastTwo<A> = readonly [A, A, ...ReadonlyArray<A>];
 
-type ValidationResult = Result.Result<void, ComponentValidationError>;
+const formatSchemaIssue = SchemaIssue.makeFormatterDefault();
 
-const failValidation = (reason: string): ValidationResult =>
-  Result.fail(new ComponentValidationError({ reason }));
+const runComponentValidation = <A>(
+  effect: Effect.Effect<A, SchemaIssue.Issue>,
+): Result.Result<A, ComponentValidationError> => {
+  const exit = Effect.runSyncExit(effect);
 
-const validateEach = <A>(
-  items: ReadonlyArray<A>,
-  check: (item: A) => ValidationResult,
-): ValidationResult => {
-  for (const item of items) {
-    const result = check(item);
-
-    if (Result.isFailure(result)) {
-      return result;
-    }
+  if (Exit.isSuccess(exit)) {
+    return Result.succeed(exit.value);
   }
 
-  return Result.void;
+  const reason = Option.match(Cause.findErrorOption(exit.cause), {
+    onNone: () => Cause.pretty(exit.cause),
+    onSome: formatSchemaIssue,
+  });
+
+  return Result.fail(new ComponentValidationError({ reason }));
 };
 
-const isOptionalInt = (value: number | undefined): boolean =>
-  value === undefined || Number.isInteger(value);
-
-const isOptionalNullableInt = (value: number | null | undefined): boolean =>
-  value === undefined || value === null || Number.isInteger(value);
-
-const checkUnfurledMedia = (media: UnfurledMediaItem): ValidationResult =>
-  !isOptionalNullableInt(media.height) ||
-  !isOptionalNullableInt(media.width) ||
-  !isOptionalNullableInt(media.placeholderVersion)
-    ? failValidation("UnfurledMediaItem dimensions and placeholderVersion must be integers")
-    : Result.void;
-
-const checkButton = (button: ButtonComponent): ValidationResult =>
-  isOptionalInt(button.id) ? Result.void : failValidation("Button id must be an integer");
-
-const checkSelectBase = (component: {
-  readonly id?: number;
-  readonly minValues?: number;
-  readonly maxValues?: number;
-}): ValidationResult =>
-  !isOptionalInt(component.id) ||
-  !isOptionalInt(component.minValues) ||
-  !isOptionalInt(component.maxValues)
-    ? failValidation("Select component id, minValues, and maxValues must be integers")
-    : Result.void;
-
-const checkActionRowChild = (child: ActionRowChildComponent): ValidationResult => {
-  switch (child.type) {
-    case ComponentType.enums.Button:
-      return checkButton(child);
-    case ComponentType.enums.StringSelect:
-      return Result.flatMap(checkSelectBase(child), () =>
-        child.options.length > MAX_SELECT_OPTIONS
-          ? failValidation(`String select may contain at most ${MAX_SELECT_OPTIONS} options`)
-          : Result.void,
-      );
-    case ComponentType.enums.ChannelSelect:
-      return Result.flatMap(checkSelectBase(child), () =>
-        child.channelTypes !== undefined && !child.channelTypes.every(Number.isInteger)
-          ? failValidation("ChannelSelect channelTypes entries must be integers")
-          : Result.void,
-      );
-    case ComponentType.enums.UserSelect:
-    case ComponentType.enums.RoleSelect:
-    case ComponentType.enums.MentionableSelect:
-      return checkSelectBase(child);
-  }
-};
-
-const checkActionRow = (row: ActionRowComponent): ValidationResult => {
-  if (!isOptionalInt(row.id)) {
-    return failValidation("ActionRow id must be an integer");
-  }
-
-  const children = row.components;
-
-  if (children.length === 0) {
-    return failValidation("Action row must contain at least 1 component");
-  }
-
-  let selectCount = 0;
-
-  for (const child of children) {
-    if (isSelectComponent(child)) {
-      selectCount += 1;
-    }
-
-    const childResult = checkActionRowChild(child);
-
-    if (Result.isFailure(childResult)) {
-      return childResult;
-    }
-  }
-
-  if (selectCount > 1 || (selectCount === 1 && children.length > 1)) {
-    return failValidation("Action row may contain either a single select menu or up to 5 buttons");
-  }
-
-  if (children.length > MAX_ACTION_ROW_BUTTONS) {
-    return failValidation(`Action row may contain at most ${MAX_ACTION_ROW_BUTTONS} buttons`);
-  }
-
-  return Result.void;
-};
-
-const checkTextDisplay = (component: TextDisplayComponent): ValidationResult =>
-  isOptionalInt(component.id) ? Result.void : failValidation("TextDisplay id must be an integer");
-
-const checkThumbnail = (component: ThumbnailComponent): ValidationResult =>
-  isOptionalInt(component.id)
-    ? checkUnfurledMedia(component.media)
-    : failValidation("Thumbnail id must be an integer");
-
-const checkSection = (component: SectionComponent): ValidationResult => {
-  if (!isOptionalInt(component.id)) {
-    return failValidation("Section id must be an integer");
-  }
-
-  const count = component.components.length;
-
-  if (count < 1 || count > MAX_SECTION_TEXTS) {
-    return failValidation(
-      `Section requires between 1 and ${MAX_SECTION_TEXTS} text display components`,
-    );
-  }
-
-  return Result.flatMap(validateEach(component.components, checkTextDisplay), () =>
-    component.accessory.type === ComponentType.enums.Button
-      ? checkButton(component.accessory)
-      : checkThumbnail(component.accessory),
-  );
-};
-
-const checkMediaGalleryItem = (item: MediaGalleryItem): ValidationResult =>
-  checkUnfurledMedia(item.media);
-
-const checkMediaGallery = (component: MediaGalleryComponent): ValidationResult => {
-  if (!isOptionalInt(component.id)) {
-    return failValidation("MediaGallery id must be an integer");
-  }
-
-  const count = component.items.length;
-
-  if (count < 1 || count > MAX_MEDIA_GALLERY_ITEMS) {
-    return failValidation(`MediaGallery requires between 1 and ${MAX_MEDIA_GALLERY_ITEMS} items`);
-  }
-
-  return validateEach(component.items, checkMediaGalleryItem);
-};
-
-const checkFile = (component: FileComponent): ValidationResult =>
-  !isOptionalInt(component.id) || !isOptionalInt(component.size)
-    ? failValidation("File component id and size must be integers")
-    : checkUnfurledMedia(component.file);
-
-const checkSeparator = (component: SeparatorComponent): ValidationResult =>
-  isOptionalInt(component.id) ? Result.void : failValidation("Separator id must be an integer");
-
-const checkContainerChild = (child: ContainerChildComponent): ValidationResult => {
-  switch (child.type) {
-    case ComponentType.enums.ActionRow:
-      return checkActionRow(child);
-    case ComponentType.enums.TextDisplay:
-      return checkTextDisplay(child);
-    case ComponentType.enums.Section:
-      return checkSection(child);
-    case ComponentType.enums.MediaGallery:
-      return checkMediaGallery(child);
-    case ComponentType.enums.Separator:
-      return checkSeparator(child);
-    case ComponentType.enums.File:
-      return checkFile(child);
-  }
-};
-
-const checkContainer = (component: ContainerComponent): ValidationResult => {
-  if (!isOptionalInt(component.id)) {
-    return failValidation("Container id must be an integer");
-  }
-
-  const color = component.accentColor;
-
-  if (
-    color !== undefined &&
-    color !== null &&
-    (!Number.isInteger(color) || color < 0 || color > MAX_ACCENT_COLOR)
-  ) {
-    return failValidation(
-      `Container accentColor must be an integer between 0 and ${MAX_ACCENT_COLOR}`,
-    );
-  }
-
-  return validateEach(component.components, checkContainerChild);
-};
-
-const checkMessageComponent = (component: MessageComponent): ValidationResult => {
-  switch (component.type) {
-    case ComponentType.enums.ActionRow:
-      return checkActionRow(component);
-    case ComponentType.enums.Button:
-      return checkButton(component);
-    case ComponentType.enums.StringSelect:
-    case ComponentType.enums.UserSelect:
-    case ComponentType.enums.RoleSelect:
-    case ComponentType.enums.MentionableSelect:
-    case ComponentType.enums.ChannelSelect:
-      return checkActionRowChild(component);
-    case ComponentType.enums.Section:
-      return checkSection(component);
-    case ComponentType.enums.TextDisplay:
-      return checkTextDisplay(component);
-    case ComponentType.enums.Thumbnail:
-      return checkThumbnail(component);
-    case ComponentType.enums.MediaGallery:
-      return checkMediaGallery(component);
-    case ComponentType.enums.File:
-      return checkFile(component);
-    case ComponentType.enums.Separator:
-      return checkSeparator(component);
-    case ComponentType.enums.Container:
-      return checkContainer(component);
-  }
-};
-
-const checkTextInput = (child: TextInputComponent): ValidationResult =>
-  isOptionalInt(child.id) && isOptionalInt(child.minLength) && isOptionalInt(child.maxLength)
-    ? Result.void
-    : failValidation("TextInput id, minLength, and maxLength must be integers");
-
-const checkFileUpload = (child: FileUploadComponent): ValidationResult => {
-  if (
-    !isOptionalInt(child.id) ||
-    !isOptionalInt(child.minValues) ||
-    !isOptionalInt(child.maxValues)
-  ) {
-    return failValidation("FileUpload id, minValues, and maxValues must be integers");
-  }
-
-  return child.fileTypes !== undefined && child.fileTypes.length > MAX_FILE_UPLOAD_TYPES
-    ? failValidation(`FileUpload may specify at most ${MAX_FILE_UPLOAD_TYPES} fileTypes`)
-    : Result.void;
-};
-
-const checkRadioGroup = (child: RadioGroupComponent): ValidationResult => {
-  if (!isOptionalInt(child.id)) {
-    return failValidation("RadioGroup id must be an integer");
-  }
-
-  return child.options.length < MIN_RADIO_OPTIONS || child.options.length > MAX_RADIO_OPTIONS
-    ? failValidation(
-        `RadioGroup requires between ${MIN_RADIO_OPTIONS} and ${MAX_RADIO_OPTIONS} options`,
-      )
-    : Result.void;
-};
-
-const checkCheckboxGroup = (child: CheckboxGroupComponent): ValidationResult => {
-  if (
-    !isOptionalInt(child.id) ||
-    !isOptionalInt(child.minValues) ||
-    !isOptionalInt(child.maxValues)
-  ) {
-    return failValidation("CheckboxGroup id, minValues, and maxValues must be integers");
-  }
-
-  return child.options.length < MIN_CHECKBOX_OPTIONS || child.options.length > MAX_CHECKBOX_OPTIONS
-    ? failValidation(
-        `CheckboxGroup requires between ${MIN_CHECKBOX_OPTIONS} and ${MAX_CHECKBOX_OPTIONS} options`,
-      )
-    : Result.void;
-};
-
-const checkLabelChild = (child: LabelChildComponent): ValidationResult => {
-  switch (child.type) {
-    case ComponentType.enums.TextInput:
-      return checkTextInput(child);
-    case ComponentType.enums.StringSelect:
-    case ComponentType.enums.UserSelect:
-    case ComponentType.enums.RoleSelect:
-    case ComponentType.enums.MentionableSelect:
-    case ComponentType.enums.ChannelSelect:
-      return checkActionRowChild(child);
-    case ComponentType.enums.FileUpload:
-      return checkFileUpload(child);
-    case ComponentType.enums.RadioGroup:
-      return checkRadioGroup(child);
-    case ComponentType.enums.CheckboxGroup:
-      return checkCheckboxGroup(child);
-    case ComponentType.enums.Checkbox:
-      return isOptionalInt(child.id)
-        ? Result.void
-        : failValidation("Checkbox id must be an integer");
-  }
-};
-
-const checkModalComponent = (component: ModalComponent): ValidationResult => {
-  if (component.type === ComponentType.enums.Label) {
-    return isOptionalInt(component.id)
-      ? checkLabelChild(component.component)
-      : failValidation("Label id must be an integer");
-  }
-
-  return checkLabelChild(component);
-};
+const MessageComponentsSchema = Schema.Array(MessageComponent);
 
 const unwrapValidation = <A>(result: Result.Result<A, ComponentValidationError>): A => {
   if (Result.isFailure(result)) {
@@ -633,7 +359,7 @@ const validateActionRowChildren = (
 export const validateMessageComponent = (
   component: MessageComponent,
 ): Result.Result<MessageComponent, ComponentValidationError> =>
-  Result.map(checkMessageComponent(component), () => component);
+  runComponentValidation(MessageComponent.makeEffect(component));
 
 /**
  * Validate a modal component (label, text display, or label child).
@@ -641,7 +367,7 @@ export const validateMessageComponent = (
 export const validateModalComponent = (
   component: ModalComponent,
 ): Result.Result<ModalComponent, ComponentValidationError> =>
-  Result.map(checkModalComponent(component), () => component);
+  runComponentValidation(ModalComponent.makeEffect(component));
 
 /**
  * Non-throwing validator for a top-level message `components` array, enforcing
@@ -653,7 +379,7 @@ export const validateModalComponent = (
 export const validateMessageComponents = (
   components: ReadonlyArray<MessageComponent>,
 ): Result.Result<ReadonlyArray<MessageComponent>, ComponentValidationError> =>
-  Result.map(validateEach(components, checkMessageComponent), () => components);
+  runComponentValidation(MessageComponentsSchema.makeEffect(components));
 
 /**
  * Accepted emoji input for buttons and select options: a unicode string or a {@link PartialComponentEmoji}.
