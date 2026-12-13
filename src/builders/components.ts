@@ -131,6 +131,8 @@ const MAX_RADIO_OPTIONS = 10;
 const MIN_CHECKBOX_OPTIONS = 1;
 const MAX_CHECKBOX_OPTIONS = 10;
 const MAX_FILE_UPLOAD_TYPES = 10;
+const MAX_BUTTON_LABEL_LENGTH = 80;
+const MAX_CUSTOM_ID_LENGTH = 100;
 
 /**
  * Failure produced when a component tree violates a Discord component constraint
@@ -228,6 +230,27 @@ const isSelectComponent = (component: ActionRowChildComponent): boolean =>
   component.type === ComponentType.enums.RoleSelect ||
   component.type === ComponentType.enums.MentionableSelect ||
   component.type === ComponentType.enums.ChannelSelect;
+
+const validateButtonLabel = (label?: string): Result.Result<void, ComponentValidationError> =>
+  label !== undefined && label.length > MAX_BUTTON_LABEL_LENGTH
+    ? Result.fail(
+        new ComponentValidationError({
+          reason: `Button label length ${label.length} exceeds maximum of ${MAX_BUTTON_LABEL_LENGTH}`,
+        }),
+      )
+    : Result.void;
+
+const validateCustomId = (
+  customId: string,
+  componentName: string,
+): Result.Result<void, ComponentValidationError> =>
+  customId.length === 0 || customId.length > MAX_CUSTOM_ID_LENGTH
+    ? Result.fail(
+        new ComponentValidationError({
+          reason: `${componentName} customId must be between 1 and ${MAX_CUSTOM_ID_LENGTH} characters (got ${customId.length})`,
+        }),
+      )
+    : Result.void;
 
 const validateCountRange = (
   length: number,
@@ -501,6 +524,8 @@ const makeInteractiveButton = (
   options: InteractiveButtonOptions,
 ): InteractiveButtonComponent => {
   const { customId, ...rest } = options;
+  unwrapValidation(validateCustomId(customId, "Button"));
+  unwrapValidation(validateButtonLabel(rest.label));
 
   return {
     type: ComponentType.enums.Button,
@@ -513,6 +538,7 @@ const makeInteractiveButton = (
 export const button = (options: ButtonConstructorOptions): ButtonComponent => {
   if (options.style === ButtonStyle.enums.Link) {
     const { style: _style, url, ...rest } = options;
+    unwrapValidation(validateButtonLabel(rest.label));
 
     return {
       type: ComponentType.enums.Button,
@@ -566,6 +592,7 @@ export const dangerButton = (options: InteractiveButtonOptions): InteractiveButt
  */
 export const linkButton = (options: LinkButtonOptions): LinkButtonComponent => {
   const { url, ...rest } = options;
+  unwrapValidation(validateButtonLabel(rest.label));
 
   return {
     type: ComponentType.enums.Button,
@@ -712,10 +739,12 @@ export interface ChannelSelectOptions extends EntitySelectOptions {
 export const stringSelectOf = (
   options: StringSelectOptions,
 ): Result.Result<StringSelectComponent, ComponentValidationError> =>
-  Result.map(validateStringSelectOptions(options.options), () => ({
-    type: ComponentType.enums.StringSelect,
-    ...options,
-  }));
+  Result.flatMap(validateCustomId(options.customId, "StringSelect"), () =>
+    Result.map(validateStringSelectOptions(options.options), () => ({
+      type: ComponentType.enums.StringSelect,
+      ...options,
+    })),
+  );
 
 /**
  * Build a String Select menu with 1 to 25 options (enforced at compile time).
@@ -755,30 +784,42 @@ export const stringSelect = <const Options extends ReadonlyArray<SelectOption>>(
  *
  * @see https://discord.com/developers/docs/components/reference#user-select
  */
-export const userSelect = (options: EntitySelectOptions): UserSelectComponent => ({
-  type: ComponentType.enums.UserSelect,
-  ...options,
-});
+export const userSelect = (options: EntitySelectOptions): UserSelectComponent => {
+  unwrapValidation(validateCustomId(options.customId, "UserSelect"));
+
+  return {
+    type: ComponentType.enums.UserSelect,
+    ...options,
+  };
+};
 
 /**
  * Build a Discord Role Select menu (`ComponentType.RoleSelect`).
  *
  * @see https://discord.com/developers/docs/components/reference#role-select
  */
-export const roleSelect = (options: EntitySelectOptions): RoleSelectComponent => ({
-  type: ComponentType.enums.RoleSelect,
-  ...options,
-});
+export const roleSelect = (options: EntitySelectOptions): RoleSelectComponent => {
+  unwrapValidation(validateCustomId(options.customId, "RoleSelect"));
+
+  return {
+    type: ComponentType.enums.RoleSelect,
+    ...options,
+  };
+};
 
 /**
  * Build a Discord Mentionable (user or role) Select menu (`ComponentType.MentionableSelect`).
  *
  * @see https://discord.com/developers/docs/components/reference#mentionable-select
  */
-export const mentionableSelect = (options: EntitySelectOptions): MentionableSelectComponent => ({
-  type: ComponentType.enums.MentionableSelect,
-  ...options,
-});
+export const mentionableSelect = (options: EntitySelectOptions): MentionableSelectComponent => {
+  unwrapValidation(validateCustomId(options.customId, "MentionableSelect"));
+
+  return {
+    type: ComponentType.enums.MentionableSelect,
+    ...options,
+  };
+};
 
 /**
  * Build a Discord Channel Select menu (`ComponentType.ChannelSelect`), optionally
@@ -786,10 +827,14 @@ export const mentionableSelect = (options: EntitySelectOptions): MentionableSele
  *
  * @see https://discord.com/developers/docs/components/reference#channel-select
  */
-export const channelSelect = (options: ChannelSelectOptions): ChannelSelectComponent => ({
-  type: ComponentType.enums.ChannelSelect,
-  ...options,
-});
+export const channelSelect = (options: ChannelSelectOptions): ChannelSelectComponent => {
+  unwrapValidation(validateCustomId(options.customId, "ChannelSelect"));
+
+  return {
+    type: ComponentType.enums.ChannelSelect,
+    ...options,
+  };
+};
 
 /**
  * Length-preserving {@link ActionRowComponent} subtype returned by bounded row constructors.
@@ -929,6 +974,7 @@ export interface FixedStyleTextInputOptions extends TextInputExtras {
  */
 export const textInput = (options: TextInputOptions): TextInputComponent => {
   const { style, ...rest } = options;
+  unwrapValidation(validateCustomId(rest.customId, "TextInput"));
 
   return {
     type: ComponentType.enums.TextInput,
@@ -982,10 +1028,12 @@ export interface BoundedFileUploadOptions<FileTypes extends ReadonlyArray<string
 export const fileUploadOf = (
   options: FileUploadOptions,
 ): Result.Result<FileUploadComponent, ComponentValidationError> =>
-  Result.map(validateFileUploadTypes(options.fileTypes), () => ({
-    type: ComponentType.enums.FileUpload,
-    ...options,
-  }));
+  Result.flatMap(validateCustomId(options.customId, "FileUpload"), () =>
+    Result.map(validateFileUploadTypes(options.fileTypes), () => ({
+      type: ComponentType.enums.FileUpload,
+      ...options,
+    })),
+  );
 
 /**
  * Build a modal File Upload component with 0 to 10 `fileTypes` (enforced at compile time).
@@ -1067,10 +1115,12 @@ export interface BoundedRadioGroupOptions<Options extends ReadonlyArray<RadioGro
 export const radioGroupOf = (
   options: RadioGroupOptions,
 ): Result.Result<RadioGroupComponent, ComponentValidationError> =>
-  Result.map(validateRadioGroupOptions(options.options), () => ({
-    type: ComponentType.enums.RadioGroup,
-    ...options,
-  }));
+  Result.flatMap(validateCustomId(options.customId, "RadioGroup"), () =>
+    Result.map(validateRadioGroupOptions(options.options), () => ({
+      type: ComponentType.enums.RadioGroup,
+      ...options,
+    })),
+  );
 
 /**
  * Build a modal Radio Group component with 2 to 10 options (enforced at compile time).
@@ -1121,10 +1171,12 @@ export interface BoundedCheckboxGroupOptions<Options extends ReadonlyArray<Check
 export const checkboxGroupOf = (
   options: CheckboxGroupOptions,
 ): Result.Result<CheckboxGroupComponent, ComponentValidationError> =>
-  Result.map(validateCheckboxGroupOptions(options.options), () => ({
-    type: ComponentType.enums.CheckboxGroup,
-    ...options,
-  }));
+  Result.flatMap(validateCustomId(options.customId, "CheckboxGroup"), () =>
+    Result.map(validateCheckboxGroupOptions(options.options), () => ({
+      type: ComponentType.enums.CheckboxGroup,
+      ...options,
+    })),
+  );
 
 /**
  * Build a modal Checkbox Group component with 1 to 10 options (enforced at compile time).
@@ -1159,10 +1211,14 @@ export interface CheckboxOptions {
  *
  * @see https://discord.com/developers/docs/components/reference#checkbox
  */
-export const checkbox = (options: CheckboxOptions): CheckboxComponent => ({
-  type: ComponentType.enums.Checkbox,
-  ...options,
-});
+export const checkbox = (options: CheckboxOptions): CheckboxComponent => {
+  unwrapValidation(validateCustomId(options.customId, "Checkbox"));
+
+  return {
+    type: ComponentType.enums.Checkbox,
+    ...options,
+  };
+};
 
 /**
  * Optional fields of {@link label}.

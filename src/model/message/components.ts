@@ -107,8 +107,11 @@ const entitySelectFields = {
 // Buttons correlate style with required field: interactive styles require
 // custom_id, Link requires url, Premium requires sku_id. Structs strip
 // unlisted keys on decode, so "must not have" is documented, not enforced.
+const ComponentCustomId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100));
+const ButtonLabel = Schema.String.check(Schema.isMaxLength(80));
+
 const buttonBaseFields = {
-  label: Schema.optionalKey(Schema.String),
+  label: Schema.optionalKey(ButtonLabel),
   emoji: Schema.optionalKey(PartialComponentEmoji),
   disabled: Schema.optionalKey(Schema.Boolean),
 };
@@ -117,7 +120,7 @@ export const InteractiveButtonComponent = Schema.Struct({
   ...buttonBaseFields,
   type: Schema.Literal(2),
   style: Schema.Literals([1, 2, 3, 4]),
-  customId: Schema.String,
+  customId: ComponentCustomId,
   id: Schema.optionalKey(Schema.Int),
 }).pipe(
   Schema.encodeKeys({
@@ -163,7 +166,7 @@ export type ButtonComponent = typeof ButtonComponent.Type;
 export const StringSelectComponent = Schema.Struct({
   type: Schema.Literal(3),
   id: Schema.optionalKey(Schema.Int),
-  customId: Schema.String,
+  customId: ComponentCustomId,
   options: Schema.Array(SelectOption).check(Schema.isMaxLength(25)),
   placeholder: Schema.optionalKey(Schema.String),
   minValues: Schema.optionalKey(Schema.Int),
@@ -178,7 +181,7 @@ export type StringSelectComponent = typeof StringSelectComponent.Type;
 export const UserSelectComponent = Schema.Struct({
   type: Schema.Literal(5),
   id: Schema.optionalKey(Schema.Int),
-  customId: Schema.String,
+  customId: ComponentCustomId,
   ...entitySelectFields,
 }).pipe(Schema.encodeKeys(selectKeys));
 
@@ -188,7 +191,7 @@ export type UserSelectComponent = typeof UserSelectComponent.Type;
 export const RoleSelectComponent = Schema.Struct({
   type: Schema.Literal(6),
   id: Schema.optionalKey(Schema.Int),
-  customId: Schema.String,
+  customId: ComponentCustomId,
   ...entitySelectFields,
 }).pipe(Schema.encodeKeys(selectKeys));
 
@@ -198,7 +201,7 @@ export type RoleSelectComponent = typeof RoleSelectComponent.Type;
 export const MentionableSelectComponent = Schema.Struct({
   type: Schema.Literal(7),
   id: Schema.optionalKey(Schema.Int),
-  customId: Schema.String,
+  customId: ComponentCustomId,
   ...entitySelectFields,
 }).pipe(Schema.encodeKeys(selectKeys));
 
@@ -208,7 +211,7 @@ export type MentionableSelectComponent = typeof MentionableSelectComponent.Type;
 export const ChannelSelectComponent = Schema.Struct({
   type: Schema.Literal(8),
   id: Schema.optionalKey(Schema.Int),
-  customId: Schema.String,
+  customId: ComponentCustomId,
   channelTypes: Schema.optionalKey(Schema.Array(Schema.Int)),
   ...entitySelectFields,
 }).pipe(
@@ -224,7 +227,7 @@ export type ChannelSelectComponent = typeof ChannelSelectComponent.Type;
 export const TextInputComponent = Schema.Struct({
   type: Schema.Literal(4),
   id: Schema.optionalKey(Schema.Int),
-  customId: Schema.String,
+  customId: ComponentCustomId,
   style: TextInputStyle,
   minLength: Schema.optionalKey(Schema.Int),
   maxLength: Schema.optionalKey(Schema.Int),
@@ -245,7 +248,7 @@ export type TextInputComponent = typeof TextInputComponent.Type;
 export const FileUploadComponent = Schema.Struct({
   type: Schema.Literal(19),
   id: Schema.optionalKey(Schema.Int),
-  customId: Schema.String,
+  customId: ComponentCustomId,
   minValues: Schema.optionalKey(Schema.Int),
   maxValues: Schema.optionalKey(Schema.Int),
   required: Schema.optionalKey(Schema.Boolean),
@@ -277,7 +280,7 @@ export type RadioGroupOption = typeof RadioGroupOption.Type;
 export const RadioGroupComponent = Schema.Struct({
   type: Schema.Literal(21),
   id: Schema.optionalKey(Schema.Int),
-  customId: Schema.String,
+  customId: ComponentCustomId,
   options: Schema.Array(RadioGroupOption).check(Schema.isMinLength(2), Schema.isMaxLength(10)),
   required: Schema.optionalKey(Schema.Boolean),
 }).pipe(
@@ -297,7 +300,7 @@ export type CheckboxGroupOption = typeof CheckboxGroupOption.Type;
 export const CheckboxGroupComponent = Schema.Struct({
   type: Schema.Literal(22),
   id: Schema.optionalKey(Schema.Int),
-  customId: Schema.String,
+  customId: ComponentCustomId,
   options: Schema.Array(CheckboxGroupOption).check(Schema.isMinLength(1), Schema.isMaxLength(10)),
   minValues: Schema.optionalKey(Schema.Int),
   maxValues: Schema.optionalKey(Schema.Int),
@@ -316,7 +319,7 @@ export type CheckboxGroupComponent = typeof CheckboxGroupComponent.Type;
 export const CheckboxComponent = Schema.Struct({
   type: Schema.Literal(23),
   id: Schema.optionalKey(Schema.Int),
-  customId: Schema.String,
+  customId: ComponentCustomId,
   default: Schema.optionalKey(Schema.Boolean),
 }).pipe(
   Schema.encodeKeys({

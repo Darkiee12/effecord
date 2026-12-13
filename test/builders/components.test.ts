@@ -914,4 +914,102 @@ describe("Components V2 constructors", () => {
 
     expect(Result.isFailure(validateModalComponent(badModalInput))).toBe(true);
   });
+
+  test("enforces runtime length limits for button label (<= 80) and component customId (1..100)", () => {
+    const label80 = "a".repeat(80);
+    const label81 = "a".repeat(81);
+    const id100 = "x".repeat(100);
+    const id101 = "x".repeat(101);
+
+    expect(primaryButton({ customId: id100, label: label80 }).label).toBe(label80);
+    expect(linkButton({ url: "https://example.com", label: label80 }).label).toBe(label80);
+
+    expect(() => primaryButton({ customId: "ok", label: label81 })).toThrow(
+      ComponentValidationError,
+    );
+    expect(() => linkButton({ url: "https://example.com", label: label81 })).toThrow(
+      ComponentValidationError,
+    );
+    expect(() =>
+      button({ style: ButtonStyle.enums.Link, url: "https://example.com", label: label81 }),
+    ).toThrow(ComponentValidationError);
+
+    expect(() => primaryButton({ customId: "", label: "OK" })).toThrow(ComponentValidationError);
+    expect(() => primaryButton({ customId: id101, label: "OK" })).toThrow(ComponentValidationError);
+
+    expect(
+      Result.isFailure(
+        stringSelectOf({
+          customId: id101,
+          options: [selectOption({ label: "A", value: "a" })],
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      Result.isFailure(
+        stringSelectOf({
+          customId: "",
+          options: [selectOption({ label: "A", value: "a" })],
+        }),
+      ),
+    ).toBe(true);
+    expect(() => userSelect({ customId: id101 })).toThrow(ComponentValidationError);
+    expect(() => roleSelect({ customId: "" })).toThrow(ComponentValidationError);
+    expect(() => mentionableSelect({ customId: id101 })).toThrow(ComponentValidationError);
+    expect(() => channelSelect({ customId: "" })).toThrow(ComponentValidationError);
+    expect(() => shortTextInput({ customId: id101 })).toThrow(ComponentValidationError);
+    expect(() => checkbox({ customId: id101 })).toThrow(ComponentValidationError);
+
+    expect(Result.isFailure(fileUploadOf({ customId: id101 }))).toBe(true);
+    expect(
+      Result.isFailure(
+        radioGroupOf({
+          customId: id101,
+          options: [
+            radioOption({ value: "a", label: "A" }),
+            radioOption({ value: "b", label: "B" }),
+          ],
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      Result.isFailure(
+        checkboxGroupOf({
+          customId: id101,
+          options: [checkboxOption({ value: "a", label: "A" })],
+        }),
+      ),
+    ).toBe(true);
+
+    expect(
+      Result.isFailure(
+        validateMessageComponent({
+          type: ComponentType.enums.ActionRow,
+          components: [
+            {
+              type: ComponentType.enums.Button,
+              style: ButtonStyle.enums.Primary,
+              customId: id101,
+              label: "OK",
+            },
+          ],
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      Result.isFailure(
+        validateMessageComponent({
+          type: ComponentType.enums.ActionRow,
+          components: [
+            {
+              type: ComponentType.enums.Button,
+              style: ButtonStyle.enums.Link,
+              url: "https://example.com",
+              label: label81,
+            },
+          ],
+        }),
+      ),
+    ).toBe(true);
+  });
 });
