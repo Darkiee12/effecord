@@ -167,7 +167,7 @@ export const StringSelectComponent = Schema.Struct({
   type: Schema.Literal(3),
   id: Schema.optionalKey(Schema.Int),
   customId: ComponentCustomId,
-  options: Schema.Array(SelectOption).check(Schema.isMaxLength(25)),
+  options: Schema.Array(SelectOption).check(Schema.isMinLength(1), Schema.isMaxLength(25)),
   placeholder: Schema.optionalKey(Schema.String),
   minValues: Schema.optionalKey(Schema.Int),
   maxValues: Schema.optionalKey(Schema.Int),

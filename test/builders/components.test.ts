@@ -907,10 +907,10 @@ describe("Components V2 constructors", () => {
 
     expect(Result.isSuccess(validateModalComponent(validModalLabel))).toBe(true);
 
-    const badModalInput = label({
-      label: "Feedback",
-      component: shortTextInput({ customId: "fb", minLength: 1.5 }),
-    });
+    const badModalInput = {
+      ...validModalLabel,
+      component: { ...validModalLabel.component, minLength: 1.5 },
+    };
 
     expect(Result.isFailure(validateModalComponent(badModalInput))).toBe(true);
   });

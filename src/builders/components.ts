@@ -66,47 +66,47 @@ import type { ChannelId } from "#model/channel";
 import type { EmojiId } from "#model/emoji";
 import {
   type ActionRowChildComponent,
-  type ActionRowComponent,
+  ActionRowComponent,
   type AttachmentId,
   type ButtonComponent,
   ButtonStyle,
-  type ChannelSelectComponent,
-  type CheckboxComponent,
-  type CheckboxGroupComponent,
+  ChannelSelectComponent,
+  CheckboxComponent,
+  CheckboxGroupComponent,
   type CheckboxGroupOption,
   ComponentType,
   type ContainerChildComponent,
-  type ContainerComponent,
+  ContainerComponent,
   type ContentScanMetadata,
   type FileComponent,
-  type FileUploadComponent,
-  type InteractiveButtonComponent,
+  FileUploadComponent,
+  InteractiveButtonComponent,
   type LabelChildComponent,
   type LabelComponent,
-  type LinkButtonComponent,
-  type MediaGalleryComponent,
+  LinkButtonComponent,
+  MediaGalleryComponent,
   type MediaGalleryItem,
-  type MentionableSelectComponent,
+  MentionableSelectComponent,
   MessageComponent,
   ModalComponent,
   type PartialComponentEmoji,
   type PremiumButtonComponent,
-  type RadioGroupComponent,
+  RadioGroupComponent,
   type RadioGroupOption,
-  type RoleSelectComponent,
-  type SectionComponent,
+  RoleSelectComponent,
+  SectionComponent,
   type SelectDefaultValue,
   type SelectOption,
   type SeparatorComponent,
   SeparatorSpacing,
-  type StringSelectComponent,
+  StringSelectComponent,
   type TextDisplayComponent,
-  type TextInputComponent,
+  TextInputComponent,
   TextInputStyle,
   type ThumbnailComponent,
   type UnfurledMediaFlags,
   type UnfurledMediaItem,
-  type UserSelectComponent,
+  UserSelectComponent,
 } from "#model/message";
 import type { RoleId } from "#model/role";
 import type { SkuId, UserId } from "#model/user";
@@ -120,19 +120,6 @@ import type {
   TupleBoundsError,
   ValidAccentColor,
 } from "./bounds";
-
-const MAX_ACCENT_COLOR = 0xffffff;
-const MAX_ACTION_ROW_BUTTONS = 5;
-const MAX_SECTION_TEXTS = 3;
-const MAX_MEDIA_GALLERY_ITEMS = 10;
-const MAX_SELECT_OPTIONS = 25;
-const MIN_RADIO_OPTIONS = 2;
-const MAX_RADIO_OPTIONS = 10;
-const MIN_CHECKBOX_OPTIONS = 1;
-const MAX_CHECKBOX_OPTIONS = 10;
-const MAX_FILE_UPLOAD_TYPES = 10;
-const MAX_BUTTON_LABEL_LENGTH = 80;
-const MAX_CUSTOM_ID_LENGTH = 100;
 
 /**
  * Failure produced when a component tree violates a Discord component constraint
@@ -224,154 +211,9 @@ const unwrapValidation = <A>(result: Result.Result<A, ComponentValidationError>)
   return result.success;
 };
 
-const isSelectComponent = (component: ActionRowChildComponent): boolean =>
-  component.type === ComponentType.enums.StringSelect ||
-  component.type === ComponentType.enums.UserSelect ||
-  component.type === ComponentType.enums.RoleSelect ||
-  component.type === ComponentType.enums.MentionableSelect ||
-  component.type === ComponentType.enums.ChannelSelect;
-
-const validateButtonLabel = (label?: string): Result.Result<void, ComponentValidationError> =>
-  label !== undefined && label.length > MAX_BUTTON_LABEL_LENGTH
-    ? Result.fail(
-        new ComponentValidationError({
-          reason: `Button label length ${label.length} exceeds maximum of ${MAX_BUTTON_LABEL_LENGTH}`,
-        }),
-      )
-    : Result.void;
-
-const validateCustomId = (
-  customId: string,
-  componentName: string,
-): Result.Result<void, ComponentValidationError> =>
-  customId.length === 0 || customId.length > MAX_CUSTOM_ID_LENGTH
-    ? Result.fail(
-        new ComponentValidationError({
-          reason: `${componentName} customId must be between 1 and ${MAX_CUSTOM_ID_LENGTH} characters (got ${customId.length})`,
-        }),
-      )
-    : Result.void;
-
-const validateCountRange = (
-  length: number,
-  min: number,
-  max: number,
-  reason: string,
-): Result.Result<void, ComponentValidationError> =>
-  length < min || length > max
-    ? Result.fail(new ComponentValidationError({ reason }))
-    : Result.void;
-
-const validateStringSelectOptions = (
-  options: ReadonlyArray<SelectOption>,
-): Result.Result<void, ComponentValidationError> =>
-  validateCountRange(
-    options.length,
-    1,
-    MAX_SELECT_OPTIONS,
-    `String select requires between 1 and ${MAX_SELECT_OPTIONS} options`,
-  );
-
-const validateRadioGroupOptions = (
-  options: ReadonlyArray<RadioGroupOption>,
-): Result.Result<void, ComponentValidationError> =>
-  validateCountRange(
-    options.length,
-    MIN_RADIO_OPTIONS,
-    MAX_RADIO_OPTIONS,
-    `RadioGroup requires between ${MIN_RADIO_OPTIONS} and ${MAX_RADIO_OPTIONS} options`,
-  );
-
-const validateCheckboxGroupOptions = (
-  options: ReadonlyArray<CheckboxGroupOption>,
-): Result.Result<void, ComponentValidationError> =>
-  validateCountRange(
-    options.length,
-    MIN_CHECKBOX_OPTIONS,
-    MAX_CHECKBOX_OPTIONS,
-    `CheckboxGroup requires between ${MIN_CHECKBOX_OPTIONS} and ${MAX_CHECKBOX_OPTIONS} options`,
-  );
-
-const validateFileUploadTypes = (
-  fileTypes?: ReadonlyArray<string>,
-): Result.Result<void, ComponentValidationError> =>
-  fileTypes !== undefined && fileTypes.length > MAX_FILE_UPLOAD_TYPES
-    ? Result.fail(
-        new ComponentValidationError({
-          reason: `FileUpload may specify at most ${MAX_FILE_UPLOAD_TYPES} fileTypes`,
-        }),
-      )
-    : Result.void;
-
-const validateSectionTexts = (length: number): Result.Result<void, ComponentValidationError> =>
-  validateCountRange(
-    length,
-    1,
-    MAX_SECTION_TEXTS,
-    `Section requires between 1 and ${MAX_SECTION_TEXTS} text display components`,
-  );
-
-const validateMediaGalleryItems = (length: number): Result.Result<void, ComponentValidationError> =>
-  validateCountRange(
-    length,
-    1,
-    MAX_MEDIA_GALLERY_ITEMS,
-    `MediaGallery requires between 1 and ${MAX_MEDIA_GALLERY_ITEMS} items`,
-  );
-
-const validateAccentColor = (
-  accentColor?: number | null,
-): Result.Result<void, ComponentValidationError> => {
-  if (
-    accentColor !== undefined &&
-    accentColor !== null &&
-    (!Number.isInteger(accentColor) || accentColor < 0 || accentColor > MAX_ACCENT_COLOR)
-  ) {
-    return Result.fail(
-      new ComponentValidationError({
-        reason: `Container accentColor must be an integer between 0 and ${MAX_ACCENT_COLOR}`,
-      }),
-    );
-  }
-
-  return Result.void;
-};
-
-const validateActionRowChildren = (
-  components: ReadonlyArray<ActionRowChildComponent>,
-): Result.Result<void, ComponentValidationError> => {
-  if (components.length === 0) {
-    return Result.fail(
-      new ComponentValidationError({ reason: "Action row must contain at least 1 component" }),
-    );
-  }
-
-  let selectCount = 0;
-
-  for (const child of components) {
-    if (isSelectComponent(child)) {
-      selectCount += 1;
-    }
-  }
-
-  if (selectCount > 1 || (selectCount === 1 && components.length > 1)) {
-    return Result.fail(
-      new ComponentValidationError({
-        reason: "Action row may contain either a single select menu or up to 5 buttons",
-      }),
-    );
-  }
-
-  if (components.length > MAX_ACTION_ROW_BUTTONS) {
-    return Result.fail(
-      new ComponentValidationError({
-        reason: `Action row may contain at most ${MAX_ACTION_ROW_BUTTONS} buttons`,
-      }),
-    );
-  }
-
-  return Result.void;
-};
+const AccentColorSchema = Schema.NullOr(
+  Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 0xffffff })),
+);
 
 /**
  * Non-throwing validator for a single Discord message component tree.
@@ -524,28 +366,33 @@ const makeInteractiveButton = (
   options: InteractiveButtonOptions,
 ): InteractiveButtonComponent => {
   const { customId, ...rest } = options;
-  unwrapValidation(validateCustomId(customId, "Button"));
-  unwrapValidation(validateButtonLabel(rest.label));
 
-  return {
-    type: ComponentType.enums.Button,
-    style,
-    customId,
-    ...normalizeButtonOptions(rest),
-  };
+  return unwrapValidation(
+    runComponentValidation(
+      InteractiveButtonComponent.makeEffect({
+        type: ComponentType.enums.Button,
+        style,
+        customId,
+        ...normalizeButtonOptions(rest),
+      }),
+    ),
+  );
 };
 
 export const button = (options: ButtonConstructorOptions): ButtonComponent => {
   if (options.style === ButtonStyle.enums.Link) {
     const { style: _style, url, ...rest } = options;
-    unwrapValidation(validateButtonLabel(rest.label));
 
-    return {
-      type: ComponentType.enums.Button,
-      style: ButtonStyle.enums.Link,
-      url,
-      ...normalizeButtonOptions(rest),
-    };
+    return unwrapValidation(
+      runComponentValidation(
+        LinkButtonComponent.makeEffect({
+          type: ComponentType.enums.Button,
+          style: ButtonStyle.enums.Link,
+          url,
+          ...normalizeButtonOptions(rest),
+        }),
+      ),
+    );
   }
 
   if (options.style === ButtonStyle.enums.Premium) {
@@ -592,14 +439,17 @@ export const dangerButton = (options: InteractiveButtonOptions): InteractiveButt
  */
 export const linkButton = (options: LinkButtonOptions): LinkButtonComponent => {
   const { url, ...rest } = options;
-  unwrapValidation(validateButtonLabel(rest.label));
 
-  return {
-    type: ComponentType.enums.Button,
-    style: ButtonStyle.enums.Link,
-    url,
-    ...normalizeButtonOptions(rest),
-  };
+  return unwrapValidation(
+    runComponentValidation(
+      LinkButtonComponent.makeEffect({
+        type: ComponentType.enums.Button,
+        style: ButtonStyle.enums.Link,
+        url,
+        ...normalizeButtonOptions(rest),
+      }),
+    ),
+  );
 };
 
 /**
@@ -739,11 +589,11 @@ export interface ChannelSelectOptions extends EntitySelectOptions {
 export const stringSelectOf = (
   options: StringSelectOptions,
 ): Result.Result<StringSelectComponent, ComponentValidationError> =>
-  Result.flatMap(validateCustomId(options.customId, "StringSelect"), () =>
-    Result.map(validateStringSelectOptions(options.options), () => ({
+  runComponentValidation(
+    StringSelectComponent.makeEffect({
       type: ComponentType.enums.StringSelect,
       ...options,
-    })),
+    }),
   );
 
 /**
@@ -784,42 +634,45 @@ export const stringSelect = <const Options extends ReadonlyArray<SelectOption>>(
  *
  * @see https://discord.com/developers/docs/components/reference#user-select
  */
-export const userSelect = (options: EntitySelectOptions): UserSelectComponent => {
-  unwrapValidation(validateCustomId(options.customId, "UserSelect"));
-
-  return {
-    type: ComponentType.enums.UserSelect,
-    ...options,
-  };
-};
+export const userSelect = (options: EntitySelectOptions): UserSelectComponent =>
+  unwrapValidation(
+    runComponentValidation(
+      UserSelectComponent.makeEffect({
+        type: ComponentType.enums.UserSelect,
+        ...options,
+      }),
+    ),
+  );
 
 /**
  * Build a Discord Role Select menu (`ComponentType.RoleSelect`).
  *
  * @see https://discord.com/developers/docs/components/reference#role-select
  */
-export const roleSelect = (options: EntitySelectOptions): RoleSelectComponent => {
-  unwrapValidation(validateCustomId(options.customId, "RoleSelect"));
-
-  return {
-    type: ComponentType.enums.RoleSelect,
-    ...options,
-  };
-};
+export const roleSelect = (options: EntitySelectOptions): RoleSelectComponent =>
+  unwrapValidation(
+    runComponentValidation(
+      RoleSelectComponent.makeEffect({
+        type: ComponentType.enums.RoleSelect,
+        ...options,
+      }),
+    ),
+  );
 
 /**
  * Build a Discord Mentionable (user or role) Select menu (`ComponentType.MentionableSelect`).
  *
  * @see https://discord.com/developers/docs/components/reference#mentionable-select
  */
-export const mentionableSelect = (options: EntitySelectOptions): MentionableSelectComponent => {
-  unwrapValidation(validateCustomId(options.customId, "MentionableSelect"));
-
-  return {
-    type: ComponentType.enums.MentionableSelect,
-    ...options,
-  };
-};
+export const mentionableSelect = (options: EntitySelectOptions): MentionableSelectComponent =>
+  unwrapValidation(
+    runComponentValidation(
+      MentionableSelectComponent.makeEffect({
+        type: ComponentType.enums.MentionableSelect,
+        ...options,
+      }),
+    ),
+  );
 
 /**
  * Build a Discord Channel Select menu (`ComponentType.ChannelSelect`), optionally
@@ -827,14 +680,15 @@ export const mentionableSelect = (options: EntitySelectOptions): MentionableSele
  *
  * @see https://discord.com/developers/docs/components/reference#channel-select
  */
-export const channelSelect = (options: ChannelSelectOptions): ChannelSelectComponent => {
-  unwrapValidation(validateCustomId(options.customId, "ChannelSelect"));
-
-  return {
-    type: ComponentType.enums.ChannelSelect,
-    ...options,
-  };
-};
+export const channelSelect = (options: ChannelSelectOptions): ChannelSelectComponent =>
+  unwrapValidation(
+    runComponentValidation(
+      ChannelSelectComponent.makeEffect({
+        type: ComponentType.enums.ChannelSelect,
+        ...options,
+      }),
+    ),
+  );
 
 /**
  * Length-preserving {@link ActionRowComponent} subtype returned by bounded row constructors.
@@ -887,7 +741,7 @@ const buildActionRowResult = (
     onSome: (id) => ({ type: ComponentType.enums.ActionRow, components: options.components, id }),
   });
 
-  return Result.map(validateActionRowChildren(row.components), () => row);
+  return runComponentValidation(ActionRowComponent.makeEffect(row));
 };
 
 /**
@@ -974,13 +828,16 @@ export interface FixedStyleTextInputOptions extends TextInputExtras {
  */
 export const textInput = (options: TextInputOptions): TextInputComponent => {
   const { style, ...rest } = options;
-  unwrapValidation(validateCustomId(rest.customId, "TextInput"));
 
-  return {
-    type: ComponentType.enums.TextInput,
-    style: Option.getOrElse(Option.fromUndefinedOr(style), () => TextInputStyle.enums.Short),
-    ...rest,
-  };
+  return unwrapValidation(
+    runComponentValidation(
+      TextInputComponent.makeEffect({
+        type: ComponentType.enums.TextInput,
+        style: Option.getOrElse(Option.fromUndefinedOr(style), () => TextInputStyle.enums.Short),
+        ...rest,
+      }),
+    ),
+  );
 };
 
 /**
@@ -1028,11 +885,11 @@ export interface BoundedFileUploadOptions<FileTypes extends ReadonlyArray<string
 export const fileUploadOf = (
   options: FileUploadOptions,
 ): Result.Result<FileUploadComponent, ComponentValidationError> =>
-  Result.flatMap(validateCustomId(options.customId, "FileUpload"), () =>
-    Result.map(validateFileUploadTypes(options.fileTypes), () => ({
+  runComponentValidation(
+    FileUploadComponent.makeEffect({
       type: ComponentType.enums.FileUpload,
       ...options,
-    })),
+    }),
   );
 
 /**
@@ -1115,11 +972,11 @@ export interface BoundedRadioGroupOptions<Options extends ReadonlyArray<RadioGro
 export const radioGroupOf = (
   options: RadioGroupOptions,
 ): Result.Result<RadioGroupComponent, ComponentValidationError> =>
-  Result.flatMap(validateCustomId(options.customId, "RadioGroup"), () =>
-    Result.map(validateRadioGroupOptions(options.options), () => ({
+  runComponentValidation(
+    RadioGroupComponent.makeEffect({
       type: ComponentType.enums.RadioGroup,
       ...options,
-    })),
+    }),
   );
 
 /**
@@ -1171,11 +1028,11 @@ export interface BoundedCheckboxGroupOptions<Options extends ReadonlyArray<Check
 export const checkboxGroupOf = (
   options: CheckboxGroupOptions,
 ): Result.Result<CheckboxGroupComponent, ComponentValidationError> =>
-  Result.flatMap(validateCustomId(options.customId, "CheckboxGroup"), () =>
-    Result.map(validateCheckboxGroupOptions(options.options), () => ({
+  runComponentValidation(
+    CheckboxGroupComponent.makeEffect({
       type: ComponentType.enums.CheckboxGroup,
       ...options,
-    })),
+    }),
   );
 
 /**
@@ -1211,14 +1068,15 @@ export interface CheckboxOptions {
  *
  * @see https://discord.com/developers/docs/components/reference#checkbox
  */
-export const checkbox = (options: CheckboxOptions): CheckboxComponent => {
-  unwrapValidation(validateCustomId(options.customId, "Checkbox"));
-
-  return {
-    type: ComponentType.enums.Checkbox,
-    ...options,
-  };
-};
+export const checkbox = (options: CheckboxOptions): CheckboxComponent =>
+  unwrapValidation(
+    runComponentValidation(
+      CheckboxComponent.makeEffect({
+        type: ComponentType.enums.Checkbox,
+        ...options,
+      }),
+    ),
+  );
 
 /**
  * Optional fields of {@link label}.
@@ -1397,20 +1255,22 @@ const buildSectionResult = (
     Option.fromUndefinedOr(value.id),
   );
 
-  return Result.map(validateSectionTexts(texts.length), () =>
-    Option.match(idOpt, {
-      onNone: () => ({
-        type: ComponentType.enums.Section,
-        components: Arr.map(texts, toTextDisplay),
-        accessory,
+  return runComponentValidation(
+    SectionComponent.makeEffect(
+      Option.match(idOpt, {
+        onNone: () => ({
+          type: ComponentType.enums.Section,
+          components: Arr.map(texts, toTextDisplay),
+          accessory,
+        }),
+        onSome: (id) => ({
+          type: ComponentType.enums.Section,
+          components: Arr.map(texts, toTextDisplay),
+          accessory,
+          id,
+        }),
       }),
-      onSome: (id) => ({
-        type: ComponentType.enums.Section,
-        components: Arr.map(texts, toTextDisplay),
-        accessory,
-        id,
-      }),
-    }),
+    ),
   );
 };
 
@@ -1518,18 +1378,20 @@ export interface BoundedMediaGalleryOptions<Items extends ReadonlyArray<MediaGal
 const buildMediaGalleryResult = (
   options: MediaGalleryOptions,
 ): Result.Result<MediaGalleryComponent, ComponentValidationError> =>
-  Result.map(validateMediaGalleryItems(options.items.length), () =>
-    Option.match(Option.fromUndefinedOr(options.id), {
-      onNone: () => ({
-        type: ComponentType.enums.MediaGallery,
-        items: Arr.map(options.items, toGalleryItem),
+  runComponentValidation(
+    MediaGalleryComponent.makeEffect(
+      Option.match(Option.fromUndefinedOr(options.id), {
+        onNone: () => ({
+          type: ComponentType.enums.MediaGallery,
+          items: Arr.map(options.items, toGalleryItem),
+        }),
+        onSome: (id) => ({
+          type: ComponentType.enums.MediaGallery,
+          items: Arr.map(options.items, toGalleryItem),
+          id,
+        }),
       }),
-      onSome: (id) => ({
-        type: ComponentType.enums.MediaGallery,
-        items: Arr.map(options.items, toGalleryItem),
-        id,
-      }),
-    }),
+    ),
   );
 
 /**
@@ -1679,14 +1541,13 @@ export interface BoundedContainerObjectOptions<
 
 const buildContainerResult = (
   options: ContainerObjectOptions,
-): Result.Result<ContainerComponent, ComponentValidationError> => {
-  const resolved: ContainerComponent = {
-    type: ComponentType.enums.Container,
-    ...options,
-  };
-
-  return Result.map(validateAccentColor(resolved.accentColor), () => resolved);
-};
+): Result.Result<ContainerComponent, ComponentValidationError> =>
+  runComponentValidation(
+    ContainerComponent.makeEffect({
+      type: ComponentType.enums.Container,
+      ...options,
+    }),
+  );
 
 /**
  * Build a Components V2 `Container` grouping child layout components with an optional
@@ -1749,7 +1610,7 @@ export const withSpoiler = (value = true) => setField("spoiler", value);
 export const withAccentColor =
   <AccentColor extends number | null>(color: AccentColor & ValidAccentColor<AccentColor>) =>
   <C extends { readonly accentColor?: number | null }>(component: C): C => {
-    unwrapValidation(validateAccentColor(color));
+    unwrapValidation(runComponentValidation(AccentColorSchema.makeEffect(color)));
 
     return setField<"accentColor", number | null>("accentColor", color)(component);
   };
@@ -1811,7 +1672,7 @@ const appendRowComponentsResult = (
 ): Result.Result<ActionRowComponent, ComponentValidationError> => {
   const next = [...row.components, ...children];
 
-  return Result.map(validateActionRowChildren(next), () => ({ ...row, components: next }));
+  return runComponentValidation(ActionRowComponent.makeEffect({ ...row, components: next }));
 };
 
 /**
@@ -1850,7 +1711,7 @@ const appendSectionTextsResult = (
 ): Result.Result<SectionComponent, ComponentValidationError> => {
   const next = [...parent.components, ...Arr.map(texts, toTextDisplay)];
 
-  return Result.map(validateSectionTexts(next.length), () => ({ ...parent, components: next }));
+  return runComponentValidation(SectionComponent.makeEffect({ ...parent, components: next }));
 };
 
 /**
@@ -1889,7 +1750,7 @@ const appendMediaItemsResult = (
 ): Result.Result<MediaGalleryComponent, ComponentValidationError> => {
   const next = [...gallery.items, ...Arr.map(items, toGalleryItem)];
 
-  return Result.map(validateMediaGalleryItems(next.length), () => ({ ...gallery, items: next }));
+  return runComponentValidation(MediaGalleryComponent.makeEffect({ ...gallery, items: next }));
 };
 
 /**
@@ -1930,7 +1791,7 @@ const appendSelectOptionsResult = (
 ): Result.Result<StringSelectComponent, ComponentValidationError> => {
   const next = [...select.options, ...options];
 
-  return Result.map(validateStringSelectOptions(next), () => ({ ...select, options: next }));
+  return runComponentValidation(StringSelectComponent.makeEffect({ ...select, options: next }));
 };
 
 /**
