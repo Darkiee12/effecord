@@ -609,17 +609,36 @@ html[data-has-hero] .hero .actions {
   background: transparent;
 }
 
-html[data-has-hero] .sl-markdown-content > .sl-heading-wrapper > h2 {
-  color: var(--eff-accent);
-}
-
 .feature-copy h3 {
   margin-top: 0;
   font-size: clamp(1.5rem, 2.4vw, 1.95rem);
   font-weight: 800;
-  line-height: 1.15;
+  line-height: 1.24;
   letter-spacing: -0.03em;
-  color: var(--eff-accent);
+  color: var(--sl-color-white);
+}
+
+.title-paint {
+  padding: 0.04em 0.16em;
+  margin-inline: -0.16em;
+  border-radius: 0.18em;
+  background-image: linear-gradient(
+    transparent 52%,
+    rgba(250, 204, 21, 0.34) 52%,
+    rgba(250, 204, 21, 0.34) 94%,
+    transparent 94%
+  );
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+:root[data-theme="light"] .title-paint {
+  background-image: linear-gradient(
+    transparent 52%,
+    rgba(250, 204, 21, 0.52) 52%,
+    rgba(250, 204, 21, 0.52) 94%,
+    transparent 94%
+  );
 }
 
 .feature-copy p {
