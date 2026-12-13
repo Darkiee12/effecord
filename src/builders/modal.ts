@@ -36,6 +36,7 @@ import {
   Effect,
   Exit,
   Function,
+  Match,
   Option,
   Pipeable,
   Predicate,
@@ -157,24 +158,17 @@ const emptyState: ModalState = {
 
 const formatSchemaIssue = SchemaIssue.makeFormatterDefault();
 
-const extractIssueField = (issue: SchemaIssue.Issue): string => {
-  switch (issue._tag) {
-    case "Pointer": {
-      const head = issue.path[0];
-      return head !== undefined ? String(head) : "modal";
-    }
-    case "Composite":
-    case "AnyOf": {
-      const first = issue.issues[0];
-      return first !== undefined ? extractIssueField(first) : "modal";
-    }
-    case "Encoding":
-    case "Filter":
-      return extractIssueField(issue.issue);
-    default:
-      return "modal";
-  }
-};
+const extractIssueField = (issue: SchemaIssue.Issue): string =>
+  Match.value(issue).pipe(
+    Match.tags({
+      Pointer: ({ path }) => (path[0] !== undefined ? String(path[0]) : "modal"),
+      Composite: ({ issues }) => extractIssueField(issues[0]),
+      AnyOf: ({ issues }) => (issues[0] !== undefined ? extractIssueField(issues[0]) : "modal"),
+      Encoding: ({ issue: nested }) => extractIssueField(nested),
+      Filter: ({ issue: nested }) => extractIssueField(nested),
+    }),
+    Match.orElse(() => "modal"),
+  );
 
 const runModalValidation = (
   effect: Effect.Effect<InteractionModalCallbackData, SchemaIssue.Issue>,

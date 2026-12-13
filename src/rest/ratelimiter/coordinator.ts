@@ -23,6 +23,7 @@ import {
   Layer,
   Option,
   Queue,
+  Schema,
 } from "effect";
 import type { RateLimitHeaders } from "./headers";
 import { discoveredKey, provisionalKey, routeKey } from "./route";
@@ -1110,8 +1111,14 @@ export class InvalidGlobalRateLimitError extends Data.TaggedError("InvalidGlobal
  * Fails in the Effect error channel with {@link InvalidRequestLimitError} if `limit` is not
  * an integer in `[1, 9_999]`.
  */
+const isValidInvalidRequestLimit = Schema.is(
+  Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 9_999 })),
+);
+
+const isValidGlobalRateLimit = Schema.is(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)));
+
 export const makeWithInvalidRequestLimit = (limit: number) =>
-  Number.isSafeInteger(limit) && limit >= 1 && limit < 10_000
+  isValidInvalidRequestLimit(limit)
     ? makeCoordinator(limit, DEFAULT_GLOBAL_RATE_LIMIT)
     : Effect.fail(new InvalidRequestLimitError({ limit }));
 
@@ -1126,15 +1133,11 @@ export const makeWithOptions = (options: RateLimitCoordinatorOptions = {}) =>
     const invalidRequestLimit = options.invalidRequestLimit ?? DEFAULT_INVALID_REQUEST_LIMIT;
     const globalLimit = options.globalLimit ?? DEFAULT_GLOBAL_RATE_LIMIT;
 
-    if (
-      !Number.isSafeInteger(invalidRequestLimit) ||
-      invalidRequestLimit < 1 ||
-      invalidRequestLimit >= 10_000
-    ) {
+    if (!isValidInvalidRequestLimit(invalidRequestLimit)) {
       return yield* new InvalidRequestLimitError({ limit: invalidRequestLimit });
     }
 
-    if (!Number.isSafeInteger(globalLimit) || globalLimit < 1) {
+    if (!isValidGlobalRateLimit(globalLimit)) {
       return yield* new InvalidGlobalRateLimitError({ limit: globalLimit });
     }
 

@@ -58,15 +58,10 @@ const parseBucket = (raw: Option.Option<string>): Option.Option<string> => {
   return trimmed.length > 0 ? Option.some(trimmed) : Option.none();
 };
 
-const parseScope = (raw: Option.Option<string>): Option.Option<RateLimitScope> => {
-  if (Option.isNone(raw)) return Option.none();
+const isRateLimitScope = Schema.is(RateLimitScope);
 
-  const value = raw.value;
-
-  return value === "user" || value === "global" || value === "shared"
-    ? Option.some(value)
-    : Option.none();
-};
+const parseScope = (raw: Option.Option<string>): Option.Option<RateLimitScope> =>
+  Option.filter(raw, isRateLimitScope);
 
 const parseInteger = (raw: Option.Option<string>): Option.Option<number> => {
   if (Option.isNone(raw)) return Option.none();

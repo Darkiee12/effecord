@@ -115,6 +115,14 @@ export class GatewayEventBus extends Context.Service<
 export const shardForGuild = (guildId: GuildId, shardCount: number): number =>
   Number((guildId >> 22n) % BigInt(shardCount));
 
+const isValidShardTopology = Schema.is(
+  Schema.Struct({
+    count: Schema.Int.check(Schema.isGreaterThan(0)),
+    start: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    end: Schema.Int.check(Schema.isGreaterThan(0)),
+  }).check(Schema.makeFilter(({ count, start, end }) => start < end && end <= count)),
+);
+
 const makeSharder = Effect.gen(function* () {
   const bus = yield* GatewayEventBus;
   const config = yield* DiscordConfig;
@@ -137,15 +145,7 @@ const makeSharder = Effect.gen(function* () {
     onSome: (range) => range.end,
   });
 
-  if (
-    !Number.isSafeInteger(count) ||
-    count < 1 ||
-    !Number.isSafeInteger(start) ||
-    !Number.isSafeInteger(end) ||
-    start < 0 ||
-    end <= start ||
-    end > count
-  ) {
+  if (!isValidShardTopology({ count, start, end })) {
     return yield* new GatewayConfigurationError({ reason: "Invalid shard count or range" });
   }
 
