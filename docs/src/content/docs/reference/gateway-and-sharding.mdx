@@ -60,6 +60,10 @@ await DiscordClient.run(bot, {
 
 - **`handleGatewayInteractions(router)`** — Subscribes to `InteractionCreate`, dispatches through `InteractionRouter`, sends immediate responses via `DiscordRest`, runs deferred followups strictly after ACK, and isolates defects per interaction.
 - **Collectors & Waiters:** `awaitMessageComponent(messageOrId, { filter?, timeout? })`, `awaitMessage({ filter?, timeout? })`, `awaitInteraction({ filter?, timeout? })` return `Effect<Option<T>, never, DiscordGateway>` (`Option.none()` on timeout; `timeout` accepts any Effect `Duration.Input` like `"15 seconds"` or `15_000`). For multi-event streams, use `collectMessages` and `collectInteractions` (`{ filter?, max?, timeout? }`).
+:::tip[Collectors are opt-in]
+You don't need collectors to handle buttons, select menus, or modals on a Gateway bot. Routing `custom_id`s through `InteractionRouter` + `handleGatewayInteractions(router)` stays stateless, survives restarts, and keeps the same handlers portable to Cloudflare Workers. Reach for `awaitMessageComponent` or `collectMessages` only when you want a quick, in-process Gateway prompt.
+:::
+
 - **Guild Member Chunking:** `gateway.chunkGuild(...)` (and `GuildChunker`) sends `RequestGuildMembers` and assembles `GuildMembersChunk` responses with `ChunkGuildTimeoutError` protection.
 
 ```ts
