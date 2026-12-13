@@ -31,7 +31,18 @@
  * @see https://darkiee12.github.io/effecord/reference/builders/
  * @module
  */
-import { Effect, Function, Option, Pipeable, Predicate, Result, Schema } from "effect";
+import {
+  Cause,
+  Effect,
+  Exit,
+  Function,
+  Option,
+  Pipeable,
+  Predicate,
+  Result,
+  Schema,
+  SchemaIssue,
+} from "effect";
 
 import { InteractionCallbackType } from "#model/interaction";
 import {
@@ -41,8 +52,8 @@ import {
   type TextInputComponent,
   type TextInputStyle,
 } from "#model/message";
-import type {
-  CreateInteractionResponseBody,
+import {
+  type CreateInteractionResponseBody,
   InteractionModalCallbackData,
 } from "#rest/payloads/interactions";
 import {
@@ -51,7 +62,6 @@ import {
   label as buildLabel,
   textDisplay as buildTextDisplay,
   textInput as buildTextInput,
-  validateModalComponent,
 } from "./components";
 import type {
   AppendSlots,
@@ -64,11 +74,6 @@ import type {
   SlotsFromInitialItems,
   TupleBoundsError,
 } from "./bounds";
-
-const MAX_CUSTOM_ID_LENGTH = 100;
-const MAX_TITLE_LENGTH = 45;
-const MIN_COMPONENTS = 1;
-const MAX_COMPONENTS = 5;
 
 /**
  * Top-level component permitted inside Discord modal callback payloads.
@@ -150,92 +155,71 @@ const emptyState: ModalState = {
   components: [],
 };
 
-const failValidation = (
-  field: string,
-  reason: string,
-): Result.Result<never, ModalValidationError> =>
-  Result.fail(new ModalValidationError({ field, reason }));
+const formatSchemaIssue = SchemaIssue.makeFormatterDefault();
 
-const validateModalTopLevelComponent = (
-  component: ModalTopLevelComponent,
-): Result.Result<void, ModalValidationError> => {
-  switch (component.type) {
-    case ComponentType.enums.ActionRow: {
-      if (component.components.length !== 1) {
-        return failValidation(
-          "modal",
-          "Modal ActionRow must contain exactly 1 TextInput component",
-        );
-      }
-
-      const child = component.components[0];
-
-      if (child === undefined) {
-        return failValidation("modal", "Modal ActionRow must contain a TextInput component");
-      }
-
-      return Result.mapBoth(validateModalComponent(child), {
-        onSuccess: () => undefined,
-        onFailure: (failure) =>
-          new ModalValidationError({ field: "modal", reason: failure.reason }),
-      });
+const extractIssueField = (issue: SchemaIssue.Issue): string => {
+  switch (issue._tag) {
+    case "Pointer": {
+      const head = issue.path[0];
+      return head !== undefined ? String(head) : "modal";
     }
-
-    case ComponentType.enums.TextDisplay:
-      return component.id !== undefined && !Number.isInteger(component.id)
-        ? failValidation("modal", "Modal TextDisplay id must be an integer")
-        : Result.void;
-    case ComponentType.enums.Label:
-      return Result.mapBoth(validateModalComponent(component), {
-        onSuccess: () => undefined,
-        onFailure: (failure) =>
-          new ModalValidationError({ field: "modal", reason: failure.reason }),
-      });
+    case "Composite":
+    case "AnyOf": {
+      const first = issue.issues[0];
+      return first !== undefined ? extractIssueField(first) : "modal";
+    }
+    case "Encoding":
+    case "Filter":
+      return extractIssueField(issue.issue);
+    default:
+      return "modal";
   }
+};
+
+const runModalValidation = (
+  effect: Effect.Effect<InteractionModalCallbackData, SchemaIssue.Issue>,
+): Result.Result<InteractionModalCallbackData, ModalValidationError> => {
+  const exit = Effect.runSyncExit(effect);
+
+  if (Exit.isSuccess(exit)) {
+    return Result.succeed(exit.value);
+  }
+
+  return Option.match(Cause.findErrorOption(exit.cause), {
+    onNone: () =>
+      Result.fail(new ModalValidationError({ field: "modal", reason: Cause.pretty(exit.cause) })),
+    onSome: (issue) =>
+      Result.fail(
+        new ModalValidationError({
+          field: extractIssueField(issue),
+          reason: formatSchemaIssue(issue),
+        }),
+      ),
+  });
 };
 
 const buildModalData = (
   state: ModalState,
 ): Result.Result<InteractionModalCallbackData, ModalValidationError> => {
   if (Option.isNone(state.customId)) {
-    return failValidation("customId", "Modal customId is required");
-  }
-
-  if (state.customId.value.length === 0 || state.customId.value.length > MAX_CUSTOM_ID_LENGTH) {
-    return failValidation(
-      "customId",
-      `Modal customId length must be between 1 and ${MAX_CUSTOM_ID_LENGTH}`,
+    return Result.fail(
+      new ModalValidationError({ field: "customId", reason: "Modal customId is required" }),
     );
   }
 
   if (Option.isNone(state.title)) {
-    return failValidation("title", "Modal title is required");
-  }
-
-  if (state.title.value.length === 0 || state.title.value.length > MAX_TITLE_LENGTH) {
-    return failValidation("title", `Modal title length must be between 1 and ${MAX_TITLE_LENGTH}`);
-  }
-
-  if (state.components.length < MIN_COMPONENTS || state.components.length > MAX_COMPONENTS) {
-    return failValidation(
-      "components",
-      `Modal must contain between ${MIN_COMPONENTS} and ${MAX_COMPONENTS} top-level components`,
+    return Result.fail(
+      new ModalValidationError({ field: "title", reason: "Modal title is required" }),
     );
   }
 
-  for (const component of state.components) {
-    const check = validateModalTopLevelComponent(component);
-
-    if (Result.isFailure(check)) {
-      return Result.fail(check.failure);
-    }
-  }
-
-  return Result.succeed({
-    customId: state.customId.value,
-    title: state.title.value,
-    components: state.components,
-  });
+  return runModalValidation(
+    InteractionModalCallbackData.makeEffect({
+      customId: state.customId.value,
+      title: state.title.value,
+      components: state.components,
+    }),
+  );
 };
 
 const isTextInputComponent = (
