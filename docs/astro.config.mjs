@@ -9,6 +9,17 @@ const BASE_PATH = "/effecord";
 const OG_IMAGE_URL = `${SITE_URL}${BASE_PATH}/og-image.png`;
 const SITE_DESCRIPTION =
   "Modular, type-safe Discord v10 primitives built on Effect for Edge Workers, Bun, Deno, and Node.";
+const JSON_LD = JSON.stringify({
+  "@context": "https://schema.org",
+  "@type": "SoftwareSourceCode",
+  name: "effecord",
+  description: SITE_DESCRIPTION,
+  url: `${SITE_URL}${BASE_PATH}/`,
+  codeRepository: "https://github.com/Darkiee12/effecord",
+  programmingLanguage: "TypeScript",
+  runtimePlatform: ["Cloudflare Workers", "Bun", "Deno", "Node.js"],
+  license: "https://github.com/Darkiee12/effecord/blob/main/LICENSE",
+});
 
 export default defineConfig({
   site: SITE_URL,
@@ -32,6 +43,13 @@ export default defineConfig({
         ThemeSelect: "./src/components/ThemeSelect.astro",
       },
       head: [
+        {
+          tag: "meta",
+          attrs: {
+            name: "google-site-verification",
+            content: "4yQWaODH82jKx7VsQu6e4uWX-X-3IWN6krJAs6W6ooc",
+          },
+        },
         { tag: "meta", attrs: { name: "theme-color", content: "#09090b" } },
         { tag: "meta", attrs: { property: "og:image", content: OG_IMAGE_URL } },
         { tag: "meta", attrs: { property: "og:image:width", content: "1200" } },
@@ -44,6 +62,11 @@ export default defineConfig({
           },
         },
         { tag: "meta", attrs: { name: "twitter:image", content: OG_IMAGE_URL } },
+        {
+          tag: "script",
+          attrs: { type: "application/ld+json" },
+          content: JSON_LD,
+        },
       ],
       social: [
         {
