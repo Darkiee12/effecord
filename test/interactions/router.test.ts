@@ -879,6 +879,127 @@ describe("Command context narrowing and router dispatch", () => {
     );
   });
 
+  test("handleGatewayInteractions skips interactions excluded by options.filter before dispatch, onError, and metrics", async () => {
+    const token = Redacted.make("gateway-filter-token");
+    const hello = { op: Op.Hello, d: { heartbeat_interval: 40_000 } };
+
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const mock = yield* makeMockGateway;
+          const responseSent = yield* Deferred.make<void>();
+          const seenCalls: Array<string> = [];
+          const seenErrors: Array<string> = [];
+
+          const http = HttpClient.make((request) =>
+            Effect.gen(function* () {
+              const url = Option.getOrThrow(HttpClientRequest.toUrl(request)).toString();
+
+              if (url.endsWith("/gateway/bot")) {
+                return HttpClientResponse.fromWeb(
+                  request,
+                  Response.json({
+                    url: "wss://gateway.discord.test/",
+                    shards: 1,
+                    session_start_limit: {
+                      total: 1_000,
+                      remaining: 1_000,
+                      reset_after: 900_000,
+                      max_concurrency: 1,
+                    },
+                  }),
+                );
+              }
+
+              seenCalls.push(url);
+              yield* Deferred.succeed(responseSent, undefined);
+
+              return HttpClientResponse.fromWeb(request, new Response(null, { status: 204 }));
+            }),
+          );
+
+          const restLayer = DiscordRest.layer(token).pipe(
+            Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+          );
+
+          const gatewayLayer = DiscordGateway.layerWithDependencies.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                DiscordConfig.layer({ token }),
+                restLayer,
+                mock.layer,
+                MemoryShardStateStore,
+              ),
+            ),
+          );
+
+          const services = yield* Layer.build(Layer.merge(restLayer, gatewayLayer));
+          const socket = yield* Queue.take(mock.connections);
+          yield* socket.receive(hello);
+          yield* Queue.take(socket.sent);
+          yield* socket.receive({ op: Op.Dispatch, t: "READY", s: 1, d: gatewayReady });
+
+          const errorMetric = Metric.withAttributes(InteractionMetrics.total, {
+            transport: "gateway",
+            interaction_type: "command",
+            outcome: "error",
+          });
+
+          const beforeErrorCount = (yield* Metric.value(errorMetric)).count;
+
+          const router = InteractionRouter.make({
+            commands: [
+              Command.guild({
+                definition: { name: "wave", description: "Wave in guild" },
+                handler: () =>
+                  Effect.succeed({
+                    type: InteractionCallbackType.enums.ChannelMessageWithSource,
+                    data: { content: "hi" },
+                  }),
+              }),
+            ],
+            onError: (error) =>
+              Effect.sync(() => {
+                seenErrors.push(error._tag);
+              }),
+          });
+
+          const listenerFiber = yield* handleGatewayInteractions(router, {
+            filter: (interaction) =>
+              !("name" in interaction.data && interaction.data.name === "collector-ignored"),
+          }).pipe(Effect.provide(services), Effect.forkChild);
+
+          yield* TestClock.adjust(0);
+
+          yield* socket.receive({
+            op: Op.Dispatch,
+            t: "INTERACTION_CREATE",
+            s: 2,
+            d: guildCommandWire("collector-ignored"),
+          });
+
+          yield* socket.receive({
+            op: Op.Dispatch,
+            t: "INTERACTION_CREATE",
+            s: 3,
+            d: guildCommandWire("wave"),
+          });
+
+          yield* Deferred.await(responseSent);
+          yield* Fiber.interrupt(listenerFiber);
+
+          const afterErrorCount = (yield* Metric.value(errorMetric)).count;
+
+          expect(seenErrors).toEqual([]);
+          expect(seenCalls).toEqual([
+            `${DISCORD_API_URL}/interactions/900000000000000001/guild-cmd-token/callback`,
+          ]);
+          expect(afterErrorCount).toBe(beforeErrorCount);
+        }),
+      ).pipe(Effect.provide(TestClock.layer())),
+    );
+  });
+
   test("infers heterogeneous errors and services across routes without array annotations", async () => {
     class SvcA extends Context.Service<SvcA, string>()("test/router/SvcA") {}
 

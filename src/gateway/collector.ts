@@ -139,8 +139,9 @@ export const awaitMessage = (
  *
  * Note: this helper does **not** acknowledge the component interaction—call
  * `sendInteractionResponse` within 3 seconds. When running alongside
- * `handleGatewayInteractions(router)`, unregistered collector `customId`s will
- * also surface as `InteractionNotFoundError` in `router.onError`.
+ * `handleGatewayInteractions(router)`, pass `{ filter }` to `handleGatewayInteractions`
+ * to exclude collector `customId` prefixes before dispatch (avoiding `InteractionNotFoundError`
+ * and error metrics/spans in `router`).
  */
 export const awaitMessageComponent = (
   messageOrId: MessageId | { readonly id: MessageId },
