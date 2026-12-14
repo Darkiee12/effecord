@@ -76,6 +76,14 @@ export default defineConfig({
             href: `${BASE_PATH}/llms.txt`,
           },
         },
+        {
+          tag: "script",
+          attrs: {
+            src: "https://context7.com/widget.js",
+            "data-library": "/darkiee12/effecord",
+            async: true,
+          },
+        },
       ],
       social: [
         {
