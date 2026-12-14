@@ -19,15 +19,17 @@ describe("Endpoint named interface and BoundEndpoint inference", () => {
   });
 
   const ResponseModel = Schema.Struct({ id: Schema.String });
-  const QueryModel = Schema.Struct({ limit: Schema.optional(Schema.Number) });
+  const QueryModel = Schema.Struct({ limit: Schema.optional(Schema.Finite) });
   const BodyModel = Schema.Struct({ name: Schema.String });
 
   test("preserves Pipeable Endpoint interface across static, optional, and required modes", () => {
     const zeroEp = Endpoint.getStatic(staticRoute).pipe(Endpoint.withResponse(ResponseModel));
+
     const optionalEp = Endpoint.getStatic(staticRoute).pipe(
       Endpoint.withQuery(QueryModel),
       Endpoint.withResponse(ResponseModel),
     );
+
     const requiredEp = Endpoint.patch(paramRoute).pipe(
       Endpoint.withBody(BodyModel),
       Endpoint.withResponse(ResponseModel),
@@ -38,7 +40,9 @@ describe("Endpoint named interface and BoundEndpoint inference", () => {
     expect(requiredEp).type.toBeAssignableTo<Pipeable.Pipeable>();
 
     type ZeroBound = BoundEndpoint<typeof zeroEp>;
+
     type OptionalBound = BoundEndpoint<typeof optionalEp>;
+
     type RequiredBound = BoundEndpoint<typeof requiredEp>;
 
     expect<ZeroBound>().type.toBe<

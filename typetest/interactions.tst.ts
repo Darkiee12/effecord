@@ -169,6 +169,7 @@ describe("handleGatewayInteractions options.filter", () => {
     const options: HandleGatewayInteractionsOptions = {
       filter: (interaction) => {
         expect(interaction).type.toBe<ContextualInteraction>();
+
         return true;
       },
     };
