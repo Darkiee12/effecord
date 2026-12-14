@@ -65,3 +65,8 @@ High-level entrypoints that:
 2. Wire `FetchHttpClient.layer`, `DiscordRest`, `DiscordGateway` (and `DiscordCache` in `runWithCache`).
 3. Run `DiscordClient.supervise(program)`.
 4. Attach `SIGINT` / `SIGTERM` (configurable via `handleSignals` and external `signal: AbortSignal`) for graceful shutdown.
+
+## Related Guides
+
+- Start a bot in [Discord Gateway Bot Quickstart](/effecord/getting-started/quickstart-gateway/).
+- Learn how layers compose in [Effect Error & Layer Model](/effecord/architecture/effect-error-and-layer-model/).

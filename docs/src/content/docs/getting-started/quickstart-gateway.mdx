@@ -1,6 +1,6 @@
 ---
-title: "Quickstart: Gateway Bot"
-description: Boot a supervised multi-shard Discord Gateway bot with DiscordClient.run, handleEvent, and handleGatewayInteractions.
+title: "Discord Gateway Bot Quickstart (TypeScript & Effect)"
+description: Boot a supervised multi-shard TypeScript Discord Gateway bot with Effect v4 using DiscordClient.run, handleEvent, and handleGatewayInteractions.
 ---
 
 import { Aside, FileTree, Tabs, TabItem } from "@astrojs/starlight/components";
@@ -265,3 +265,9 @@ await Effect.runPromise(DiscordClient.supervise(bot).pipe(Effect.provide(appLaye
 ```
 
 `DiscordClient.layer` and `DiscordClient.layerWithCache` require `HttpClient` (satisfied above by `FetchHttpClient.layer`), and `DiscordClient.supervise` races your fibers against `DiscordGateway.awaitFailure` (and `DiscordCache.awaitFailure` when `DiscordCache` is provided) so fatal failures shut down cleanly.
+
+## Related Guides
+
+- Compare runtimes in [Discord HTTP Interactions vs. Gateway Bots](/effecord/architecture/edge-workers-vs-gateway/).
+- Skip unused dispatch decoding with [Pre-Decode Event Filtering](/effecord/guides/pre-decode-event-filtering/).
+- Register commands cleanly with [Register & Sync Discord Slash Commands](/effecord/guides/command-sync-and-diffing/).

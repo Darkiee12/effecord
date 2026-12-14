@@ -45,3 +45,7 @@ effecord instruments hot paths using Effect's built-in `Effect.withSpan` and `Me
 | **REST (`RestMetrics`)** | `effecord.rest.request` (`http.request.method`, `discord.route`, `url.template`, `http.response.status_code`) | `effecord_rest_requests_total`, `effecord_rest_rate_limited_total`, `effecord_rest_request_duration_ms` |
 | **Interactions (`InteractionMetrics`)** | `effecord.interaction.http`, `effecord.interaction.gateway`, child `effecord.interaction.followup` | `effecord_interactions_total`, `effecord_interaction_duration_ms` |
 | **Gateway (`GatewayMetrics`)** | `effecord.gateway.connect`, `effecord.gateway.identify`, `effecord.gateway.resume` | `effecord_gateway_dispatches_total`, `effecord_gateway_decode_errors_total`, `effecord_gateway_reconnects_total`, `effecord_gateway_heartbeat_rtt_ms` |
+
+## Related Guides
+
+- Pair observability with [REST & Rate Limiter](/effecord/reference/rest-and-ratelimiter/) and [Gateway & Sharding](/effecord/reference/gateway-and-sharding/).

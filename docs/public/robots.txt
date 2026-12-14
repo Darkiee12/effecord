@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://darkiee12.github.io/effecord/sitemap-index.xml

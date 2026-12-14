@@ -1,0 +1,55 @@
+---
+title: effecord vs. discord.js, @effect/chat-discord, dfx, discord-hono & discord-interactions
+description: Compare effecord with discord.js, @effect/chat-discord, dfx, discord-hono, discord-interactions, and discordeno across Cloudflare Workers, Effect v4, and Gateway sharding.
+---
+
+Choosing a TypeScript Discord library usually comes down to three architectural constraints: **runtime target** (serverless HTTP vs. long-lived Gateway), **abstraction level** (cross-platform chat adapter vs. full Discord API v10 primitives), and **error/dependency model** (exceptions vs. typed Effect errors and Layers).
+
+## Quick Comparison Matrix
+
+| Library | Cloudflare Workers / Edge HTTP | Multi-Shard Gateway | Typed Errors & DI | Subpath Tree-Shaking | Components V2 & Bounded Builders |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **effecord** | First-class (`WebFetchHandler` + `fastInteractionCodec`) | First-class (`DiscordGateway`, `ShardStateStore`) | Effect v4 `Context.Service`, `Layer`, `TaggedError` | Yes (`sideEffects: false`, 11+ subpaths) | Yes (compile-time bounded V1/V2) |
+| **@effect/chat-discord** | No built-in HTTP/Ed25519 handler (accepts raw payloads) | 3 dispatches (`MESSAGE_CREATE`, reactions) + interactions via `dfx` | Effect v4 | Single adapter package (peer-depends on `dfx`) | Classic V1 action rows only (`TooLarge` runtime check) |
+| **dfx** | Primarily Gateway/HTTP server oriented | Yes | Effect v4 | Single package (`discord-api-types` + REST/Gateway) | Raw Discord API types |
+| **discord.js** | No (Node.js Gateway runtime) | Yes | Untyped `Promise` rejections | Monolithic client | Runtime validation |
+| **discord-interactions** | Verification + enums only | No | Manual | Small single-purpose helper | No |
+| **discord-hono** | First-class (HTTP only) | No | Hono middleware style | Small HTTP bundle | Helper builders |
+| **discordeno** | REST/HTTP possible, Gateway-first | Yes | Untyped `Promise` rejections | Modular packages | Runtime validation |
+
+## When to Choose effecord
+
+### vs. `@effect/chat-discord`
+`@effect/chat-discord` is the official Effect v4 Discord adapter for `effect/chat` (wrapping `dfx` as a peer dependency). It is designed for portable, cross-platform chat bots—normalizing `MESSAGE_CREATE`, reactions, basic modals/buttons/selects, and slash commands with at most one string option—while intentionally ignoring context menus, autocomplete, multi-option commands, and Discord-specific features outside `effect/chat`.
+
+Choose **effecord** when you are building a **Discord-native** bot and want full Discord API v10 coverage: typed multi-option slash commands, subcommands, context menus, autocomplete, compile-time bounded embeds and Components V2, all 22 REST endpoint groups, serverless Cloudflare Workers HTTP Interactions (`WebFetchHandler`, Web Crypto Ed25519, `ctx.waitUntil`, `fastInteractionCodec`), full Gateway coverage, and tiered memory/Redis caching.
+
+### vs. `dfx`
+`dfx` is Tim Smart's Effect-native Discord library (which also supports Effect v4 and powers `@effect/chat-discord`).
+
+Choose **effecord** when you want **Cloudflare Workers HTTP Interactions** with tree-shakeable subpath exports and `fastInteractionCodec` for low Worker CPU budgets, **compile-time bounded V1/V2 builders** (embeds, modals, Components V2), **Effect `Schema`-validated models**, or **tiered memory/Redis caching** and pre-decode `GatewayEventBitSet` filtering out of the box.
+
+### vs. `discord.js`
+`discord.js` is the standard choice if you want a mature, batteries-included, object-oriented Gateway bot running on Node.js with a huge community of tutorials.
+
+Choose **effecord** when you want:
+- **Edge and multi-runtime portability:** Run the same `InteractionRouter` and `SlashCommand` definitions on Cloudflare Workers, Bun, Deno, or Node.js.
+- **Explicit, typed failure channels:** Rate limits, HTTP errors, validation failures, and Gateway disconnects are tracked in Effect's `E` channel rather than thrown as untyped rejections.
+- **Bounded, swappable state:** Replace in-memory caches with Redis or drop caching completely without fighting mutable class hierarchies.
+
+### vs. `discord-interactions`
+Discord's official `discord-interactions` package handles Ed25519 signature verification and raw enum constants, leaving routing, option parsing, builders, rate-limited REST, and deferred `waitUntil` followups up to you.
+
+Choose **effecord** (`effecord/interactions` + `effecord/rest`) when you want a complete serverless interaction stack—including typed slash command/component/modal routing, `fastInteractionCodec` for low Worker CPU time, and `InteractionResponse.deferAnd`—without assembling five separate packages.
+
+### vs. `discord-hono`
+`discord-hono` is a great lightweight option if you already use Hono and know your bot will remain strictly HTTP-only forever.
+
+Choose **effecord** if you use Effect v4, want compile-time bounded embed/component/modal builders, or want the option to promote the exact same `InteractionRouter` to a stateful Gateway bot later via `handleGatewayInteractions` without rewriting commands.
+
+## Next Steps
+
+- Deploying on Cloudflare Workers? Start with the [Cloudflare Workers Discord Bot Quickstart](/effecord/getting-started/quickstart-worker/).
+- Running a persistent WebSocket bot? Follow the [Discord Gateway Bot Quickstart](/effecord/getting-started/quickstart-gateway/).
+- Deciding between HTTP and Gateway? Read [Discord HTTP Interactions vs. Gateway Bots](/effecord/architecture/edge-workers-vs-gateway/).
+- Want to see how bundle size stays small? Check [Subpaths & Tree-Shaking](/effecord/architecture/subpaths-and-tree-shaking/).

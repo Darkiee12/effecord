@@ -1,0 +1,6 @@
+{
+  "projectTitle": "effecord",
+  "description": "Type-safe TypeScript Discord API v10 library built on Effect v4 for Cloudflare Workers HTTP interactions and multi-shard Gateway bots.",
+  "folders": ["docs/src/content/docs", ".agents/skills/effecord"],
+  "excludeFolders": ["docs/src/content/docs/api", "bench", "test", "typetest"]
+}

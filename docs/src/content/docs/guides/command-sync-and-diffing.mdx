@@ -1,6 +1,6 @@
 ---
-title: Command Sync & Diffing
-description: Register slash and context menu commands safely using semantic diffing to avoid unnecessary Discord bulk overwrites.
+title: Register & Sync Discord Slash Commands
+description: Register and sync Discord slash and context menu commands in TypeScript with semantic diffing to avoid redundant bulk overwrites.
 ---
 
 Calling Discord's `bulkOverwriteGlobal` or `bulkOverwriteGuild` unconditionally on every boot wastes rate-limit budget and triggers unnecessary propagation. effecord ships semantic command diffing in `effecord/interactions`.
@@ -46,3 +46,8 @@ await Effect.runPromise(
 | `syncGlobal(applicationId, definitions)` / `syncGuild(...)` | Unconditional bulk overwrite |
 
 Pass `{ withLocalizations: true }` in `CommandSyncOptions` when your commands use localized names or descriptions so Discord returns localization maps during the diff check.
+
+## Related Guides
+
+- Build slash commands in [Interactions & Fast Codec](/effecord/reference/interactions-and-fast-codec/).
+- Deploy them on the edge with [Cloudflare Workers Discord Bot Quickstart](/effecord/getting-started/quickstart-worker/).

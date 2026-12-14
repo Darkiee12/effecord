@@ -1,6 +1,6 @@
 ---
-title: Deferred Followups & File Uploads
-description: Beat Discord's 3-second ACK deadline with InteractionResponse.deferAnd, InteractionFollowup, and Multipart file uploads.
+title: Deferred Responses, 3-Second Timeouts & File Uploads
+description: Beat Discord's 3-second interaction ACK timeout with InteractionResponse.deferAnd, ctx.waitUntil, InteractionFollowup, and Multipart file uploads.
 ---
 
 Discord requires every interaction to be acknowledged within **3 seconds**. For database queries, external API calls, or file generation, return a deferred response immediately and edit the original message asynchronously.
@@ -72,3 +72,8 @@ export const exportCommand = SlashCommand.global("export", "Export JSON transcri
 ```
 
 To return files on an immediate non-deferred interaction response, wrap your reply with `InteractionResponse.withFiles(InteractionResponse.reply("Attached!"), files)`—effecord automatically serializes `multipart/form-data` with `payload_json` and `files[n]` parts on both HTTP Interactions and Gateway REST responses.
+
+## Related Guides
+
+- Wire deferred handlers on Workers in [Cloudflare Workers Discord Bot Quickstart](/effecord/getting-started/quickstart-worker/).
+- Compose rich replies with [Discord Embed, Modal & Components V2 Builders](/effecord/reference/builders/).
