@@ -91,11 +91,11 @@ const echo = SlashCommand.global("echo", "Deferred followup echo")
 
 const router = InteractionRouter.make({ commands: [ping, echo] });
 
-export default WebFetchHandler.worker<Env>({
-  publicKey: (env) => env.DISCORD_PUBLIC_KEY,
+export default WebFetchHandler.workerWithLayer({
+  publicKey: (env: Env) => env.DISCORD_PUBLIC_KEY,
   codec: fastInteractionCodec,
   router,
-  layer: (env) => DiscordRest.layerFetch(Redacted.make(env.DISCORD_TOKEN)),
+  layer: (env: Env) => DiscordRest.layerFetch(Redacted.make(env.DISCORD_TOKEN)),
 });
 ```
 
@@ -191,4 +191,5 @@ Hot paths emit Effect `Effect.withSpan` traces and `Metric` counters/histograms 
 - **npm Package:** [https://www.npmjs.com/package/effecord](https://www.npmjs.com/package/effecord)
 - **Library Comparison:** [effecord vs. discord.js, dfx & @effect/chat-discord](https://darkiee12.github.io/effecord/architecture/comparison/)
 - **AI & Agent Docs:** [llms.txt](https://darkiee12.github.io/effecord/llms.txt) · [Context7](https://context7.com/darkiee12/effecord) · [Agent Skill](./.agents/skills/effecord/SKILL.md)
+- **Contributing:** See [CONTRIBUTING.md](./CONTRIBUTING.md) for local setup, coding standards, and PR guidelines.
 - **Runnable Examples:** Browse [examples/README.md](./examples/README.md) for 14 self-contained projects covering Cloudflare Workers, HTTP Interactions, slash commands, subcommands, modals, collectors, Redis/in-memory caching, sharding, pagination, and full bots (ticket, giveaway, live scoreboard).
