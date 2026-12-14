@@ -32,7 +32,7 @@
  * @see https://discord.com/developers/docs/interactions/receiving-and-responding#interaction-response-object
  * @see https://darkiee12.github.io/effecord/reference/interactions-and-fast-codec/
  * @see https://darkiee12.github.io/effecord/getting-started/quickstart-worker/
- * @module
+ * @module interactions/fast
  */
 import {
   Brand,

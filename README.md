@@ -37,8 +37,9 @@ Requires **Effect `^4.1.7`** (`effect` peer dependency). Works on Bun, Node.js (
 
 Most Discord libraries assume either a long-lived WebSocket process or a thin HTTP-only wrapper. effecord treats both as first-class runtimes sharing the exact same `InteractionRouter`, `SlashCommand`, `Builders`, and `DiscordRest` code—without dragging Gateway or cache code into your edge bundle.
 
-| Dimension               | Stateless Edge Worker (`effecord/interactions` + `effecord/rest`)                                        | Stateful Dedicated Gateway (`effecord` / `effecord/gateway` + `effecord/cache`)                          |
+| Dimension               | Stateless Edge Worker                                                                                    | Stateful Dedicated Gateway                                                                               |
 | :---------------------- | :------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------- |
+| **Subpaths**            | `effecord/interactions`, `effecord/rest`                                                                 | `effecord`, `effecord/gateway`, `effecord/cache`                                                         |
 | **Transport**           | Web Fetch HTTP (`WebFetchHandler.worker` / `WebFetchHandler.make`) + Web Crypto Ed25519                  | Multi-shard WebSocket (`zlib-stream` / `zstd-stream`), auto-resume, Identify pacing                      |
 | **Bundle & Cold Start** | Tree-shakeable subpaths (`sideEffects: false`); optional `fastInteractionCodec` skips Schema AST walking | Full event bus (`events`, `fromEvent`, `handleEvent`), pre-decode `eventTypes`, collectors, `chunkGuild` |
 | **Deferred Followups**  | `InteractionResponse.deferAnd(...)` scheduled via `ctx.waitUntil` automatically                          | `handleGatewayInteractions(router)` runs followup strictly after REST ACK                                |
@@ -95,7 +96,8 @@ export default WebFetchHandler.workerWithLayer({
   publicKey: (env: Env) => env.DISCORD_PUBLIC_KEY,
   codec: fastInteractionCodec,
   router,
-  layer: (env: Env) => DiscordRest.layerFetch(Redacted.make(env.DISCORD_TOKEN)),
+  layer: (env: Env) =>
+    DiscordRest.layerFetch(Redacted.make(env.DISCORD_TOKEN)),
 });
 ```
 
@@ -127,7 +129,9 @@ const bot = Effect.gen(function* () {
 
   const syncOnReady = gateway.handleEvent("Ready", ({ data: ready }) =>
     syncRouterGlobal(router, ready.application.id).pipe(
-      Effect.tap((res) => Effect.logInfo("Commands synced", { updated: res.updated })),
+      Effect.tap((res) =>
+        Effect.logInfo("Commands synced", { updated: res.updated }),
+      ),
       Effect.catch((err) => Effect.logError("Command sync failed", err)),
     ),
   );

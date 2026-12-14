@@ -41,7 +41,7 @@
   /* Layout proportions */
   --sl-sidebar-width: 16.5rem;
   --sl-content-width: 54rem;
-  --sl-right-toc-width: 13.5rem;
+  --sl-right-toc-width: 15rem;
 
   /* Motion & scrollbar tokens */
   --eff-ease: cubic-bezier(0.2, 0, 0, 1);
@@ -288,6 +288,8 @@ starlight-toc a {
   color: var(--sl-color-gray-3);
   font-size: var(--sl-text-xs);
   line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: break-word;
   transition:
     color var(--eff-duration) var(--eff-ease),
     background-color var(--eff-duration) var(--eff-ease),
