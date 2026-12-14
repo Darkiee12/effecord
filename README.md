@@ -1,12 +1,26 @@
-# effecord
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Darkiee12/effecord/main/docs/src/assets/effecord-logo-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/Darkiee12/effecord/main/docs/src/assets/effecord-logo-light.svg" />
+    <img alt="effecord" src="https://raw.githubusercontent.com/Darkiee12/effecord/main/docs/src/assets/effecord-logo-light.svg" width="320" />
+  </picture>
 
-**A type-safe TypeScript Discord API v10 library built on Effect v4—for Cloudflare Workers HTTP interactions and multi-shard Gateway bots.**
+  <p><strong>A type-safe TypeScript Discord API v10 library built on Effect v4—for Cloudflare Workers HTTP interactions and multi-shard Gateway bots.</strong></p>
+
+  <p>
+    <a href="https://www.npmjs.com/package/effecord"><img src="https://img.shields.io/npm/v/effecord?color=cb3837&logo=npm" alt="npm version" /></a>
+    <a href="https://github.com/Darkiee12/effecord/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Darkiee12/effecord/ci.yml?branch=main&label=CI&logo=github" alt="CI" /></a>
+    <a href="https://darkiee12.github.io/effecord/"><img src="https://img.shields.io/badge/docs-darkiee12.github.io-0284c7?logo=astro" alt="Documentation" /></a>
+    <a href="https://context7.com/darkiee12/effecord"><img src="https://img.shields.io/badge/Context7-indexed-059669" alt="Context7" /></a>
+    <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
+  </p>
+</div>
 
 effecord gives you composable, Effect `Schema`-validated building blocks for Discord: serverless Web Fetch HTTP interactions (with Web Crypto Ed25519 verification), multi-shard Gateway, rate-limited REST, tiered caching, and compile-time bounded builders (including Components V2)—all modeled as Effect `Context.Service`s and `Layer`s.
 
 effecord is a **library**, not an opinionated bot framework. Like Rust's [Serenity](https://docs.rs/serenity/latest/serenity/) or Twilight, it does not dictate your folder layout, plugin lifecycle, or dependency container. Compose the exact subpaths you need, or build a higher-level framework (like [Conducord](https://github.com/Darkiee12/conducord)) on top of it.
 
-- **Documentation:** [darkiee12.github.io/effecord](https://darkiee12.github.io/effecord/)
+- **Documentation:** [darkiee12.github.io/effecord](https://darkiee12.github.io/effecord/) · **Package:** [npmjs.com/package/effecord](https://www.npmjs.com/package/effecord)
 - **Examples:** [examples/README.md](./examples/README.md) (14 runnable bots & workers)
 
 ## Install
@@ -173,5 +187,8 @@ Hot paths emit Effect `Effect.withSpan` traces and `Metric` counters/histograms 
 
 ## Documentation & Examples
 
-- **Full Documentation:** [https://darkiee12.github.io/effecord](https://darkiee12.github.io/effecord)
+- **Full Documentation:** [https://darkiee12.github.io/effecord/](https://darkiee12.github.io/effecord/)
+- **npm Package:** [https://www.npmjs.com/package/effecord](https://www.npmjs.com/package/effecord)
+- **Library Comparison:** [effecord vs. discord.js, dfx & @effect/chat-discord](https://darkiee12.github.io/effecord/architecture/comparison/)
+- **AI & Agent Docs:** [llms.txt](https://darkiee12.github.io/effecord/llms.txt) · [Context7](https://context7.com/darkiee12/effecord) · [Agent Skill](./.agents/skills/effecord/SKILL.md)
 - **Runnable Examples:** Browse [examples/README.md](./examples/README.md) for 14 self-contained projects covering Cloudflare Workers, HTTP Interactions, slash commands, subcommands, modals, collectors, Redis/in-memory caching, sharding, pagination, and full bots (ticket, giveaway, live scoreboard).
