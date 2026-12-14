@@ -7,7 +7,7 @@ effecord decouples cache semantics (`DiscordCache`, `DiscordCacheSettings`) from
 
 ## Multi-Shard Bun + Redis Cache + `ShardStateStore.redis`
 
-`redisCacheDriversLayer` accepts any client satisfying `RedisClientLike` (`hget`, `hset`, `hdel`, `hgetall`, `del`, `sadd`, `srem`, `smembers`, optional `pexpire`)—including `Bun.redis`, `ioredis`, `node-redis`, and `@upstash/redis`—with zero bundled Redis dependencies. Pair it with `ShardStateStore.redis` so shards resume across deploys instead of re-identifying.
+`redisCacheDriversLayer` accepts any client satisfying `RedisClientLike` (`hget`, `hset`, `hdel`, `hgetall`, `del`, `sadd`, `srem`, `smembers`, optional `pexpire`)—including `Bun.redis`, `ioredis`, `node-redis`, and `@upstash/redis`—with zero bundled Redis dependencies. Pair it with `ShardStateStore.redis` (accepts any `ShardStateRedisClient` implementing `{ get, set, del }`) so shards resume across deploys instead of re-identifying.
 
 ```ts
 import { Effect, Layer, Option, Redacted } from "effect";
@@ -57,8 +57,9 @@ const bot = Effect.gen(function* () {
   const gateway = yield* DiscordGateway;
   const cache = yield* DiscordCache;
 
-  const onReady = gateway.handleEvent("Ready", ({ shardId, data }) =>
-    Effect.logInfo("Shard ready", { shardId, user: data.user.username }),
+  // handleEvent receives the unwrapped GatewayEvent ({ _tag, data }); use gateway.dispatches for shardId.
+  const onReady = gateway.handleEvent("Ready", ({ data }) =>
+    Effect.logInfo("Shard ready", { user: data.user.username }),
   );
 
   const onMessage = gateway.handleEvent("MessageCreate", ({ data: message }) =>

@@ -40,7 +40,7 @@ export const reportCommand = SlashCommand.global("report", "Generate a report").
 );
 ```
 
-For button or select interactions that update the existing message, use `InteractionResponse.deferUpdateAnd(effect)`.
+For button or select interactions that update the existing message, use `InteractionResponse.deferUpdateAnd(effect)`. Both `followup.editOriginal(...)` and `followup.send(...)` accept either a plain object payload or a `MessageBuilder` directly (including Components V2 layouts).
 
 ## Error Handling & Custom Services Inside `deferAnd`
 

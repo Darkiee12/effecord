@@ -15,7 +15,10 @@ Discord IDs are 64-bit unsigned integers transmitted as decimal strings. effecor
 import { Schema } from "effect";
 import * as Snowflake from "effecord/model/snowflake";
 
+import { GuildId } from "effecord/model/guild";
+
 const id = Schema.decodeUnknownSync(Snowflake.fromString)("175928847299117063");
+const guildId = Schema.decodeUnknownSync(GuildId)("175928847299117063"); // entity-branded ID
 const createdAt = Snowflake.getTimestamp(id); // DateTime.Utc
 const nativeDate = Snowflake.getNativeDate(id); // Date
 ```
@@ -65,7 +68,7 @@ Import only the domain you need to keep bundles small:
 - `effecord/model/application` — Applications, teams, role connections, `ApplicationIntegrationType`
 - `effecord/model/audit-log` — Audit log entries and event types
 - `effecord/model/automod` — Auto Moderation rules and triggers
-- `effecord/model/channel` — Discriminated channel types, threads, forums, flags, capabilities
+- `effecord/model/channel` — Discriminated channel types, threads, forums, flags, capabilities (includes a forward-compatible `_tag: "Unknown"` variant — narrow `channel._tag !== "Unknown"` before reading fields like `permissionOverwrites` under `exactOptionalPropertyTypes: true`)
 - `effecord/model/emoji` — Guild and application emojis
 - `effecord/model/entitlement` — Monetization entitlements, SKUs, and subscriptions
 - `effecord/model/gateway` — Gateway frames, opcodes, `GatewayIntentBitSet`, `GatewayEventBitSet`, events, presence

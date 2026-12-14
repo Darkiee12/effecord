@@ -199,7 +199,7 @@ yield* sendInteractionResponse(
 - **`GlobalCommandContext`**: `ctx.user` (`User`), `ctx.guildId` (`Option<GuildId>`), `ctx.channel` (`Option<Channel>`), `ctx.member` (`Option<GuildMember>`), `ctx.interaction`, `ctx.data`, `ctx.appCan(perm)`.
 - **`GuildCommandContext`** (`SlashCommand.guild`): `ctx.guildId` (`GuildId`), `ctx.member` (`GuildMember`), `ctx.user` (`User`), `ctx.channel` (`GuildMessageChannel`).
 - **`ButtonComponentContext`** (`Component.button`): `ctx.data.customId`, `ctx.message` (`Message`), `ctx.user`/`ctx.guildId`/`ctx.channel`/`ctx.member` (all `Option`).
-- **`SelectComponentContext`** (`Component.select` — handles all select types: string, user, role, channel, mentionable; there is no `Component.stringSelect`): `ctx.data.customId`, `ctx.data.values`, `ctx.message`, `ctx.user`/`ctx.guildId`/`ctx.channel`/`ctx.member` (all `Option`). Handlers must return an `Effect` (e.g. `Effect.succeed(InteractionResponse.updateMessage(...))`).
+- **`SelectComponentContext`** (`Component.select` — handles all select types: string, user, role, channel, mentionable; there is no `Component.stringSelect`): `ctx.data.customId`, `ctx.data.values` (`readonly (string | Snowflake)[]` — narrow `typeof val === "string"` for string selects), `ctx.message`, `ctx.user`/`ctx.guildId`/`ctx.channel`/`ctx.member` (all `Option`). Handlers must return an `Effect` (e.g. `Effect.succeed(InteractionResponse.updateMessage(...))`).
 - **`ModalSubmitContext`** (`Modal.submit`): `ctx.data.customId`, `ctx.fields` (`ModalFields`), `ctx.message`/`ctx.user`/`ctx.guildId`/`ctx.channel`/`ctx.member` (all `Option`).
 - **`ModalFields` methods** (all return `Option.Option<...>`): `.getText(customId)`, `.getStringSelect(customId)`, `.getUsers(customId)`, `.getRoles(customId)`, `.getChannels(customId)`, `.getFiles(customId)`, `.getRadio(customId)`, `.getCheckboxGroup(customId)`, `.getCheckbox(customId)`.
 
@@ -258,9 +258,11 @@ const renderTicketCard = (status: string) =>
       }),
     );
 
-const ticketStatusSelect = Component.select("ticket:status", (ctx) =>
-  Effect.succeed(InteractionResponse.updateMessage(renderTicketCard(ctx.data.values[0] ?? "open"))),
-);
+const ticketStatusSelect = Component.select("ticket:status", (ctx) => {
+  const raw = ctx.data.values[0];
+  const nextStatus = typeof raw === "string" ? raw : "open";
+  return Effect.succeed(InteractionResponse.updateMessage(renderTicketCard(nextStatus)));
+});
 ```
 
 ### `EmbedBuilder`

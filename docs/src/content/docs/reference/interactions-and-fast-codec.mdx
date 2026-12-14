@@ -13,9 +13,10 @@ effecord's interaction layer is completely transport-agnostic: define your comma
 
 Scope commands with `SlashCommand.global`, `SlashCommand.guild`, or `SlashCommand.dm`. Leaf options and subcommands are mutually exclusive at compile time:
 
-- **Option methods:** `.string`, `.integer`, `.number`, `.boolean`, `.user`, `.channel`, `.role`, `.mentionable`, `.attachment`
+- **Scope & context shapes:** `SlashCommand.guild` gives unwrapped `ctx.guildId` (`GuildId`), `ctx.channel` (`GuildMessageChannel`), and `ctx.member` (`GuildMember`). `SlashCommand.global` wraps `ctx.guildId`, `ctx.channel` (`Option<Channel>`), and `ctx.member` in `Option.Option`.
+- **Option methods & resolved shapes:** `.string`, `.integer`, `.number`, `.boolean`, `.user` (`ResolvedUserOption`: `{ id, user: Option<User>, member: Option<ResolvedMember> }`), `.channel` (`ResolvedChannelOption`: `{ id, channel: Option<ResolvedChannel> }`), `.role` (`ResolvedRoleOption`: `{ id, role: Option<Role> }`), `.mentionable` (`ResolvedMentionableOption`), `.attachment` (`ResolvedAttachmentOption`).
 - **Choices & bounds:** `.string`, `.integer`, and `.number` accept `choices: [{ name: "Low", value: "low" }, ...]` (plus `minLength`/`maxLength` or `minValue`/`maxValue`). Passing `{ required: true }` types the option as `T`; omitting it types the option as `Option.Option<T>`.
-- **Inline autocomplete:** attach an `autocomplete` handler directly on `.string`, `.integer`, or `.number` options, or register a standalone `Autocomplete.handle(commandName, ...)` route on `InteractionRouter`.
+- **Inline vs. standalone autocomplete:** Pass `autocomplete: (ctx) => Effect.succeed([...])` directly on `.string`/`.integer`/`.number` — inline handlers receive `ctx.value` and non-`Option` `ctx.focused`, and return `Effect<ReadonlyArray<Choice>>` directly (no `InteractionResponse.autocomplete(...)` wrapper). For shared or subcommand-level autocomplete, register `Autocomplete.handle(commandName, ...)` on `InteractionRouter` (where `ctx.focused` is `Option<FocusedCommandOption>` and you return `InteractionResponse.autocomplete(choices)`).
 - **Subcommands & groups:** compose modularly with `.subcommand(SlashSubcommand.make(...))` and `.subcommandGroup(SlashSubcommandGroup.make(...))` (call `.build()` only on the outer `SlashCommand` router, never on `SlashSubcommandGroup`).
 
 ### Context Menus
@@ -189,7 +190,31 @@ export const router = InteractionRouter.make({
 - **`WebFetchHandler.worker(options)`** — Returns `{ fetch(request, env, ctx) }` for Cloudflare Workers (no services required). Use `workerWithLayer` for per-request `layer: (env) => Layer`, or `workerWithRuntime` / `workerWithRuntimeLayer` / `workerWithRuntimeContext` for a shared `ManagedRuntime`.
 - **`WebFetchHandler.make(options)`** — Returns `(request, ctx?) => Promise<Response>` for `Bun.serve`, Deno, or Node Fetch servers (plus `makeWithLayer`, `makeWithContext`, `makeWithRuntime`, `makeWithRuntimeLayer`, `makeWithRuntimeContext`).
 - **`createInteractionHttpHandler` / `toWebFetchHandler` / `WebFetchHandler.from*`** — Lower-level Effect HTTP adapters (`from`, `fromLayer`, `fromContext`, `fromPerRequest`, `fromRuntime`, `fromRuntimeWithLayer`, `fromRuntimeWithContext`).
-- **`toWebhookEventWebFetchHandler` / `createWebhookEventHttpHandler` / `parseVerifiedWebhookEvent`** — Ed25519-verified handlers for Discord Webhook Events (e.g. `APPLICATION_AUTHORIZED`, `ENTITLEMENT_CREATE`).
+- **`toWebhookEventWebFetchHandler` / `createWebhookEventHttpHandler` / `parseVerifiedWebhookEvent`** — Ed25519-verified handlers for Discord Webhook Events. Narrow `envelope.event` with `Schema.is(...)` from `effecord/model/webhook` (since `WebhookEventBody` includes `UnknownWebhookEvent`):
+
+```ts
+import { Effect, Schema } from "effect";
+import { toWebhookEventWebFetchHandler } from "effecord/interactions";
+import {
+  ApplicationAuthorizedWebhookEvent,
+  EntitlementCreateWebhookEvent,
+} from "effecord/model/webhook";
+
+const handleWebhook = (publicKey: string) =>
+  toWebhookEventWebFetchHandler({
+    publicKey,
+    acknowledgeImmediately: true,
+    onEvent: (envelope) => {
+      if (Schema.is(ApplicationAuthorizedWebhookEvent)(envelope.event)) {
+        return Effect.logInfo("Authorized", { user: envelope.event.data.user.username });
+      }
+      if (Schema.is(EntitlementCreateWebhookEvent)(envelope.event)) {
+        return Effect.logInfo("Entitlement", { skuId: envelope.event.data.skuId });
+      }
+      return Effect.void;
+    },
+  });
+```
 
 ## Opt-In Fast Codec
 

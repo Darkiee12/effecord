@@ -46,12 +46,20 @@ const guildSlashWire = (name: string, options: ReadonlyArray<Schema.Json> = []) 
   data: { id: "910000000000000001", name, type: 1, guild_id: "100000000000000001", options },
 });
 
+// If any route in `router` requires DiscordRest (e.g. InteractionFollowup), provide `restLayer`
+// to `router.dispatch` and `router.dispatchWithFollowup` as well.
+const restLayer = DiscordRest.layerFetch(Redacted.make("test-token"), {}, mockFetch);
+
 // Immediate command
-const ack = await Effect.runPromise(router.dispatch(decodeInteraction(guildSlashWire("ping"))));
+const ack = await Effect.runPromise(
+  router.dispatch(decodeInteraction(guildSlashWire("ping"))).pipe(Effect.provide(restLayer)),
+);
 
 // Deferred command (InteractionResponse.deferAnd)
 const deferred = await Effect.runPromise(
-  router.dispatchWithFollowup(decodeInteraction(guildSlashWire("report"))),
+  router.dispatchWithFollowup(decodeInteraction(guildSlashWire("report"))).pipe(
+    Effect.provide(restLayer),
+  ),
 );
 // deferred.body.type === 5 && Option.isSome(deferred.followup)
 if (Option.isSome(deferred.followup)) {
@@ -184,7 +192,7 @@ const result = await Effect.runPromise(effect.pipe(Effect.provide(fakeServiceLay
 
 - Never `await router.dispatch(interaction)` directly — always `await Effect.runPromise(router.dispatch(interaction))`.
 - Never call `DiscordGateway.layerWithDependencies(...)` as a function — it is a static `Layer` value.
-- `router.dispatch` does not run `deferAnd` followups; use `router.dispatchWithFollowup` and run `result.followup.value`.
+- `router.dispatch` does not run `deferAnd` followups; use `router.dispatchWithFollowup` and run `result.followup.value`. Because `InteractionRouter` unions all route requirements into `R`, provide your mock `DiscordRest` layer to `dispatch` / `dispatchWithFollowup` whenever any route uses `InteractionFollowup`.
 - Mock `GET /gateway/bot` unless `shardCount` is fixed; use `compression: "none"` for plain JSON socket frames.
 - Use `Layer.provideMerge(TestClock.layer())` (not `Layer.provide`) when tests call `TestClock.adjust(...)`.
 - Decode snake_case wire payloads with `Schema.decodeUnknownSync(Interaction)`.

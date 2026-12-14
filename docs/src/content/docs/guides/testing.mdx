@@ -94,10 +94,62 @@ const router = InteractionRouter.make({
   commands: [pingCommand, reportCommand],
 });
 
+// Because reportCommand uses InteractionFollowup (which requires DiscordRest),
+// the router unions DiscordRest into its R channel for all dispatch/dispatchWithFollowup calls.
+const makeMockRestLayer = (
+  onRequest?: (url: string, bodyText: string | undefined) => void,
+) => {
+  const mockFetch: typeof fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+      const url = Predicate.isString(input)
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : input.url;
+      const bodyText =
+        typeof init?.body === "string"
+          ? init.body
+          : input instanceof Request && input.body !== null
+            ? await input.clone().text()
+            : undefined;
+
+      onRequest?.(url, bodyText);
+
+      return Response.json({
+        id: "500000000000000001",
+        channel_id: "300000000000000001",
+        author: {
+          id: "920000000000000001",
+          username: "effecord-bot",
+          discriminator: "0",
+          global_name: null,
+          avatar: null,
+        },
+        content: "Report ready for mason",
+        timestamp: "2026-01-01T00:00:00.000Z",
+        edited_timestamp: null,
+        tts: false,
+        mention_everyone: false,
+        mentions: [],
+        mention_roles: [],
+        attachments: [],
+        embeds: [],
+        pinned: false,
+        type: 0,
+      });
+    },
+    { preconnect: () => {} },
+  );
+
+  return DiscordRest.layerFetch(Redacted.make("test-token"), {}, mockFetch);
+};
+
 describe("InteractionRouter", () => {
   test("dispatches immediate slash commands", async () => {
     const interaction = decodeInteraction(guildSlashWire("ping"));
-    const response = await Effect.runPromise(router.dispatch(interaction));
+    const response = await Effect.runPromise(
+      router.dispatch(interaction).pipe(Effect.provide(makeMockRestLayer())),
+    );
 
     expect(response).toEqual({
       type: InteractionCallbackType.enums.ChannelMessageWithSource,
@@ -106,68 +158,35 @@ describe("InteractionRouter", () => {
   });
 
   test("dispatches deferred handlers and executes followup with mock DiscordRest", async () => {
-    const sentUrls: Array<string> = [];
-
-    const mockFetch: typeof fetch = Object.assign(
-      (input: Parameters<typeof fetch>[0]) => {
-        const url = Predicate.isString(input)
-          ? input
-          : input instanceof URL
-            ? input.toString()
-            : input.url;
-
-        sentUrls.push(url);
-
-        return Promise.resolve(
-          Response.json({
-            id: "500000000000000001",
-            channel_id: "300000000000000001",
-            author: {
-              id: "920000000000000001",
-              username: "effecord-bot",
-              discriminator: "0",
-              global_name: null,
-              avatar: null,
-            },
-            content: "Report ready for mason",
-            timestamp: "2026-01-01T00:00:00.000Z",
-            edited_timestamp: null,
-            tts: false,
-            mention_everyone: false,
-            mentions: [],
-            mention_roles: [],
-            attachments: [],
-            embeds: [],
-            pinned: false,
-            type: 0,
-          }),
-        );
-      },
-      { preconnect: () => {} },
-    );
+    const sent: Array<{ readonly url: string; readonly body: string | undefined }> = [];
+    const restLayer = makeMockRestLayer((url, body) => sent.push({ url, body }));
 
     const interaction = decodeInteraction(guildSlashWire("report"));
-    const result = await Effect.runPromise(router.dispatchWithFollowup(interaction));
+    const result = await Effect.runPromise(
+      router.dispatchWithFollowup(interaction).pipe(Effect.provide(restLayer)),
+    );
 
     expect(result.body.type).toBe(5);
     expect(Option.isSome(result.followup)).toBe(true);
 
     if (Option.isSome(result.followup)) {
-      await Effect.runPromise(
-        result.followup.value.pipe(
-          Effect.provide(DiscordRest.layerFetch(Redacted.make("test-token"), {}, mockFetch)),
-        ),
-      );
+      await Effect.runPromise(result.followup.value.pipe(Effect.provide(restLayer)));
     }
 
-    expect(sentUrls).toEqual([
+    expect(sent[0]?.url).toBe(
       "https://discord.com/api/v10/webhooks/920000000000000001/test-interaction-token/messages/@original",
-    ]);
+    );
+    expect(sent[0]?.body).toContain("Report ready for mason");
   });
 
   test("fails with typed router errors via Effect.flip", async () => {
+    const restLayer = makeMockRestLayer();
+
     const unknownError = await Effect.runPromise(
-      router.dispatch(decodeInteraction(guildSlashWire("unknown"))).pipe(Effect.flip),
+      router.dispatch(decodeInteraction(guildSlashWire("unknown"))).pipe(
+        Effect.provide(restLayer),
+        Effect.flip,
+      ),
     );
     expect(unknownError).toBeInstanceOf(InteractionNotFoundError);
 
@@ -192,7 +211,10 @@ describe("InteractionRouter", () => {
     };
 
     const contextError = await Effect.runPromise(
-      router.dispatch(decodeInteraction(dmWire)).pipe(Effect.flip),
+      router.dispatch(decodeInteraction(dmWire)).pipe(
+        Effect.provide(restLayer),
+        Effect.flip,
+      ),
     );
     expect(contextError).toBeInstanceOf(InteractionContextError);
   });
@@ -530,6 +552,7 @@ test("injects custom Context.Service via Layer.succeed", async () => {
 - **Bare `await router.dispatch(...)`:** `dispatch` and `dispatchWithFollowup` return lazy `Effect`s. Always wrap them in `Effect.runPromise(...)`.
 - **Calling `DiscordGateway.layerWithDependencies(...)`:** It is a `static readonly Layer` value, not a function. Compose it via `.pipe(Layer.provideMerge(...))` / `.pipe(Layer.provide(...))`.
 - **Expecting `router.dispatch` to run `deferAnd` followups:** `dispatch` only returns the ACK body. Use `router.dispatchWithFollowup(interaction)` and explicitly execute `result.followup.value` with your mock `DiscordRest` layer.
+- **Router `R` channel propagation (`DiscordRest` not assignable to `never`):** `InteractionRouter` unions the `R` requirements of every registered route onto `dispatch` and `dispatchWithFollowup`. If any command uses `InteractionFollowup` inside `deferAnd`, provide your mock `DiscordRest` layer to `router.dispatch(...)` and `router.dispatchWithFollowup(...)` as well (or test service-free commands on their own router).
 - **Unmocked `GET /gateway/bot` or mismatched compression:** Mock `GET /gateway/bot` on your `HttpClient` unless `shardCount` is fixed, and set `compression: "none"` in `DiscordConfig.layer` if sending plain JSON strings to a mock `GatewayTransport`.
 - **Hiding `TestClock` with `Layer.provide`:** Use `Layer.provideMerge(TestClock.layer())` so `TestClock` remains available inside your test body for `TestClock.adjust(...)`.
 - **Passing camelCase fixtures to `Schema.decodeUnknownSync(Interaction)`:** `Interaction` decodes Discord's snake_case wire format (`application_id`, `guild_id`, `channel_id`, `joined_at`, `authorizing_integration_owners`).

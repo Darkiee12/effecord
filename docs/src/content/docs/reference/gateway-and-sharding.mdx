@@ -24,8 +24,8 @@ import { DiscordGateway } from "effecord/gateway";
 const logMessages = Effect.gen(function* () {
   const gateway = yield* DiscordGateway;
 
-  yield* gateway.handleEvent("MessageCreate", ({ shardId, data: message }) =>
-    Effect.logInfo("Message received", { shardId, author: message.author.username }),
+  yield* gateway.handleEvent("MessageCreate", ({ data: message }) =>
+    Effect.logInfo("Message received", { channelId: message.channelId, author: message.author.username }),
   );
 });
 ```
@@ -68,7 +68,7 @@ See [Testing Bots & Commands](/effecord/guides/testing/) for a complete runnable
 
 ## Persistent Resume State & Multi-Shard Redis Setup
 
-By default, `DiscordGateway.layer` stores shard session IDs, resume URLs, and sequence numbers in memory (`ShardStateStore.memory`). For zero-downtime restarts across deploys, pass `ShardStateStore.redis(client)`—`ShardStateRedisClient` is client-agnostic and works with `Bun.redis`, `ioredis`, `node-redis`, and `@upstash/redis`.
+By default, `DiscordGateway.layer` stores shard session IDs, resume URLs, and sequence numbers in memory (`ShardStateStore.memory`). For zero-downtime restarts across deploys, pass `ShardStateStore.redis(client)`—`ShardStateRedisClient` requires only `{ get, set, del }` and works with `Bun.redis`, `ioredis`, `node-redis`, and `@upstash/redis`.
 
 When combining multi-process sharding (`shardCount` + `shardRange`), `ShardStateStore.redis`, pre-decode `eventTypes` filtering, and a Redis-backed `DiscordCache`, compose `DiscordClient.layer` with `DiscordCache.layerWithDrivers` and supervise with `DiscordClient.supervise`:
 
@@ -115,8 +115,8 @@ const live = DiscordCache.layerWithDrivers(cacheOptions).pipe(
 const bot = Effect.gen(function* () {
   const gateway = yield* DiscordGateway;
 
-  yield* gateway.handleEvent("Ready", ({ shardId, data }) =>
-    Effect.logInfo("Shard online", { shardId, username: data.user.username }),
+  yield* gateway.handleEvent("Ready", ({ data }) =>
+    Effect.logInfo("Shard online", { username: data.user.username }),
   );
 });
 

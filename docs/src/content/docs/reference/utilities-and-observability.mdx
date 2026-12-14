@@ -9,12 +9,12 @@ description: Module reference for effecord/util (Stream paginators, permissions,
 
 effecord turns Discord's cursor-paginated endpoints into lazy Effect `Stream`s backed by `DiscordRest`:
 
-- `paginateChannelMessages`
-- `paginateGuildMembers`
-- `paginateGuildBans`
-- `paginateAuditLog`
-- `paginateReactions`
-- `paginateArchivedThreads`
+- `paginateChannelMessages({ channelId, limit?, before?, after?, maxPages?, maxItems? })`
+- `paginateGuildMembers({ guildId, limit?, after?, maxPages?, maxItems? })`
+- `paginateGuildBans({ guildId, limit?, before?, after?, maxPages?, maxItems? })`
+- `paginateAuditLog({ guildId, userId?, actionType?, limit?, before?, after?, maxPages?, maxItems? })`
+- `paginateReactions({ channelId, messageId, emoji, type?, limit?, after?, maxPages?, maxItems? })`
+- `paginateArchivedThreads({ channelId, visibility, limit?, before?, maxPages?, maxItems? })`
 
 ```ts
 import { Effect, Stream } from "effect";
@@ -83,9 +83,9 @@ const canModerate = hasEffectivePermissions(effective, ["BanMembers", "ManageMes
 
 ## Formatting, CDN, OAuth2 & Primitives
 
-- **Markdown & Mentions:** `userMention`, `channelMention`, `roleMention`, `commandMention`, `customEmoji`, `timestamp` (`TimestampStyle`), `escapeMarkdown`, `codeBlock`, `inlineCode`, `spoiler`, `quote`, `hyperlink`.
-- **CDN URLs:** `userAvatarUrl`, `defaultUserAvatarUrl`, `memberAvatarUrl`, `guildIconUrl`, `guildBannerUrl`, `guildSplashUrl`, `roleIconUrl`, `customEmojiUrl`, `stickerUrl`, `soundboardSoundUrl`.
-- **OAuth2:** `oauth2AuthorizeUrl`, `botInviteUrl`, `DISCORD_OAUTH2_AUTHORIZE_URL`.
+- **Markdown & Mentions:** `userMention(userId)`, `channelMention(channelId)`, `roleMention(roleId)`, `commandMention(name, id, opts?)`, `customEmoji({ name, id, animated? })`, `timestamp(value: DateTime.DateTime | Date | number, style?: "d" | "t" | "T" | "D" | "f" | "F" | "R")` (e.g. `"R"` for relative time), `escapeMarkdown`, `codeBlock`, `inlineCode`, `spoiler`, `quote`, `hyperlink`.
+- **CDN URLs:** `userAvatarUrl({ userId, avatar, size?, format? })`, `defaultUserAvatarUrl`, `memberAvatarUrl`, `guildIconUrl`, `guildBannerUrl`, `guildSplashUrl`, `roleIconUrl`, `customEmojiUrl`, `stickerUrl`, `soundboardSoundUrl`.
+- **OAuth2:** `botInviteUrl({ clientId, permissions?, guildId?, scopes?, disableGuildSelect? })`, `oauth2AuthorizeUrl({ clientId, scopes, responseType?: "code" | "token", redirectUri?, state?, permissions?, prompt?, integrationType? })`, `DISCORD_OAUTH2_AUTHORIZE_URL`.
 - **Primitives:** `BitSet`, `Num` (`decodeNumber`, `decodeInteger`).
 
 ## Zero-Overhead Observability

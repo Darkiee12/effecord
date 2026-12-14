@@ -37,13 +37,13 @@ effecord supports both classic **V1 components** and **Discord Components V2** l
   - `container({ components: [...], accentColor?: number | null, spoiler?, id? })` — `accentColor` takes a **24-bit integer** (`0..0xffffff` or `null`, e.g. `0x57f287`), **NOT** a `#RRGGBB` hex string (unlike `EmbedBuilder`).
   - `section({ accessory, components: [...], id? })` — button or `thumbnail` `accessory` plus `1..3` `textDisplay` items or strings.
   - `thumbnail(url)` / `thumbnail({ media: string | UnfurledMediaItem, description?, spoiler?, id? })` — pass either a URL string directly or an object whose key is `media` (**never** `url`).
-  - `textDisplay`, `mediaGallery({ items: [...], id? })`, `mediaGalleryItem`, `file`, `separator`, `smallSeparator`, `largeSeparator`, `unfurledMedia`, `attachmentMedia`
+  - `textDisplay(content)`, `mediaGallery({ items: [...], id? })`, `mediaGalleryItem`, `file`, `separator()` / `smallSeparator()` / `largeSeparator()` (0-arg or optional options), `unfurledMedia`, `attachmentMedia`
 - **Modal Inputs & V2 Form Controls:** `label`, `textInput`, `shortTextInput`, `paragraphTextInput`, `radioGroup`, `radioOption`, `checkboxGroup`, `checkboxOption`, `checkbox`, `fileUpload`
 - **Pipeable modifiers:** `withId`, `withDisabled`, `withRequired`, `withSpoiler`, `withAccentColor`, `withDivider`, `withSpacing`, `withPlaceholder`, `withMinValues`, `withMaxValues`
 
 ### Components V2 Example
 
-Always enable `.componentsV2()` on `MessageBuilder` when sending Components V2 layouts. Interactive select menus inside a `container` are wrapped in `actionRow`, and `Component.select(...)` handlers must return an `Effect` (e.g. `Effect.succeed(InteractionResponse.updateMessage(...))`):
+Always enable `.componentsV2()` on `MessageBuilder` when sending Components V2 layouts. Interactive select menus inside a `container` are wrapped in `actionRow`, and `Component.select(...)` handlers must return an `Effect` (e.g. `Effect.succeed(InteractionResponse.updateMessage(...))`). Because `Component.select` handles all select types (string and entity selects), `ctx.data.values[0]` is typed as `string | Snowflake | undefined`—narrow with `typeof raw === "string"` before passing it to a `string` parameter:
 
 ```ts
 import { Effect } from "effect";
@@ -87,7 +87,8 @@ const renderTicketCard = (status: string) =>
     );
 
 const ticketStatusSelect = Component.select("ticket:status", (ctx) => {
-  const nextStatus = ctx.data.values[0] ?? "open";
+  const raw = ctx.data.values[0];
+  const nextStatus = typeof raw === "string" ? raw : "open";
   return Effect.succeed(InteractionResponse.updateMessage(renderTicketCard(nextStatus)));
 });
 ```
@@ -105,7 +106,7 @@ When building components from runtime arrays (where TypeScript cannot prove tupl
 
 ## `ModalBuilder`
 
-Enforces Discord's `1..5` top-level component bound (`textDisplay`, `label`, `textInput`, `actionRow`, `addComponents`) at compile time, and converts directly into an interaction modal response via `.toResponse()`, `.toResponseResult()`, or `.toResponseEffect()` (`ModalValidationError`).
+Enforces Discord's `1..5` top-level component bound (`textDisplay`, `label`, `textInput`, `actionRow`, `addComponents`) at compile time, and converts directly into an interaction modal response via `.toResponse()`, `.toResponseResult()`, or `.toResponseEffect()` (`ModalValidationError`). On `.textInput(...)`, `style` defaults to `1` (short); pass `style: 2` for multi-line paragraph input.
 
 ## End-to-End Recipe: Button -> Modal -> Submit
 

@@ -34,14 +34,19 @@ import type { GuildId, RoleId } from "effecord/model";
 const inspectGuild = (guildId: GuildId, roleId: RoleId) =>
   Effect.gen(function* () {
     const cache = yield* DiscordCache;
-    const guild = yield* cache.getGuild(guildId);
+    // cache.getGuild returns Option<CachedGuild> ({ id, unavailable, guild?: CachedGuildData })
+    const cachedGuild = yield* cache.getGuild(guildId);
+    const cachedName = Option.match(cachedGuild, {
+      onNone: () => "(uncached)",
+      onSome: (entry) => (entry.unavailable ? "(unavailable)" : (entry.guild?.name ?? "(unknown)")),
+    });
     const role = yield* cache.getRole(guildId, roleId);
     const allRoles = yield* cache.getRoles(guildId);
 
-    // Coalesced read-through REST lookup on cache miss
+    // Coalesced read-through REST lookup on cache miss (returns Guild directly)
     const resolvedGuild = yield* cache.readThrough.getGuild(guildId);
 
-    return { guild, role, roleCount: allRoles.length, resolvedGuild };
+    return { cachedName, role, roleCount: allRoles.length, resolvedGuild };
   });
 ```
 
