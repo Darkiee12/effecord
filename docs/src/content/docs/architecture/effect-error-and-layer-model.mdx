@@ -76,3 +76,8 @@ const sendGreeting = (channelId: ChannelId) =>
 
 - **Static literals & tuples:** Builders (`EmbedBuilder`, `Components`, `ModalBuilder`) enforce Discord structural bounds (field counts, 24-bit colors, button row limits, select option caps) at **compile time**.
 - **Dynamic runtime data:** Every bounded builder provides a `Result`-returning `*Of` / `buildResult` / `buildEffect` variant so invalid runtime inputs surface as typed errors rather than exceptions.
+
+## Related Guides
+
+- See how services wire together in [Core & DiscordClient](/effecord/reference/core-and-client/).
+- Explore [Subpaths & Tree-Shaking](/effecord/architecture/subpaths-and-tree-shaking/) and [Library vs. Framework](/effecord/architecture/library-vs-framework/).

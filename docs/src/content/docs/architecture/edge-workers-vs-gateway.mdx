@@ -1,6 +1,6 @@
 ---
-title: Edge Workers vs. Dedicated Gateway
-description: How effecord supports stateless HTTP Edge Workers and stateful multi-shard Gateway bots with a single shared core.
+title: Discord HTTP Interactions vs. Gateway Bots
+description: Compare serverless Cloudflare Workers HTTP interactions and persistent multi-shard Gateway bots in effecord using one shared InteractionRouter.
 ---
 
 Discord offers two fundamentally different ways to receive interactions and events:
@@ -60,3 +60,9 @@ You can even combine both runtimes for the same Discord application:
 
 - Serve **HTTP Interactions** and **Webhook Events** from a globally distributed Cloudflare Worker for low-latency slash commands and button clicks.
 - Run a lightweight **Gateway worker** with `eventTypes: GatewayEventBitSet.of("MessageCreate", "GuildMemberAdd")` solely for non-interaction events like moderation logging, voice tracking, or message collectors.
+
+## Related Guides
+
+- Deploy on Cloudflare Workers with the [Cloudflare Workers Discord Bot Quickstart](/effecord/getting-started/quickstart-worker/).
+- Run a persistent bot with the [Discord Gateway Bot Quickstart](/effecord/getting-started/quickstart-gateway/).
+- See how effecord stacks up in the [Library Comparison](/effecord/architecture/comparison/).

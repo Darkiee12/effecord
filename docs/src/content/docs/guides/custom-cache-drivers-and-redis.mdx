@@ -57,3 +57,7 @@ export const makeNoopDriver = <K, V>(): CacheDriver<CacheDriverError, K, V> => (
 ```
 
 Provide your custom `DiscordCacheDrivers` service to `DiscordCache.layerWithDrivers(options)` and wrap any storage failures in `new CacheDriverError({ store, operation, cause })` so `DiscordCache.awaitFailure` and `DiscordClient.supervise` can detect unhealthy backends.
+
+## Related Guides
+
+- See full cache defaults in [Cache Reference](/effecord/reference/cache/) and [Gateway & Sharding](/effecord/reference/gateway-and-sharding/).

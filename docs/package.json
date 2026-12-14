@@ -9,6 +9,7 @@
     "preview": "bun run --bun astro preview --root ."
   },
   "dependencies": {
+    "@astrojs/sitemap": "^3.7.7",
     "@astrojs/starlight": "^0.43.3",
     "astro": "^7.5.1"
   },

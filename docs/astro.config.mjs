@@ -1,4 +1,5 @@
 import { defineConfig } from "astro/config";
+import sitemap from "@astrojs/sitemap";
 import starlight from "@astrojs/starlight";
 import starlightSidebarTopics from "starlight-sidebar-topics";
 import starlightTypeDoc, { typeDocSidebarGroup } from "starlight-typedoc";
@@ -8,18 +9,22 @@ const SITE_URL = "https://darkiee12.github.io";
 const BASE_PATH = "/effecord";
 const OG_IMAGE_URL = `${SITE_URL}${BASE_PATH}/og-image.png`;
 const SITE_DESCRIPTION =
-  "Modular, type-safe Discord v10 primitives built on Effect for Edge Workers, Bun, Deno, and Node.";
-const JSON_LD = JSON.stringify({
-  "@context": "https://schema.org",
-  "@type": "SoftwareSourceCode",
-  name: "effecord",
-  description: SITE_DESCRIPTION,
-  url: `${SITE_URL}${BASE_PATH}/`,
-  codeRepository: "https://github.com/Darkiee12/effecord",
-  programmingLanguage: "TypeScript",
-  runtimePlatform: ["Cloudflare Workers", "Bun", "Deno", "Node.js"],
-  license: "https://github.com/Darkiee12/effecord/blob/main/LICENSE",
-});
+  "Type-safe TypeScript Discord API v10 library built on Effect v4. Build serverless HTTP interaction bots on Cloudflare Workers or multi-shard Gateway bots on Bun, Deno, and Node.";
+
+const API_INDEX_ALLOWLIST = new Set([
+  `${BASE_PATH}/api/`,
+  `${BASE_PATH}/api/builders/`,
+  `${BASE_PATH}/api/cache/`,
+  `${BASE_PATH}/api/config/`,
+  `${BASE_PATH}/api/gateway/`,
+  `${BASE_PATH}/api/index/`,
+  `${BASE_PATH}/api/interactions/`,
+  `${BASE_PATH}/api/interactions/fast-codec/`,
+  `${BASE_PATH}/api/model/`,
+  `${BASE_PATH}/api/model/snowflake/`,
+  `${BASE_PATH}/api/rest/`,
+  `${BASE_PATH}/api/util/`,
+]);
 
 export default defineConfig({
   site: SITE_URL,
@@ -36,6 +41,7 @@ export default defineConfig({
       description: SITE_DESCRIPTION,
       favicon: "/favicon.svg",
       customCss: ["./src/styles/custom.css"],
+      routeMiddleware: "./src/routeData.ts",
       components: {
         Banner: "./src/components/Banner.astro",
         Header: "./src/components/Header.astro",
@@ -63,9 +69,12 @@ export default defineConfig({
         },
         { tag: "meta", attrs: { name: "twitter:image", content: OG_IMAGE_URL } },
         {
-          tag: "script",
-          attrs: { type: "application/ld+json" },
-          content: JSON_LD,
+          tag: "link",
+          attrs: {
+            rel: "describedby",
+            type: "text/markdown",
+            href: `${BASE_PATH}/llms.txt`,
+          },
         },
       ],
       social: [
@@ -102,8 +111,12 @@ export default defineConfig({
                 items: [
                   { label: "Library vs. Framework", slug: "architecture/library-vs-framework" },
                   {
-                    label: "Edge Workers vs. Gateway",
+                    label: "HTTP Interactions vs. Gateway",
                     slug: "architecture/edge-workers-vs-gateway",
+                  },
+                  {
+                    label: "Comparison",
+                    slug: "architecture/comparison",
                   },
                   {
                     label: "Subpaths & Tree-Shaking",
@@ -213,16 +226,17 @@ export default defineConfig({
         }),
       ],
     }),
+    sitemap({
+      filter: (page) => {
+        const { pathname } = new URL(page);
+        if (!pathname.startsWith(`${BASE_PATH}/api/`)) return true;
+        return API_INDEX_ALLOWLIST.has(pathname);
+      },
+    }),
     llmsTxtIntegration({
       siteUrl: SITE_URL,
       basePath: BASE_PATH,
       title: "effecord",
-      logo: {
-        dark: "./src/assets/effecord-logo-dark.svg",
-        light: "./src/assets/effecord-logo-light.svg",
-        alt: "effecord",
-        replacesTitle: true,
-      },
       description: SITE_DESCRIPTION,
     }),
   ],

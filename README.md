@@ -1,17 +1,19 @@
 # effecord
 
-**An Effect v4 TypeScript library for the Discord API v10.**
+**A type-safe TypeScript Discord API v10 library built on Effect v4—for Cloudflare Workers HTTP interactions and multi-shard Gateway bots.**
 
-effecord gives you composable, schema-validated building blocks for Discord—REST, Gateway sharding, tiered caching, HTTP & Gateway interactions, compile-time bounded builders, and typed models—modeled as Effect `Context.Service`s and `Layer`s.
+effecord gives you composable, Effect `Schema`-validated building blocks for Discord: serverless Web Fetch HTTP interactions (with Web Crypto Ed25519 verification), multi-shard Gateway, rate-limited REST, tiered caching, and compile-time bounded builders (including Components V2)—all modeled as Effect `Context.Service`s and `Layer`s.
 
 effecord is a **library**, not an opinionated bot framework. Like Rust's [Serenity](https://docs.rs/serenity/latest/serenity/) or Twilight, it does not dictate your folder layout, plugin lifecycle, or dependency container. Compose the exact subpaths you need, or build a higher-level framework (like [Conducord](https://github.com/Darkiee12/conducord)) on top of it.
 
-- **Documentation:** [darkiee12.github.io/effecord](https://darkiee12.github.io/effecord)
+- **Documentation:** [darkiee12.github.io/effecord](https://darkiee12.github.io/effecord/)
 - **Examples:** [examples/README.md](./examples/README.md) (14 runnable bots & workers)
 
 ## Install
 
 ```bash
+npm install effecord effect
+# or
 bun add effecord effect
 ```
 
