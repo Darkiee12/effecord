@@ -35,6 +35,7 @@ import type { GatewayCompression } from "#gateway/compression";
 import type { GatewayDecodeError, PresenceData } from "#model/gateway";
 import type { GatewayEventBitSet } from "#model/gateway/event-types";
 import { GatewayIntentBitSet } from "#model/gateway/intents";
+import type { AuthScheme } from "#rest/executor";
 
 /**
  * Half-open `[start, end)` range of zero-based Discord Gateway shard IDs assigned
@@ -60,6 +61,21 @@ export interface DiscordRestOptions {
    * proxy or local mock server). Defaults to `https://discord.com/api/v10`.
    */
   readonly baseUrl?: string;
+  /**
+   * Authorization header scheme sent on authenticated requests (`"Bot"` or `"Bearer"`).
+   * Defaults to `"Bot"`.
+   *
+   * @see https://discord.com/developers/docs/reference#authentication
+   */
+  readonly authScheme?: AuthScheme;
+  /**
+   * Bypass the local rate-limit coordinator by using `DiscordRateLimitCoordinator.noop`.
+   *
+   * Intended for shared REST proxies (e.g., Twilight HTTP Proxy or Nirvana) paired
+   * with {@link baseUrl}, where the upstream proxy owns global and per-bucket
+   * rate limiting. Defaults to `false`.
+   */
+  readonly bypassRateLimiter?: boolean;
   /**
    * Override the global rate limit in requests per second.
    * Defaults to Discord's standard 50 requests/second bot limit.
@@ -164,6 +180,10 @@ const values = (options: DiscordConfigOptions) => {
     eventTypes: Option.fromUndefinedOr(options.eventTypes),
     rest: {
       baseUrl: Option.flatMap(rest, (entry) => Option.fromUndefinedOr(entry.baseUrl)),
+      authScheme: Option.flatMap(rest, (entry) => Option.fromUndefinedOr(entry.authScheme)),
+      bypassRateLimiter: Option.flatMap(rest, (entry) =>
+        Option.fromUndefinedOr(entry.bypassRateLimiter),
+      ),
       globalRateLimit: Option.flatMap(rest, (entry) =>
         Option.fromUndefinedOr(entry.globalRateLimit),
       ),

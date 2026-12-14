@@ -15,6 +15,8 @@ description: Module reference for effecord/rest — DiscordRest, 22 typed endpoi
 | `DiscordRest.layer(token, options?)` | `HttpClient.HttpClient` | Apps already providing an Effect `HttpClient` |
 | `DiscordRest.layerConfig` | `DiscordConfig \| HttpClient.HttpClient` | Gateway bots sharing `DiscordConfig` |
 | `DiscordRest.layerWithCoordinator(token, options?)` | `HttpClient.HttpClient \| DiscordRateLimitCoordinator` | Custom or shared rate-limit coordinators |
+| `DiscordRest.layerFetchBearer(token, options?)` | `never` | OAuth2 `Bearer` flows (uses `noop` coordinator by default) |
+| `DiscordRest.layerBearer(token, options?)` | `HttpClient.HttpClient` | OAuth2 `Bearer` flows with an existing Effect `HttpClient` |
 
 ```ts
 import { Effect, Redacted } from "effect";
@@ -126,7 +128,8 @@ For common bot actions, `effecord/rest` exports lightweight helper namespaces th
 - **Per-route & per-bucket queues** keyed by Discord's `X-RateLimit-Bucket` header and major parameters (`channel_id`, `guild_id`, `webhook_id`).
 - **Global rate limit** (defaults to `50` req/s, configurable via `globalRateLimit`).
 - **Invalid-request safety cap** (defaults to `9,500` per 10-minute window, configurable via `invalidRequestLimit`) to prevent Cloudflare IP bans from repeated `401`/`403`/`429` responses.
-- **Custom proxy support:** set `baseUrl` in `DiscordRestOptions` to point at an external HTTP rate-limit proxy.
+- **Shared REST proxy bypass:** when routing multiple processes through an external rate-limit proxy (such as Twilight HTTP Proxy or Nirvana) via `baseUrl`, set `bypassRateLimiter: true` in `DiscordRestOptions`—or provide `DiscordRateLimitCoordinator.noop` with `DiscordRest.layerWithCoordinator`—to skip duplicate local queuing and invalid-request tracking.
+- **OAuth2 Bearer auth:** pass `authScheme: "Bearer"` in `DiscordRestOptions` or use `DiscordRest.layerBearer` / `DiscordRest.layerFetchBearer` to send `Authorization: Bearer <token>` on authenticated routes (for example `rest.users.getCurrent` and `rest.users.listGuilds`) without contending with the bot's global 50 req/s bucket.
 
 ## Multipart Uploads
 

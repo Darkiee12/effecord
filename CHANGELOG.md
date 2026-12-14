@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Gateway Interaction Filtering (`effecord/gateway`)**:
   - Exported `HandleGatewayInteractionsOptions` and added an optional `options?: { readonly filter?: Predicate.Predicate<ContextualInteraction> }` parameter to `handleGatewayInteractions(router, options?)`. Filtered interactions skip routing, `router.handleError`, spans, and `InteractionMetrics` error counts, making it easy to exclude component interactions claimed by `awaitMessageComponent` or collectors without coupling the router to collector state.
+- **OAuth2 Bearer Auth (`effecord/rest`)**:
+  - Exported `AuthScheme` (`"Bot" | "Bearer"`) and added `authScheme?: AuthScheme` (default `"Bot"`) to `RestExecutorOptions` and `DiscordRestOptions`, enabling typed `rest.users.getCurrent` and `rest.users.listGuilds` calls for OAuth2 dashboard flows.
+  - Added `DiscordRest.layerBearer(token, options?)` and `DiscordRest.layerFetchBearer(token, options?)` convenience constructors that send `Authorization: Bearer <token>` and default to `DiscordRateLimitCoordinator.noop` so per-user OAuth2 requests do not contend with the bot's 50 req/s global bucket.
+- **Multi-Process REST Rate-Limit Proxy Bypass (`effecord/rest`)**:
+  - Exported `noopCoordinator` and `DiscordRateLimitCoordinator.noop`, plus `bypassRateLimiter?: boolean` on `DiscordRestOptions` (handled by `DiscordRest.layer`, `layerFetch`, `layerConfig`, and `layerWithCoordinator`), allowing multi-process deployments behind a shared REST proxy (`baseUrl`) to skip duplicate local queuing and invalid-request tracking.
+- **Cache Enumeration & Read-Through (`effecord/cache`)**:
+  - Added `DiscordCache.listGuilds()` and `DiscordCache.getChannels(guildId)` for enumerating cached guilds and per-guild channels without breaking existing `DiscordCacheDrivers`.
+  - Added `DiscordCache.readThrough.getMember(guildId, userId)` and `DiscordCache.readThrough.getRoles(guildId)` with single-flight coalescing and automatic invalidation on Gateway member, role, and guild updates.
 
 ### Performance
 

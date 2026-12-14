@@ -75,11 +75,27 @@ export class InvalidRestOptionsError extends Data.TaggedError("InvalidRestOption
 }> {}
 
 /**
+ * Discord REST `Authorization` header scheme.
+ *
+ * - `"Bot"`: Standard Discord bot token authentication (`Authorization: Bot <token>`).
+ * - `"Bearer"`: OAuth2 user access token authentication (`Authorization: Bearer <token>`).
+ *
+ * @see https://discord.com/developers/docs/reference#authentication
+ * @see https://discord.com/developers/docs/topics/oauth2
+ */
+export type AuthScheme = "Bot" | "Bearer";
+
+/**
  * Options accepted by {@link RestExecutor.make} and `DiscordRest.layerWithCoordinator`.
  */
 export interface RestExecutorOptions {
   /** Override the Discord REST API base URL (e.g. a shared HTTP proxy). */
   readonly baseUrl?: string;
+  /**
+   * Authorization header scheme used for authenticated requests.
+   * Defaults to `"Bot"`.
+   */
+  readonly authScheme?: AuthScheme;
 }
 
 const stripTrailingSlashes = (value: string): string => value.replace(/\/+$/, "");
@@ -136,14 +152,15 @@ const maxDuration = (
   });
 
 /**
- * Construct a low-level {@link RestExecutor} bound to an `HttpClient`, bot token,
+ * Construct a low-level {@link RestExecutor} bound to an `HttpClient`, auth token,
  * and `RateLimitCoordinator`.
  *
- * Every request acquires a rate-limit permit, injects `User-Agent` (and `Bot`
- * `Authorization` when `request.auth` is `true`), records invalid responses
- * (`401`/`403`/`429`) and rate-limit headers, retries `429` responses up to 3
- * times via the coordinator, and fails in the Effect error channel with
- * `DiscordApiError`, `HttpClientError.HttpClientError`, or `Schema.SchemaError`.
+ * Every request acquires a rate-limit permit, injects `User-Agent` (and
+ * `${authScheme} <token>` `Authorization`, defaulting to `"Bot"`, when
+ * `request.auth` is `true`), records invalid responses (`401`/`403`/`429`) and
+ * rate-limit headers, retries `429` responses up to 3 times via the coordinator,
+ * and fails in the Effect error channel with `DiscordApiError`,
+ * `HttpClientError.HttpClientError`, or `Schema.SchemaError`.
  */
 const make = (
   http: HttpClient.HttpClient,
@@ -152,6 +169,7 @@ const make = (
   options: RestExecutorOptions = {},
 ) => {
   const baseUrl = stripTrailingSlashes(options.baseUrl ?? DISCORD_API_URL);
+  const authScheme: AuthScheme = options.authScheme ?? "Bot";
 
   const send = (request: Request) => {
     const base = request.http.pipe(
@@ -161,7 +179,7 @@ const make = (
     );
 
     const prepared = request.auth
-      ? HttpClientRequest.setHeader(base, "Authorization", `Bot ${Redacted.value(token)}`)
+      ? HttpClientRequest.setHeader(base, "Authorization", `${authScheme} ${Redacted.value(token)}`)
       : base;
 
     const attempt = coordinator.withPermit(request.method, request.route, (permit) =>

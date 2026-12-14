@@ -1151,6 +1151,21 @@ export const makeWithOptions = (options: RateLimitCoordinatorOptions = {}) =>
 export type RateLimitCoordinator = Effect.Success<typeof make>;
 
 /**
+ * No-op {@link RateLimitCoordinator} that executes requests directly without
+ * local queuing, global budgeting, or invalid-request tracking.
+ *
+ * Intended for shared REST proxies (e.g., Twilight HTTP Proxy or Nirvana) and
+ * per-user OAuth2 Bearer clients.
+ */
+export const noopCoordinator: RateLimitCoordinator = {
+  acquire: () => Effect.succeedNone,
+  recordInvalidResponse: () => Effect.void,
+  observe: () => Effect.void,
+  release: () => Effect.void,
+  withPermit: (_method, _route, use) => use(Option.none()),
+};
+
+/**
  * Effect `Context.Service` providing the scoped Discord REST rate-limit coordinator.
  *
  * @see https://discord.com/developers/docs/topics/rate-limits
@@ -1161,6 +1176,14 @@ export class DiscordRateLimitCoordinator extends Context.Service<
 >()("effecord/DiscordRateLimitCoordinator") {
   /** Scoped layer using default limits (50 req/s global, 9,500/10m invalid requests). */
   static readonly layer = Layer.effect(DiscordRateLimitCoordinator, make);
+  /**
+   * Infallible layer providing a no-op coordinator that bypasses local rate-limit
+   * queuing and invalid-request tracking.
+   *
+   * Intended for shared REST proxies (e.g., Twilight HTTP Proxy or Nirvana) paired
+   * with `baseUrl`, or per-user OAuth2 Bearer clients.
+   */
+  static readonly noop = Layer.succeed(DiscordRateLimitCoordinator, noopCoordinator);
   /**
    * Scoped layer with a custom 10-minute invalid-request cap.
    * Fails in the Layer error channel with {@link InvalidRequestLimitError} on invalid input.

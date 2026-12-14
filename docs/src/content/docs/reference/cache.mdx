@@ -52,8 +52,8 @@ const inspectGuild = (guildId: GuildId, roleId: RoleId) =>
 
 ### Available Methods
 
-- **Direct lookups:** `getGuild`, `getChannel`, `getUser`, `getRole`, `getRoles`, `getMember`, `getMessage`, `getVoiceState`, `getPresence`
-- **Coalesced read-through REST:** `readThrough.getGuild`, `readThrough.getChannel`, `readThrough.getUser` — deduplicates concurrent cache-miss REST requests (single-flight) and populates the cache while invalidating stale in-flight fetches if a Gateway update arrives mid-request.
+- **Direct lookups & enumeration:** `getGuild`, `listGuilds`, `getChannel`, `getChannels`, `getUser`, `getRole`, `getRoles`, `getMember`, `getMessage`, `getVoiceState`, `getPresence`
+- **Coalesced read-through REST:** `readThrough.getGuild`, `readThrough.getChannel`, `readThrough.getUser`, `readThrough.getMember`, `readThrough.getRoles` — deduplicates concurrent cache-miss REST requests (single-flight) and populates the cache while invalidating stale in-flight fetches if a Gateway update arrives mid-request.
 - **Runtime per-guild policy updates:** `getGuildPolicy(guildId)`, `setGuildPolicy(guildId, policy)`, `resetGuildPolicy(guildId)` (automatically purges stores disabled by the new policy).
 - **Supervision:** `awaitFailure` — fails if the background cache updater hits a `CacheDriverError`. `DiscordClient.supervise` watches this automatically.
 
