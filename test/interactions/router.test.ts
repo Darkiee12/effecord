@@ -823,6 +823,7 @@ describe("Command context narrowing and router dispatch", () => {
         Effect.gen(function* () {
           const { services, socket, seenCalls, responseSent } =
             yield* setupGatewayRouterEnv("gateway-router-token");
+
           const errorLogged = yield* Deferred.make<void>();
           const seenErrors: Array<string> = [];
 
@@ -902,6 +903,7 @@ describe("Command context narrowing and router dispatch", () => {
         Effect.gen(function* () {
           const { services, socket, seenCalls, responseSent } =
             yield* setupGatewayRouterEnv("gateway-filter-token");
+
           const seenErrors: Array<string> = [];
 
           const router = InteractionRouter.make({
