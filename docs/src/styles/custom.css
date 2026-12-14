@@ -628,6 +628,9 @@ html[data-has-hero] .hero .actions {
     rgba(250, 204, 21, 0.34) 94%,
     transparent 94%
   );
+  background-repeat: no-repeat;
+  background-position: 0 0;
+  background-size: 100% 100%;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
@@ -635,8 +638,8 @@ html[data-has-hero] .hero .actions {
 :root[data-theme="light"] .title-paint {
   background-image: linear-gradient(
     transparent 52%,
-    rgba(250, 204, 21, 0.52) 52%,
-    rgba(250, 204, 21, 0.52) 94%,
+    rgba(56, 189, 248, 0.34) 52%,
+    rgba(56, 189, 248, 0.34) 94%,
     transparent 94%
   );
 }
@@ -722,4 +725,96 @@ html[data-has-hero] .hero .actions {
   margin-top: 0.75rem;
   font-size: var(--sl-text-sm);
   color: var(--sl-color-gray-3);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Landing page scroll-reveal animations                                      */
+/* -------------------------------------------------------------------------- */
+.feature-row[data-reveal="hidden"],
+.primitive-box[data-reveal="hidden"] .primitive-box-header {
+  opacity: 0;
+  transform: translateY(22px);
+}
+
+.feature-row[data-reveal="hidden"] .feature-visual {
+  opacity: 0;
+  transform: translateY(26px);
+}
+
+.feature-row[data-reveal="hidden"] .title-paint,
+.primitive-box[data-reveal="hidden"] .title-paint {
+  background-size: 0% 100%;
+}
+
+.primitive-box[data-reveal="hidden"] .primitive-item,
+[data-has-hero] .card-grid[data-reveal="hidden"] .sl-link-card {
+  opacity: 0;
+  transform: translateY(18px);
+}
+
+.feature-row[data-reveal="visible"],
+.primitive-box[data-reveal="visible"] .primitive-box-header {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 540ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 540ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.feature-row[data-reveal="visible"] .feature-visual {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 560ms cubic-bezier(0.22, 1, 0.36, 1) 90ms,
+    transform 560ms cubic-bezier(0.22, 1, 0.36, 1) 90ms;
+}
+
+.feature-row[data-reveal="visible"] .title-paint,
+.primitive-box[data-reveal="visible"] .title-paint {
+  background-size: 100% 100%;
+  transition: background-size 520ms cubic-bezier(0.22, 1, 0.36, 1) 180ms;
+}
+
+.primitive-box[data-reveal="visible"] .primitive-item {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 460ms cubic-bezier(0.22, 1, 0.36, 1) var(--reveal-delay, 0ms),
+    transform 460ms cubic-bezier(0.22, 1, 0.36, 1) var(--reveal-delay, 0ms);
+}
+
+[data-has-hero] .card-grid[data-reveal="visible"] .sl-link-card {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 460ms cubic-bezier(0.22, 1, 0.36, 1) var(--reveal-delay, 0ms),
+    transform 460ms cubic-bezier(0.22, 1, 0.36, 1) var(--reveal-delay, 0ms),
+    border-color var(--eff-duration) var(--eff-ease),
+    background-color var(--eff-duration) var(--eff-ease);
+}
+
+[data-has-hero] .card-grid[data-reveal="visible"] .sl-link-card:hover {
+  transform: translateY(-2px);
+  transition:
+    border-color var(--eff-duration) var(--eff-ease),
+    background-color var(--eff-duration) var(--eff-ease),
+    transform var(--eff-duration) var(--eff-ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .feature-row[data-reveal],
+  .feature-row[data-reveal] .feature-visual,
+  .primitive-box[data-reveal] .primitive-box-header,
+  .primitive-box[data-reveal] .primitive-item,
+  [data-has-hero] .card-grid[data-reveal] .sl-link-card {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+
+  .feature-row[data-reveal] .title-paint,
+  .primitive-box[data-reveal] .title-paint {
+    background-size: 100% 100% !important;
+    transition: none !important;
+  }
 }
