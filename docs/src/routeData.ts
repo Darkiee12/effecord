@@ -55,7 +55,7 @@ export const onRequest = defineRouteMiddleware((context) => {
             codeRepository: "https://github.com/Darkiee12/effecord",
             programmingLanguage: "TypeScript",
             runtimePlatform: ["Cloudflare Workers", "Bun", "Deno", "Node.js"],
-            version: "0.2.0",
+            version: "0.2.1",
             license: "https://opensource.org/licenses/MIT",
             author: {
               "@type": "Person",
