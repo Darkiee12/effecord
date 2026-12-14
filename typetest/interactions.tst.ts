@@ -2,6 +2,7 @@ import { Context, Effect, Layer, ManagedRuntime, Option } from "effect";
 import { describe, expect, test } from "tstyche";
 
 import { MessageBuilder } from "#builders";
+import { handleGatewayInteractions, type HandleGatewayInteractionsOptions } from "#gateway";
 import {
   type ChannelMessageResponseBody,
   Command,
@@ -14,6 +15,7 @@ import {
 } from "#interactions";
 import { fastInteractionCodec } from "#interactions/fast-codec";
 import type { GuildId } from "#model/guild";
+import type { ContextualInteraction } from "#model/interaction";
 import type { UserId } from "#model/user";
 import type { UploadFile } from "#rest";
 
@@ -147,5 +149,40 @@ describe("WebFetchHandler explicit constructors and codec", () => {
       runtime,
       () => Context.make(ReqSvc, { id: "context" }),
     );
+  });
+});
+
+describe("handleGatewayInteractions options.filter", () => {
+  const router = InteractionRouter.make({
+    commands: [
+      Command.guild({
+        definition: { name: "ping", description: "Ping" },
+        handler: () => Effect.succeed(InteractionResponse.reply("Pong!")),
+      }),
+    ],
+  });
+
+  test("accepts optional HandleGatewayInteractionsOptions with typed ContextualInteraction predicate", () => {
+    expect(handleGatewayInteractions).type.toBeCallableWith(router);
+    expect(handleGatewayInteractions).type.toBeCallableWith(router, {});
+
+    const options: HandleGatewayInteractionsOptions = {
+      filter: (interaction) => {
+        expect(interaction).type.toBe<ContextualInteraction>();
+        return true;
+      },
+    };
+
+    expect(handleGatewayInteractions).type.toBeCallableWith(router, options);
+  });
+
+  test("rejects non-boolean filter predicates and unknown option keys", () => {
+    expect(handleGatewayInteractions).type.not.toBeCallableWith(router, {
+      filter: () => "not-a-boolean",
+    });
+
+    expect(handleGatewayInteractions).type.not.toBeCallableWith(router, {
+      unknownOption: true,
+    });
   });
 });

@@ -1,22 +1,10 @@
 import { defineRouteMiddleware } from "@astrojs/starlight/route-data";
+import { API_INDEX_IDS as API_INDEX_ID_LIST } from "./api-index-routes.mjs";
 
 const SITE_URL = "https://darkiee12.github.io";
 const BASE_PATH = "/effecord";
 
-const API_INDEX_IDS = new Set([
-  "api",
-  "api/builders",
-  "api/cache",
-  "api/config",
-  "api/gateway",
-  "api/client",
-  "api/interactions",
-  "api/interactions/fast",
-  "api/model",
-  "api/model/snowflake",
-  "api/rest",
-  "api/util",
-]);
+const API_INDEX_IDS = new Set(API_INDEX_ID_LIST);
 
 export const onRequest = defineRouteMiddleware((context) => {
   const { starlightRoute } = context.locals;

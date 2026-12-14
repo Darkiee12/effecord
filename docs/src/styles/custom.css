@@ -45,6 +45,7 @@
 
   /* Motion & scrollbar tokens */
   --eff-ease: cubic-bezier(0.2, 0, 0, 1);
+  --eff-reveal-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --eff-duration: 150ms;
   --eff-hover-bg: rgba(250, 204, 21, 0.08);
   --eff-active-bg: rgba(250, 204, 21, 0.14);
@@ -759,38 +760,38 @@ html[data-has-hero] .hero .actions {
   opacity: 1;
   transform: translateY(0);
   transition:
-    opacity 540ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 540ms cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 540ms var(--eff-reveal-ease),
+    transform 540ms var(--eff-reveal-ease);
 }
 
 .feature-row[data-reveal="visible"] .feature-visual {
   opacity: 1;
   transform: translateY(0);
   transition:
-    opacity 560ms cubic-bezier(0.22, 1, 0.36, 1) 90ms,
-    transform 560ms cubic-bezier(0.22, 1, 0.36, 1) 90ms;
+    opacity 560ms var(--eff-reveal-ease) 90ms,
+    transform 560ms var(--eff-reveal-ease) 90ms;
 }
 
 .feature-row[data-reveal="visible"] .title-paint,
 .primitive-box[data-reveal="visible"] .title-paint {
   background-size: 100% 100%;
-  transition: background-size 520ms cubic-bezier(0.22, 1, 0.36, 1) 180ms;
+  transition: background-size 520ms var(--eff-reveal-ease) 180ms;
 }
 
 .primitive-box[data-reveal="visible"] .primitive-item {
   opacity: 1;
   transform: translateY(0);
   transition:
-    opacity 460ms cubic-bezier(0.22, 1, 0.36, 1) var(--reveal-delay, 0ms),
-    transform 460ms cubic-bezier(0.22, 1, 0.36, 1) var(--reveal-delay, 0ms);
+    opacity 460ms var(--eff-reveal-ease) var(--reveal-delay, 0ms),
+    transform 460ms var(--eff-reveal-ease) var(--reveal-delay, 0ms);
 }
 
 [data-has-hero] .card-grid[data-reveal="visible"] .sl-link-card {
   opacity: 1;
   transform: translateY(0);
   transition:
-    opacity 460ms cubic-bezier(0.22, 1, 0.36, 1) var(--reveal-delay, 0ms),
-    transform 460ms cubic-bezier(0.22, 1, 0.36, 1) var(--reveal-delay, 0ms),
+    opacity 460ms var(--eff-reveal-ease) var(--reveal-delay, 0ms),
+    transform 460ms var(--eff-reveal-ease) var(--reveal-delay, 0ms),
     border-color var(--eff-duration) var(--eff-ease),
     background-color var(--eff-duration) var(--eff-ease);
 }

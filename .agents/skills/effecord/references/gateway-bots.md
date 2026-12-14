@@ -143,7 +143,7 @@ await Effect.runPromise(DiscordClient.supervise(bot).pipe(Effect.provide(live)))
   - `collectMessages({ filter?, max?, timeout? })`
   - `collectInteractions({ filter?, max?, timeout? })`
 - **`timeout` format**: Any Effect `Duration.Input` (e.g. `"15 seconds"`, `15_000`, or `Duration.seconds(15)`).
-- **Responding**: `awaitMessageComponent` does **not** ACK the click — always call `sendInteractionResponse(clicked.value, InteractionResponse.update(...))` or `InteractionResponse.deferUpdate()` from `effecord/interactions` within 3s. When running `handleGatewayInteractions(router)` concurrently, pass `{ filter: (i) => !(isComponentInteraction(i) && i.data.customId.startsWith("prompt:")) }` to `handleGatewayInteractions(router, { filter })` so collector `customId`s are skipped before dispatch, `router.onError`, spans, and metrics (or route the buttons via `Component.button`).
+- **Responding**: `awaitMessageComponent` does **not** ACK the click — always call `sendInteractionResponse(clicked.value, InteractionResponse.update(...))` or `InteractionResponse.deferUpdate()` from `effecord/interactions` within 3s. When running `handleGatewayInteractions(router)` concurrently, pass `{ filter: (i) => !(isComponentInteraction(i) && i.data.customId.startsWith("prompt:")) }` to `handleGatewayInteractions(router, { filter })` so collector `customId`s are skipped before dispatch, `router.handleError`, spans, and metrics (or route the buttons via `Component.button`).
 
 ```ts
 import { Option } from "effect";

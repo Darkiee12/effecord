@@ -96,8 +96,7 @@ export default WebFetchHandler.workerWithLayer({
   publicKey: (env: Env) => env.DISCORD_PUBLIC_KEY,
   codec: fastInteractionCodec,
   router,
-  layer: (env: Env) =>
-    DiscordRest.layerFetch(Redacted.make(env.DISCORD_TOKEN)),
+  layer: (env: Env) => DiscordRest.layerFetch(Redacted.make(env.DISCORD_TOKEN)),
 });
 ```
 
@@ -129,9 +128,7 @@ const bot = Effect.gen(function* () {
 
   const syncOnReady = gateway.handleEvent("Ready", ({ data: ready }) =>
     syncRouterGlobal(router, ready.application.id).pipe(
-      Effect.tap((res) =>
-        Effect.logInfo("Commands synced", { updated: res.updated }),
-      ),
+      Effect.tap((res) => Effect.logInfo("Commands synced", { updated: res.updated })),
       Effect.catch((err) => Effect.logError("Command sync failed", err)),
     ),
   );

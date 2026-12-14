@@ -4,6 +4,7 @@ import starlight from "@astrojs/starlight";
 import starlightSidebarTopics from "starlight-sidebar-topics";
 import starlightTypeDoc, { typeDocSidebarGroup } from "starlight-typedoc";
 import llmsTxtIntegration from "./llms-txt-integration.mjs";
+import { API_INDEX_IDS } from "./src/api-index-routes.mjs";
 import { CONTEXT7_ASK_SITE_KEY } from "./src/context7-ask.mjs";
 
 const SITE_URL = "https://darkiee12.github.io";
@@ -12,20 +13,7 @@ const OG_IMAGE_URL = `${SITE_URL}${BASE_PATH}/og-image.png`;
 const SITE_DESCRIPTION =
   "Type-safe TypeScript Discord API v10 library built on Effect v4. Build serverless HTTP interaction bots on Cloudflare Workers or multi-shard Gateway bots on Bun, Deno, and Node.";
 
-const API_INDEX_ALLOWLIST = new Set([
-  `${BASE_PATH}/api/`,
-  `${BASE_PATH}/api/builders/`,
-  `${BASE_PATH}/api/cache/`,
-  `${BASE_PATH}/api/config/`,
-  `${BASE_PATH}/api/gateway/`,
-  `${BASE_PATH}/api/client/`,
-  `${BASE_PATH}/api/interactions/`,
-  `${BASE_PATH}/api/interactions/fast/`,
-  `${BASE_PATH}/api/model/`,
-  `${BASE_PATH}/api/model/snowflake/`,
-  `${BASE_PATH}/api/rest/`,
-  `${BASE_PATH}/api/util/`,
-]);
+const API_INDEX_ALLOWLIST = new Set(API_INDEX_IDS.map((id) => `${BASE_PATH}/${id}/`));
 
 export default defineConfig({
   site: SITE_URL,
