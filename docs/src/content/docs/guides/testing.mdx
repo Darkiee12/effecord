@@ -109,9 +109,11 @@ const makeMockRestLayer = (
       const bodyText =
         typeof init?.body === "string"
           ? init.body
-          : input instanceof Request && input.body !== null
-            ? await input.clone().text()
-            : undefined;
+          : init?.body instanceof Uint8Array
+            ? new TextDecoder().decode(init.body)
+            : input instanceof Request && input.body !== null
+              ? await input.clone().text()
+              : undefined;
 
       onRequest?.(url, bodyText);
 

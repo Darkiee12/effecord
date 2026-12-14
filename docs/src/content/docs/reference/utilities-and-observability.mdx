@@ -14,18 +14,30 @@ effecord turns Discord's cursor-paginated endpoints into lazy Effect `Stream`s b
 - `paginateGuildBans({ guildId, limit?, before?, after?, maxPages?, maxItems? })`
 - `paginateAuditLog({ guildId, userId?, actionType?, limit?, before?, after?, maxPages?, maxItems? })`
 - `paginateReactions({ channelId, messageId, emoji, type?, limit?, after?, maxPages?, maxItems? })`
-- `paginateArchivedThreads({ channelId, visibility, limit?, before?, maxPages?, maxItems? })`
+- `paginateArchivedThreads({ channelId, type?, limit?, before?, maxPages?, maxItems? })` (`type`: `"public" | "private" | "joinedPrivate"`)
 
 ```ts
-import { Effect, Stream } from "effect";
-import { paginateChannelMessages } from "effecord/util";
+import { Effect, Redacted, Schema, Stream } from "effect";
 import type { ChannelId } from "effecord/model/channel";
+import { GuildId } from "effecord/model/guild";
+import { DiscordRest } from "effecord/rest";
+import { paginateAuditLog, paginateChannelMessages } from "effecord/util";
 
 const latest500 = (channelId: ChannelId) =>
   paginateChannelMessages({ channelId, limit: 100 }).pipe(
     Stream.take(500),
     Stream.runCollect,
   );
+
+// Standalone edge-safe execution with DiscordRest.layerFetch + Effect.provide:
+const recentAuditEntries = (rawGuildId: string, token: string) => {
+  const guildId = Schema.decodeUnknownSync(GuildId)(rawGuildId);
+  return paginateAuditLog({ guildId, limit: 50 }).pipe(
+    Stream.take(100),
+    Stream.runCollect,
+    Effect.provide(DiscordRest.layerFetch(Redacted.make(token))),
+  );
+};
 ```
 
 ## Permissions
@@ -64,17 +76,18 @@ export interface ChannelPermissionsInput extends BasePermissionsInput {
 
 ### Computing Effective Channel Permissions
 
+Always pass the **full** guild role list (`guild.roles` from `rest.guilds.get({ guildId })`) as `roles` and `ctx.member.roles` (`ReadonlyArray<RoleId>`) as `memberRoleIds`. Do **not** pre-filter `guild.roles` to `memberRoleIds`—Discord never lists `@everyone` (`role.id === guildId`) in `member.roles`, and `computeBasePermissions` looks it up inside `roles`.
+
 ```ts
-import { Permission } from "effecord/model";
 import { computeChannelPermissions, hasEffectivePermission, hasEffectivePermissions } from "effecord/util";
 
 const effective = computeChannelPermissions({
-  guildId,
-  ownerId,
-  roles,          // ReadonlyArray<{ readonly id: RoleId; readonly permissions: PermissionBitSet }>
-  memberRoleIds,  // ReadonlyArray<RoleId>
-  userId,
-  overwrites,     // optional ReadonlyArray<PermissionOverwrite>
+  guildId: ctx.guildId,
+  ownerId: guild.ownerId,
+  roles: guild.roles,            // Full guild role list (includes @everyone)
+  memberRoleIds: ctx.member.roles, // ReadonlyArray<RoleId>
+  userId: ctx.user.id,
+  overwrites: channel.permissionOverwrites,
 });
 
 const canBan = hasEffectivePermission(effective, "BanMembers");
@@ -83,10 +96,37 @@ const canModerate = hasEffectivePermissions(effective, ["BanMembers", "ManageMes
 
 ## Formatting, CDN, OAuth2 & Primitives
 
-- **Markdown & Mentions:** `userMention(userId)`, `channelMention(channelId)`, `roleMention(roleId)`, `commandMention(name, id, opts?)`, `customEmoji({ name, id, animated? })`, `timestamp(value: DateTime.DateTime | Date | number, style?: "d" | "t" | "T" | "D" | "f" | "F" | "R")` (e.g. `"R"` for relative time), `escapeMarkdown`, `codeBlock`, `inlineCode`, `spoiler`, `quote`, `hyperlink`.
+All formatting, CDN, OAuth2, and primitive helpers are edge-safe exports from `effecord/util`:
+
+- **Markdown & Mentions:** `userMention(userId)`, `channelMention(channelId)`, `roleMention(roleId)`, `commandMention({ id, name, subcommand?, group? })`, `customEmoji({ name, id, animated? })`, `timestamp(value: DateTime.DateTime | Date | number, style?: "d" | "t" | "T" | "D" | "f" | "F" | "R")` (e.g. `"R"` for relative time), `escapeMarkdown`, `codeBlock`, `inlineCode`, `spoiler`, `quote`, `hyperlink`.
 - **CDN URLs:** `userAvatarUrl({ userId, avatar, size?, format? })`, `defaultUserAvatarUrl`, `memberAvatarUrl`, `guildIconUrl`, `guildBannerUrl`, `guildSplashUrl`, `roleIconUrl`, `customEmojiUrl`, `stickerUrl`, `soundboardSoundUrl`.
 - **OAuth2:** `botInviteUrl({ clientId, permissions?, guildId?, scopes?, disableGuildSelect? })`, `oauth2AuthorizeUrl({ clientId, scopes, responseType?: "code" | "token", redirectUri?, state?, permissions?, prompt?, integrationType? })`, `DISCORD_OAUTH2_AUTHORIZE_URL`.
 - **Primitives:** `BitSet`, `Num` (`decodeNumber`, `decodeInteger`).
+
+```ts
+import { Permission } from "effecord/model";
+import {
+  botInviteUrl,
+  channelMention,
+  oauth2AuthorizeUrl,
+  timestamp,
+  userAvatarUrl,
+  userMention,
+} from "effecord/util";
+
+const invite = botInviteUrl({
+  clientId: applicationId,
+  permissions: Permission.of("ManageMessages", "BanMembers"),
+});
+const authUrl = oauth2AuthorizeUrl({
+  clientId: applicationId,
+  scopes: ["identify", "guilds"],
+  responseType: "code",
+  redirectUri: "https://example.com/callback",
+});
+const avatar = userAvatarUrl({ userId, avatar: avatarHash, size: 256, format: "webp" });
+const summary = `${userMention(userId)} joined ${channelMention(channelId)} ${timestamp(joinedAt, "R")}`;
+```
 
 ## Zero-Overhead Observability
 

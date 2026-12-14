@@ -70,9 +70,12 @@ if (Option.isSome(deferred.followup)) {
   );
 }
 
-// Typed errors
+// Typed errors (provide `restLayer` whenever any route in `router` requires `DiscordRest`)
 const notFound = await Effect.runPromise(
-  router.dispatch(decodeInteraction(guildSlashWire("missing"))).pipe(Effect.flip),
+  router.dispatch(decodeInteraction(guildSlashWire("missing"))).pipe(
+    Effect.provide(restLayer),
+    Effect.flip,
+  ),
 ); // instanceof InteractionNotFoundError
 ```
 
@@ -84,6 +87,8 @@ const notFound = await Effect.runPromise(
 import { Redacted } from "effect";
 import { DiscordRest } from "effecord/rest";
 
+// Note: Effect's FetchHttpClient passes `init.body` as a `Uint8Array` (Buffer) for JSON payloads;
+// decode with `init?.body instanceof Uint8Array ? new TextDecoder().decode(init.body) : ...`.
 const mockFetch: typeof fetch = Object.assign(
   (_input: Parameters<typeof fetch>[0]) => Promise.resolve(Response.json(wirePayload)),
   { preconnect: () => {} },

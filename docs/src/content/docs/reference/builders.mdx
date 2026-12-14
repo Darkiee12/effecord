@@ -57,7 +57,7 @@ import {
   textDisplay,
   thumbnail,
 } from "effecord/builders";
-import { Component, InteractionResponse } from "effecord/interactions";
+import { Component, InteractionResponse, SlashCommand } from "effecord/interactions";
 
 const renderTicketCard = (status: string) =>
   MessageBuilder.empty()
@@ -85,6 +85,11 @@ const renderTicketCard = (status: string) =>
         ],
       }),
     );
+
+const ticketCommand = SlashCommand.global("ticket", "Show ticket card").handle(() =>
+  // Use replyMessage (not reply) whenever passing a MessageBuilder
+  Effect.succeed(InteractionResponse.replyMessage(renderTicketCard("open"))),
+);
 
 const ticketStatusSelect = Component.select("ticket:status", (ctx) => {
   const raw = ctx.data.values[0];
@@ -174,6 +179,7 @@ export const router = InteractionRouter.make({
 
 ### Common Pitfalls
 
+- **Pass `MessageBuilder` to `replyMessage` / `ephemeralMessage` / `updateMessage`:** `InteractionResponse.reply(builder)` is a compile error (`reply` only accepts `string | options`). Use `InteractionResponse.replyMessage(builder)` (or `ephemeralMessage` / `updateMessage`).
 - **`container` `accentColor` takes a 24-bit integer only:** Pass `accentColor: 0x57f287` (`0..0xffffff` or `null`), never a `#RRGGBB` hex string (unlike `EmbedBuilder.make({ color: "#57f287" })`).
 - **`thumbnail` accepts a `string` or `{ media }`, never `{ url }`:** Use `thumbnail("https://...")` or `thumbnail({ media: "https://...", description: "..." })`; passing `{ url: "..." }` is a type error.
 - **`Component.select` handlers must return an `Effect`:** Always wrap synchronous responses in `Effect.succeed(InteractionResponse.updateMessage(...))` (never return a bare `InteractionResponse`).

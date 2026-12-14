@@ -141,6 +141,10 @@ Shards always decode `READY` and `RESUMED` internally to maintain `ShardStateSto
 You don't need collectors to handle buttons, select menus, or modals on a Gateway bot. Routing `custom_id`s through `InteractionRouter` + `handleGatewayInteractions(router)` stays stateless, survives restarts, and keeps the same handlers portable to Cloudflare Workers. Reach for `awaitMessageComponent` or `collectMessages` only when you want a quick, in-process Gateway prompt.
 :::
 
+:::caution[Always ACK collected components & watch for `InteractionRouter` overlap]
+`awaitMessageComponent` only captures the `InteractionCreate` payload—it does **not** acknowledge the click. Always call `sendInteractionResponse(clicked.value, InteractionResponse.deferUpdate())` or `InteractionResponse.update(...)` within 3 seconds, or Discord shows *"This interaction failed"*. If `handleGatewayInteractions(router)` is running concurrently on the same Gateway, clicks for temporary collector `customId`s that are not registered on `router` will also reach `router.onError` as `InteractionNotFoundError`—either ignore collector prefixes in `router.onError` or route the buttons via `Component.button(...)`.
+:::
+
 - **Guild Member Chunking:** `gateway.chunkGuild(...)` (and `GuildChunker`) sends `RequestGuildMembers` and assembles `GuildMembersChunk` responses with `ChunkGuildTimeoutError` protection.
 
 ```ts

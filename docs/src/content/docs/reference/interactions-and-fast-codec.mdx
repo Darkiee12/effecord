@@ -13,10 +13,10 @@ effecord's interaction layer is completely transport-agnostic: define your comma
 
 Scope commands with `SlashCommand.global`, `SlashCommand.guild`, or `SlashCommand.dm`. Leaf options and subcommands are mutually exclusive at compile time:
 
-- **Scope & context shapes:** `SlashCommand.guild` gives unwrapped `ctx.guildId` (`GuildId`), `ctx.channel` (`GuildMessageChannel`), and `ctx.member` (`GuildMember`). `SlashCommand.global` wraps `ctx.guildId`, `ctx.channel` (`Option<Channel>`), and `ctx.member` in `Option.Option`.
+- **Scope & context shapes:** `SlashCommand.guild` gives unwrapped `ctx.user` (`User`), `ctx.guildId` (`GuildId`), `ctx.channel` (`GuildMessageChannel`), and `ctx.member` (`GuildMember`, with `ctx.member.roles: ReadonlyArray<RoleId>`). `SlashCommand.global` also gives non-optional `ctx.user` (`User`), while wrapping `ctx.guildId`, `ctx.channel` (`Option<Channel>`), and `ctx.member` in `Option.Option`.
 - **Option methods & resolved shapes:** `.string`, `.integer`, `.number`, `.boolean`, `.user` (`ResolvedUserOption`: `{ id, user: Option<User>, member: Option<ResolvedMember> }`), `.channel` (`ResolvedChannelOption`: `{ id, channel: Option<ResolvedChannel> }`), `.role` (`ResolvedRoleOption`: `{ id, role: Option<Role> }`), `.mentionable` (`ResolvedMentionableOption`), `.attachment` (`ResolvedAttachmentOption`).
 - **Choices & bounds:** `.string`, `.integer`, and `.number` accept `choices: [{ name: "Low", value: "low" }, ...]` (plus `minLength`/`maxLength` or `minValue`/`maxValue`). Passing `{ required: true }` types the option as `T`; omitting it types the option as `Option.Option<T>`.
-- **Inline vs. standalone autocomplete:** Pass `autocomplete: (ctx) => Effect.succeed([...])` directly on `.string`/`.integer`/`.number` — inline handlers receive `ctx.value` and non-`Option` `ctx.focused`, and return `Effect<ReadonlyArray<Choice>>` directly (no `InteractionResponse.autocomplete(...)` wrapper). For shared or subcommand-level autocomplete, register `Autocomplete.handle(commandName, ...)` on `InteractionRouter` (where `ctx.focused` is `Option<FocusedCommandOption>` and you return `InteractionResponse.autocomplete(choices)`).
+- **Inline vs. standalone autocomplete:** Pass `autocomplete: (ctx) => Effect.succeed([...])` directly on `.string`/`.integer`/`.number` — inline handlers receive `ctx.value` and non-`Option` `ctx.focused`, and return `Effect<ReadonlyArray<Choice>>` directly (no `InteractionResponse.autocomplete(...)` wrapper). Note that `InlineAutocompleteContext` is scope-agnostic: `ctx.guildId`, `ctx.user`, `ctx.channel`, and `ctx.member` are always `Option.Option<...>` even on `SlashCommand.guild(...)` / `SlashSubcommand.make<"guild">(...)`. For shared or subcommand-level autocomplete, register `Autocomplete.handle(commandName, ...)` on `InteractionRouter` (where `ctx.focused` is `Option<FocusedCommandOption>` and you return `InteractionResponse.autocomplete(choices)`).
 - **Subcommands & groups:** compose modularly with `.subcommand(SlashSubcommand.make(...))` and `.subcommandGroup(SlashSubcommandGroup.make(...))` (call `.build()` only on the outer `SlashCommand` router, never on `SlashSubcommandGroup`).
 
 ### Context Menus
@@ -93,7 +93,7 @@ const router = InteractionRouter.make({
 
 ```ts
 const response = await Effect.runPromise(router.dispatch(interaction));
-const { response: ack, followup } = await Effect.runPromise(
+const { body: ack, followup } = await Effect.runPromise(
   router.dispatchWithFollowup(interaction),
 );
 ```
@@ -181,7 +181,7 @@ export const router = InteractionRouter.make({
 
 ## Responses & Followups
 
-- **`InteractionResponse`**: `reply`, `replyWithFiles`, `replyMessage`, `ephemeral`, `ephemeralWithFiles`, `ephemeralMessage`, `defer`, `deferAnd`, `deferUpdate`, `deferUpdateAnd`, `update`, `updateEmpty`, `updateWithFiles`, `updateMessage`, `autocomplete`, `modal`, `withFiles`, `respondAnd`.
+- **`InteractionResponse`**: `reply`, `replyWithFiles`, `replyMessage`, `ephemeral`, `ephemeralWithFiles`, `ephemeralMessage`, `defer`, `deferAnd`, `deferUpdate`, `deferUpdateAnd`, `update`, `updateEmpty`, `updateWithFiles`, `updateMessage`, `autocomplete`, `modal`, `withFiles`, `respondAnd`. Pass plain strings/options to `reply` / `ephemeral` / `update`, and pass a `MessageBuilder` to `replyMessage` / `ephemeralMessage` / `updateMessage`. For modals opened from a message component that should edit that original message after deferring, use `deferUpdateAnd(...)` (not `deferAnd(...)`, which creates a new reply) and pass a Components V2 `MessageBuilder` if the original message uses `IsComponentsV2`.
 - **`InteractionFollowup.for(ctxOrInteraction)`**: `getOriginal`, `editOriginal`, `deleteOriginal`, `send`, `get`, `edit`, `delete` (backed by `DiscordRest` with `Redacted` interaction tokens).
 - **`sendInteractionResponse(target, response)`**: REST helper for responding outside a router (e.g., inside `awaitMessageComponent` — pass the interaction directly as `target` and `InteractionResponse.update(...)` as `response`).
 

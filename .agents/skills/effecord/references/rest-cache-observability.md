@@ -55,7 +55,7 @@ Common calls (**all REST request bodies use `camelCase`**, e.g. `deleteMessageSe
 - `paginateChannelMessages({ channelId, limit?, maxPages?, maxItems?, before?, after? })` (`before` and `after` are mutually exclusive) and `paginateGuildMembers({ guildId, limit?, maxPages?, maxItems?, after? })` (plus `paginateGuildBans`, `paginateAuditLog`, `paginateReactions`, `paginateArchivedThreads`) take a **single options object** (use `limit`, not `pageSize`) and return lazy Effect `Stream`s.
 
 ### Channel Permission Math (`effecord/util`)
-- `computeChannelPermissions({ guildId, ownerId, roles, memberRoleIds, userId, overwrites? })` computes effective `PermissionBitSet` (`roles` is `ReadonlyArray<{ readonly id: RoleId; readonly permissions: PermissionBitSet }>`; `overwrites?` is `ReadonlyArray<PermissionOverwrite>`). Both `ownerId === userId` and `Administrator` grant `ALL_PERMISSIONS` automatically.
+- `computeChannelPermissions({ guildId, ownerId, roles, memberRoleIds, userId, overwrites? })` computes effective `PermissionBitSet` (`roles` must be the full guild role array e.g. `guild.roles`—do **not** pre-filter to `memberRoleIds` or `@everyone` (`role.id === guildId`) is dropped; `memberRoleIds` is `ctx.member.roles`; `overwrites?` is `ReadonlyArray<PermissionOverwrite>`). Both `ownerId === userId` and `Administrator` grant `ALL_PERMISSIONS` automatically.
 - Check flags with `hasEffectivePermission(effective, "BanMembers")` or `hasEffectivePermissions(effective, ["BanMembers", "ManageMessages"])`.
 
 ## Pluggable Cache (`DiscordCache` & `DiscordClient.runWithCache`)

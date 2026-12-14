@@ -101,8 +101,8 @@ const live = DiscordCache.layerWithDrivers(cacheOptions).pipe(
 const bot = Effect.gen(function* () {
   const gateway = yield* DiscordGateway;
 
-  yield* gateway.handleEvent("Ready", ({ shardId, data }) =>
-    Effect.logInfo("Shard ready", { shardId, user: data.user.username }),
+  yield* gateway.handleEvent("Ready", ({ data }) =>
+    Effect.logInfo("Shard ready", { user: data.user.username }),
   );
 });
 
@@ -143,7 +143,7 @@ await Effect.runPromise(DiscordClient.supervise(bot).pipe(Effect.provide(live)))
   - `collectMessages({ filter?, max?, timeout? })`
   - `collectInteractions({ filter?, max?, timeout? })`
 - **`timeout` format**: Any Effect `Duration.Input` (e.g. `"15 seconds"`, `15_000`, or `Duration.seconds(15)`).
-- **Responding**: Acknowledge a waited component interaction with `sendInteractionResponse(clicked.value, InteractionResponse.update(...))` from `effecord/interactions`.
+- **Responding**: `awaitMessageComponent` does **not** ACK the click — always call `sendInteractionResponse(clicked.value, InteractionResponse.update(...))` or `InteractionResponse.deferUpdate()` from `effecord/interactions` within 3s. When running `handleGatewayInteractions(router)` concurrently, unregistered collector `customId`s also hit `router.onError` with `InteractionNotFoundError` (ignore collector prefixes there or use `Component.button`).
 
 ```ts
 import { Option } from "effect";
