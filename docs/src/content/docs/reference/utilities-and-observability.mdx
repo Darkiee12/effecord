@@ -28,9 +28,61 @@ const latest500 = (channelId: ChannelId) =>
   );
 ```
 
-## Permissions, Formatting, CDN & OAuth2
+## Permissions
 
-- **Permissions:** `computeBasePermissions`, `computeOverwrites`, `computeChannelPermissions`, `hasEffectivePermission`, `hasEffectivePermissions`, `appCan`, `appCanAll`, `ALL_PERMISSIONS`, `NONE_PERMISSIONS`.
+Pure, non-throwing Discord v10 permission calculation and overwrite resolution helpers: `computeBasePermissions`, `computeOverwrites`, `computeChannelPermissions`, `hasEffectivePermission`, `hasEffectivePermissions`, `appCan`, `appCanAll`, `ALL_PERMISSIONS`, and `NONE_PERMISSIONS`.
+
+Both guild ownership (`ownerId === userId`) and the `Administrator` permission grant `ALL_PERMISSIONS` automatically and bypass channel overwrites.
+
+### Input Shapes
+
+```ts
+export interface PermissionRole {
+  readonly id: RoleId;
+  readonly permissions: PermissionBitSet;
+}
+
+export interface BasePermissionsInput {
+  readonly guildId: GuildId;
+  readonly ownerId: UserId;
+  readonly roles: ReadonlyArray<PermissionRole>;
+  readonly memberRoleIds: ReadonlyArray<RoleId>;
+  readonly userId: UserId;
+}
+
+export interface ChannelOverwritesInput {
+  readonly guildId: GuildId;
+  readonly memberRoleIds: ReadonlyArray<RoleId>;
+  readonly userId: UserId;
+  readonly overwrites?: ReadonlyArray<PermissionOverwrite>;
+}
+
+export interface ChannelPermissionsInput extends BasePermissionsInput {
+  readonly overwrites?: ReadonlyArray<PermissionOverwrite>;
+}
+```
+
+### Computing Effective Channel Permissions
+
+```ts
+import { Permission } from "effecord/model";
+import { computeChannelPermissions, hasEffectivePermission, hasEffectivePermissions } from "effecord/util";
+
+const effective = computeChannelPermissions({
+  guildId,
+  ownerId,
+  roles,          // ReadonlyArray<{ readonly id: RoleId; readonly permissions: PermissionBitSet }>
+  memberRoleIds,  // ReadonlyArray<RoleId>
+  userId,
+  overwrites,     // optional ReadonlyArray<PermissionOverwrite>
+});
+
+const canBan = hasEffectivePermission(effective, "BanMembers");
+const canModerate = hasEffectivePermissions(effective, ["BanMembers", "ManageMessages"]);
+```
+
+## Formatting, CDN, OAuth2 & Primitives
+
 - **Markdown & Mentions:** `userMention`, `channelMention`, `roleMention`, `commandMention`, `customEmoji`, `timestamp` (`TimestampStyle`), `escapeMarkdown`, `codeBlock`, `inlineCode`, `spoiler`, `quote`, `hyperlink`.
 - **CDN URLs:** `userAvatarUrl`, `defaultUserAvatarUrl`, `memberAvatarUrl`, `guildIconUrl`, `guildBannerUrl`, `guildSplashUrl`, `roleIconUrl`, `customEmojiUrl`, `stickerUrl`, `soundboardSoundUrl`.
 - **OAuth2:** `oauth2AuthorizeUrl`, `botInviteUrl`, `DISCORD_OAUTH2_AUTHORIZE_URL`.

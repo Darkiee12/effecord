@@ -20,7 +20,52 @@ Scope commands with `SlashCommand.global`, `SlashCommand.guild`, or `SlashComman
 
 ### Context Menus
 
-Define right-click user and message context menu commands with resolved `ResolvedUserTarget` / `ResolvedMessageTarget` payloads.
+Define right-click message and user context menu commands with `MessageCommand.global(...)` and `UserCommand.global(...)` (or `.guild(...)` / `.dm(...)`). Their `.handle((ctx, target) => ...)` receives a typed 2nd argument (`target.message` for `MessageCommand`, `target.user` and `target.member` for `UserCommand`).
+
+`.integrationTypes(...)`, `.contexts(...)`, and `.defaultMemberPermissions(...)` work identically on `SlashCommand`, `UserCommand`, and `MessageCommand`:
+
+```ts
+import { Effect } from "effect";
+import { InteractionResponse, MessageCommand } from "effecord/interactions";
+import {
+  ApplicationIntegrationType,
+  InteractionContextType,
+  Permission,
+} from "effecord/model";
+
+const summarizeMessage = MessageCommand.global("Summarize Message")
+  .integrationTypes([
+    ApplicationIntegrationType.enums.GuildInstall,
+    ApplicationIntegrationType.enums.UserInstall,
+  ])
+  .contexts([
+    InteractionContextType.enums.Guild,
+    InteractionContextType.enums.BotDm,
+    InteractionContextType.enums.PrivateChannel,
+  ])
+  // Optional: restrict guild visibility by default member permissions
+  .defaultMemberPermissions(Permission.of("AttachFiles"))
+  .handle((ctx, target) => {
+    const content = target.message.content || "(no text content)";
+    const summary = `Message ${target.message.id} by ${target.message.author.username}:\n${content}`;
+
+    if (!ctx.appCan("AttachFiles")) {
+      return Effect.succeed(InteractionResponse.ephemeral(summary));
+    }
+
+    return Effect.succeed(
+      InteractionResponse.replyWithFiles({
+        content: "Summary attached:",
+        files: [
+          {
+            filename: "summary.txt",
+            data: new Blob([summary], { type: "text/plain" }),
+          },
+        ],
+      }),
+    );
+  });
+```
 
 ### Components, Modals & Autocomplete
 
@@ -43,7 +88,14 @@ const router = InteractionRouter.make({
 });
 ```
 
-`InteractionRouterInstance` exposes `dispatch`, `dispatchWithFollowup`, `globalDefinitions`, `guildDefinitions`, and `handleError`.
+`InteractionRouterInstance` exposes `dispatch`, `dispatchWithFollowup`, `globalDefinitions`, `guildDefinitions`, and `handleError`. Both `router.dispatch(interaction)` and `router.dispatchWithFollowup(interaction)` return lazy `Effect`s — execute them with `Effect.runPromise(...)` (see [Testing Interactions](/effecord/guides/testing/) for fixture builders and mock REST layers):
+
+```ts
+const response = await Effect.runPromise(router.dispatch(interaction));
+const { response: ack, followup } = await Effect.runPromise(
+  router.dispatchWithFollowup(interaction),
+);
+```
 
 ## End-to-End Recipe: Subcommand Groups & Autocomplete
 
@@ -118,6 +170,9 @@ export const router = InteractionRouter.make({
 
 ### Common Pitfalls
 
+- **Read context menu targets from the 2nd argument (`target.message` / `target.user`), never `ctx.resolved.message`:** `MessageCommand` and `UserCommand` pass `(ctx, target)` where `target.message` (or `target.user` + `target.member`) is already resolved.
+- **Set both `.integrationTypes(...)` and `.contexts(...)` for personal/user installs in DMs and group DMs:** Include `ApplicationIntegrationType.enums.UserInstall` alongside `InteractionContextType.enums.BotDm` and `InteractionContextType.enums.PrivateChannel` so Discord enables the command outside guilds.
+- **Use `editOriginal(...)` — not `send(...)` — after `InteractionResponse.deferAnd(...)`:** `editOriginal(...)` replaces Discord's deferred "thinking..." spinner, whereas `send(...)` posts a separate followup message and leaves the spinner hanging.
 - **Never call `.build()` on `SlashSubcommandGroup`:** `SlashSubcommandGroup` has no `.build()` method — pass it directly to `.subcommandGroup(...)` and call `.build()` **only** on the outer `SlashCommand` router.
 - **Bind guild subcommand scope with `SlashSubcommand.make<"guild">(...)`:** `SlashSubcommand.make(...)` defaults to `"global"` scope, which TypeScript rejects inside `SlashCommand.guild(...)`.
 - **Required options are `T`, not `Option.Option<T>`:** Because `key` has `{ required: true }`, `options.key` is already `string` — do not wrap it in `Option.getOrElse`.

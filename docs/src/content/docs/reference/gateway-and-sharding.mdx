@@ -41,6 +41,31 @@ const logMessages = Effect.gen(function* () {
   - `gateway.updateVoiceState(input)`
   - `shardForGuild(guildId, shardCount)`
 
+## Custom `GatewayTransport` & `DiscordGateway.layerWithDependencies`
+
+`DiscordGateway` opens shard sockets through the `GatewayTransport` service (`effecord/gateway`), whose interface exposes a single `connect` method:
+
+```ts
+{ readonly connect: (url: string) => Effect.Effect<Socket.Socket, GatewaySocketError> }
+```
+
+`DiscordGateway.layer` uses `GatewayTransport.layerWebSocket` and `ShardStateStore.memory` by default. To substitute a custom transport (for example, a mock `Socket` in unit tests) or a custom `ShardStateStore`, compose `DiscordGateway.layerWithDependencies`:
+
+:::caution[`DiscordGateway.layerWithDependencies` is a `static readonly Layer` value, not a function]
+Never call `DiscordGateway.layerWithDependencies({ ... })`. Pipe its dependencies (`DiscordRest`, `GatewayTransport`, `ShardStateStore`, and `DiscordConfig`) using `.pipe(Layer.provide(...))` or `.pipe(Layer.provideMerge(...))`.
+:::
+
+```ts
+const gatewayLayer = DiscordGateway.layerWithDependencies.pipe(
+  Layer.provideMerge(
+    Layer.mergeAll(DiscordRest.layerConfig, customTransportLayer, ShardStateStore.memory),
+  ),
+  Layer.provide(Layer.merge(configLayer, httpClientLayer)),
+);
+```
+
+See [Testing Bots & Commands](/effecord/guides/testing/) for a complete runnable mock `GatewayTransport` and `DiscordRest` test recipe.
+
 ## Persistent Resume State & Multi-Shard Redis Setup
 
 By default, `DiscordGateway.layer` stores shard session IDs, resume URLs, and sequence numbers in memory (`ShardStateStore.memory`). For zero-downtime restarts across deploys, pass `ShardStateStore.redis(client)`—`ShardStateRedisClient` is client-agnostic and works with `Bun.redis`, `ioredis`, `node-redis`, and `@upstash/redis`.

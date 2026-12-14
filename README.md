@@ -190,6 +190,7 @@ Hot paths emit Effect `Effect.withSpan` traces and `Metric` counters/histograms 
 - **Full Documentation:** [https://darkiee12.github.io/effecord/](https://darkiee12.github.io/effecord/)
 - **npm Package:** [https://www.npmjs.com/package/effecord](https://www.npmjs.com/package/effecord)
 - **Library Comparison:** [effecord vs. discord.js, dfx & @effect/chat-discord](https://darkiee12.github.io/effecord/architecture/comparison/)
-- **AI & Agent Docs:** [llms.txt](https://darkiee12.github.io/effecord/llms.txt) · [Context7](https://context7.com/darkiee12/effecord) · [Agent Skill](./.agents/skills/effecord/SKILL.md)
+- **Testing Guide:** [Testing Bots & Commands](https://darkiee12.github.io/effecord/guides/testing/)
+- **AI & Agent Docs:** [llms.txt](https://darkiee12.github.io/effecord/llms.txt) · [llms-full.txt](https://darkiee12.github.io/effecord/llms-full.txt) · [Context7](https://context7.com/darkiee12/effecord) · [Agent Skill](./.agents/skills/effecord/SKILL.md)
 - **Contributing:** See [CONTRIBUTING.md](./CONTRIBUTING.md) for local setup, coding standards, and PR guidelines.
 - **Runnable Examples:** Browse [examples/README.md](./examples/README.md) for 14 self-contained projects covering Cloudflare Workers, HTTP Interactions, slash commands, subcommands, modals, collectors, Redis/in-memory caching, sharding, pagination, and full bots (ticket, giveaway, live scoreboard).

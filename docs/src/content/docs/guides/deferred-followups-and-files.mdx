@@ -123,6 +123,7 @@ export default WebFetchHandler.workerWithLayer({
 
 ### Common pitfalls
 
+- **Use `editOriginal(...)`, not `send(...)`, after `deferAnd(...)`:** Inside `InteractionResponse.deferAnd(...)`, call `InteractionFollowup.for(ctx).editOriginal(...)` to replace Discord's deferred "thinking..." spinner (calling `.send(...)` posts a second followup and leaves the spinner hanging). Because `editOriginal` returns `Effect<Message, ...>`, you can pass its result directly to `awaitMessageComponent(promptMsg, ...)`.
 - **Deferred error boundary:** `Effect.catchTag("DiscordApiError", ...)` on the outer `SlashCommand.handle(...)` only catches pre-ACK failures. Always pipe `Effect.catchTag` onto the `followupEffect` passed into `InteractionResponse.deferAnd(followupEffect)` so failed REST calls still update the deferred "thinking..." message.
 - **`ctx.channel` on `GlobalCommandContext`:** Global command handlers receive `ctx.channel: Option<Channel>` and `ctx.guildId: Option<GuildId>`—not `ctx.channelId`. Use `Option.match` or `Option.isNone` instead of `yield* ctx.channel` (which fails with `NoSuchElementError` on `None`).
 - **`err.status` vs. `err.body.code`:** Check `err.status` for HTTP status codes (`403`, `404`, `429`) and `err.body.code` for Discord JSON error codes (`10003` Unknown Channel, `50013` Missing Permissions).
@@ -156,7 +157,21 @@ export const exportCommand = SlashCommand.global("export", "Export JSON transcri
 );
 ```
 
-To return files on an immediate non-deferred interaction response, wrap your reply with `InteractionResponse.withFiles(InteractionResponse.reply("Attached!"), files)`—effecord automatically serializes `multipart/form-data` with `payload_json` and `files[n]` parts on both HTTP Interactions and Gateway REST responses.
+For immediate non-deferred replies with attachments, use `InteractionResponse.replyWithFiles(...)` (or `ephemeralWithFiles(...)` for ephemeral replies and `updateWithFiles(...)` for component updates) — effecord automatically serializes `multipart/form-data` with `payload_json` and `files[n]` parts on both HTTP Interactions and Gateway REST responses:
+
+```ts
+const response = InteractionResponse.replyWithFiles({
+  content: "Here is your report:",
+  files: [
+    {
+      filename: "report.txt",
+      data: new Blob(["Status: OK\n"], { type: "text/plain" }),
+    },
+  ],
+});
+```
+
+You can also attach files to a raw response body with `InteractionResponse.withFiles(InteractionResponse.reply("Attached!"), files)`.
 
 ## Related Guides
 

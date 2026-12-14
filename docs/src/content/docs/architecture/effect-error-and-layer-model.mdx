@@ -14,10 +14,14 @@ Instead of mutating global singletons or class instances with hidden state, effe
 | `DiscordConfig` | `effecord/config` | `DiscordConfig.fromEnv()` / `DiscordConfig.layer(opts)` | Any custom `Layer` reading secrets from Vault/Cloudflare env |
 | `DiscordRest` | `effecord/rest` | `DiscordRest.layerConfig` / `DiscordRest.layerFetch(token)` | `DiscordRest.layerWithCoordinator(token)` with custom `DiscordRateLimitCoordinator` or `HttpClient` |
 | `DiscordRateLimitCoordinator` | `effecord/rest` | In-memory per-bucket coordinator | Custom coordinator Layer (e.g., distributed proxy) |
-| `DiscordGateway` | `effecord/gateway` | `DiscordGateway.layer` | `DiscordGateway.layerWithDependencies` with custom `GatewayTransport` & `ShardStateStore` |
+| `DiscordGateway` | `effecord/gateway` | `DiscordGateway.layer` | `DiscordGateway.layerWithDependencies` (`static readonly Layer` value, not a function — compose via `.pipe(Layer.provide(...))`) with custom `GatewayTransport` & `ShardStateStore` |
 | `ShardStateStore` | `effecord/gateway` | `ShardStateStore.memory` | `ShardStateStore.redis(client)` |
-| `GatewayTransport` | `effecord/gateway` | `GatewayTransport.layerWebSocket` | Mock socket transport for deterministic unit tests |
+| `GatewayTransport` | `effecord/gateway` | `GatewayTransport.layerWebSocket` | Custom transport implementing `{ readonly connect: (url: string) => Effect.Effect<Socket.Socket, GatewaySocketError> }` for deterministic unit tests |
 | `DiscordCache` | `effecord/cache` | `DiscordCache.layer(opts)` | `DiscordCache.layerWithDrivers(opts)` + `redisCacheDriversLayer(client)` |
+
+:::caution[`DiscordGateway.layerWithDependencies` is a `static readonly Layer` value, not a function]
+Do not call `DiscordGateway.layerWithDependencies({ ... })`. Compose it directly with `.pipe(Layer.provide(...))` or `.pipe(Layer.provideMerge(...))`, supplying a `GatewayTransport` implementing `{ readonly connect: (url: string) => Effect.Effect<Socket.Socket, GatewaySocketError> }` and a `ShardStateStore`. See [Testing Bots & Commands](/effecord/guides/testing/) for complete mock recipes.
+:::
 
 ### Composing a Custom Layer Graph
 
@@ -168,5 +172,5 @@ export default WebFetchHandler.workerWithLayer({
 
 ## Related Guides
 
-- See how services wire together in [Core & DiscordClient](/effecord/reference/core-and-client/).
+- See how services wire together in [Core & DiscordClient](/effecord/reference/core-and-client/) and how to mock them in [Testing Bots & Commands](/effecord/guides/testing/).
 - Explore [Deferred Responses & File Uploads](/effecord/guides/deferred-followups-and-files/), [Subpaths & Tree-Shaking](/effecord/architecture/subpaths-and-tree-shaking/), and [Library vs. Framework](/effecord/architecture/library-vs-framework/).

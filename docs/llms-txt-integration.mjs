@@ -16,6 +16,7 @@ const SKILL_FILES = [
   "references/cloudflare-workers.md",
   "references/builders-and-interactions.md",
   "references/rest-cache-observability.md",
+  "references/testing.md",
 ];
 
 function parseFrontmatter(raw) {
@@ -178,7 +179,7 @@ export default function llmsTxtIntegration({ siteUrl, basePath, title, descripti
           "",
           ...searchSection,
           `- [Full Documentation (llms-full.txt)](${baseUrl}/llms-full.txt): Complete guides, architecture docs, module overviews, and verified API quick reference in a single Markdown file.`,
-          `- [API Reference](${baseUrl}/api/): Generated TypeDoc reference for every effecord export.`,
+          `- [API Reference](${baseUrl}/api/): Generated TypeDoc reference for every effecord export (already summarized with verified signatures and examples in llms-full.txt).`,
           `- Agent Skill install: \`bunx skills add Darkiee12/effecord\``,
           "",
         ];

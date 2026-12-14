@@ -76,6 +76,46 @@ const math = SlashCommand.global("math", "Quick arithmetic")
   .build();
 ```
 
+## Context Menus, Integration Types & Permissions
+
+- **`MessageCommand` & `UserCommand`**: Use `MessageCommand.global(name)` or `UserCommand.global(name)` (also `.guild` / `.dm`). The handler receives `(ctx, target)` — read `target.message` (for `MessageCommand`) or `target.user` / `target.member` (for `UserCommand`), never `ctx.resolved.message`.
+- **`.integrationTypes(...)`, `.contexts(...)`, `.defaultMemberPermissions(...)`**: Work identically on `SlashCommand`, `UserCommand`, and `MessageCommand`. Import `ApplicationIntegrationType` (`GuildInstall`, `UserInstall`), `InteractionContextType` (`Guild`, `BotDm`, `PrivateChannel`), and `Permission` from `effecord/model`.
+- **PascalCase `PermissionFlag`**: `Permission.of(...)` and `ctx.appCan(...)` use PascalCase names (`"AttachFiles"`, `"ManageMessages"`, `"UseExternalApps"`, etc. — `Permission.flags` lists all 52).
+
+```ts
+import { Effect } from "effect";
+import { InteractionResponse, MessageCommand } from "effecord/interactions";
+import {
+  ApplicationIntegrationType,
+  InteractionContextType,
+  Permission,
+} from "effecord/model";
+
+const summarizeMessage = MessageCommand.global("Summarize Message")
+  .integrationTypes([
+    ApplicationIntegrationType.enums.GuildInstall,
+    ApplicationIntegrationType.enums.UserInstall,
+  ])
+  .contexts([
+    InteractionContextType.enums.Guild,
+    InteractionContextType.enums.BotDm,
+    InteractionContextType.enums.PrivateChannel,
+  ])
+  .defaultMemberPermissions(Permission.of("AttachFiles"))
+  .handle((ctx, target) => {
+    const summary = `${target.message.author.username}: ${target.message.content}`;
+    if (!ctx.appCan("AttachFiles")) {
+      return Effect.succeed(InteractionResponse.ephemeral(summary));
+    }
+    return Effect.succeed(
+      InteractionResponse.replyWithFiles({
+        content: "Summary attached:",
+        files: [{ filename: "summary.txt", data: new Blob([summary], { type: "text/plain" }) }],
+      }),
+    );
+  });
+```
+
 ## Button -> Modal -> Submit Routing (`InteractionRouter`)
 
 Import `Component`, `Modal`, `Autocomplete`, `InteractionRouter`, and `sendInteractionResponse` from `effecord/interactions`. `match` accepts a `StringMatcher`: either an **exact `string`** or a **predicate `(id: string) => boolean`**.
@@ -159,7 +199,7 @@ yield* sendInteractionResponse(
 - **`GlobalCommandContext`**: `ctx.user` (`User`), `ctx.guildId` (`Option<GuildId>`), `ctx.channel` (`Option<Channel>`), `ctx.member` (`Option<GuildMember>`), `ctx.interaction`, `ctx.data`, `ctx.appCan(perm)`.
 - **`GuildCommandContext`** (`SlashCommand.guild`): `ctx.guildId` (`GuildId`), `ctx.member` (`GuildMember`), `ctx.user` (`User`), `ctx.channel` (`GuildMessageChannel`).
 - **`ButtonComponentContext`** (`Component.button`): `ctx.data.customId`, `ctx.message` (`Message`), `ctx.user`/`ctx.guildId`/`ctx.channel`/`ctx.member` (all `Option`).
-- **`SelectComponentContext`** (`Component.select` — handles all select types: string, user, role, channel, mentionable; there is no `Component.stringSelect`): `ctx.data.customId`, `ctx.data.values`, `ctx.message`, `ctx.user`/`ctx.guildId`/`ctx.channel`/`ctx.member` (all `Option`).
+- **`SelectComponentContext`** (`Component.select` — handles all select types: string, user, role, channel, mentionable; there is no `Component.stringSelect`): `ctx.data.customId`, `ctx.data.values`, `ctx.message`, `ctx.user`/`ctx.guildId`/`ctx.channel`/`ctx.member` (all `Option`). Handlers must return an `Effect` (e.g. `Effect.succeed(InteractionResponse.updateMessage(...))`).
 - **`ModalSubmitContext`** (`Modal.submit`): `ctx.data.customId`, `ctx.fields` (`ModalFields`), `ctx.message`/`ctx.user`/`ctx.guildId`/`ctx.channel`/`ctx.member` (all `Option`).
 - **`ModalFields` methods** (all return `Option.Option<...>`): `.getText(customId)`, `.getStringSelect(customId)`, `.getUsers(customId)`, `.getRoles(customId)`, `.getChannels(customId)`, `.getFiles(customId)`, `.getRadio(customId)`, `.getCheckboxGroup(customId)`, `.getCheckbox(customId)`.
 
@@ -170,30 +210,57 @@ yield* sendInteractionResponse(
 - **Selects**: `stringSelect({ customId, options: [selectOption({ label, value })], placeholder? })`, `userSelect`, `roleSelect`, `channelSelect`, `mentionableSelect` (inside a V2 `container({ components: [...] })`, still wrap select menus in `actionRow({ components: [...] })`).
 - **V1 layout**: `actionRow({ components: [...], id? })` (up to 5 buttons or 1 select).
 - **V2 layout**:
-  - `container({ components: [child1, child2], accentColor?, spoiler?, id? })`
-  - `section({ accessory, components: [text1, ...], id? })` — button/thumbnail `accessory` plus 1–3 `textDisplay(...)` items (or strings).
+  - `container({ components: [child1, child2], accentColor?: number | null, spoiler?, id? })` — `accentColor` takes a **24-bit integer** (`0..0xffffff` or `null`, e.g. `0x57f287`), **never** a `#RRGGBB` hex string.
+  - `section({ accessory, components: [text1, ...], id? })` — button or `thumbnail` `accessory` plus 1–3 `textDisplay(...)` items (or strings).
+  - `thumbnail(url)` / `thumbnail({ media: string | UnfurledMediaItem, description?, spoiler?, id? })` — key is `media`, **never** `url`.
   - `textDisplay(content)` / `textDisplay({ content, id? })`, `separator()`, `mediaGallery({ items: [...], id? })`, `file(media)` / `file({ file, spoiler?, id? })`.
   - Always set `.componentsV2()` on `MessageBuilder` (or `flags: MessageBitSet.of("IsComponentsV2")` with `MessageBitSet` from `effecord/model`).
 - **Dynamic arrays**: Use `*Of` helpers (`actionRowOf`, `containerOf`, `sectionOf`, `stringSelectOf`) which return `Result.Result<T, ComponentValidationError>` instead of throwing.
 
 ```ts
-import { MessageBuilder, container, primaryButton, section, textDisplay } from "effecord/builders";
-import { InteractionResponse } from "effecord/interactions";
+import { Effect } from "effect";
+import {
+  MessageBuilder,
+  actionRow,
+  container,
+  section,
+  selectOption,
+  stringSelect,
+  textDisplay,
+  thumbnail,
+} from "effecord/builders";
+import { Component, InteractionResponse } from "effecord/interactions";
 
-const card = MessageBuilder.empty()
-  .componentsV2()
-  .component(
-    container({
-      components: [
-        section({
-          accessory: primaryButton({ customId: "ticket:close", label: "Close Ticket" }),
-          components: [textDisplay("### Support Ticket\nClick to close when resolved.")],
-        }),
-      ],
-    }),
-  );
+const renderTicketCard = (status: string) =>
+  MessageBuilder.empty()
+    .componentsV2()
+    .component(
+      container({
+        accentColor: 0x57f287,
+        components: [
+          section({
+            accessory: thumbnail("https://cdn.discordapp.com/embed/avatars/0.png"),
+            components: [textDisplay(`### Support Ticket\nStatus: **${status}**`)],
+          }),
+          actionRow({
+            components: [
+              stringSelect({
+                customId: "ticket:status",
+                placeholder: "Update status",
+                options: [
+                  selectOption({ label: "Open", value: "open" }),
+                  selectOption({ label: "Resolved", value: "resolved" }),
+                ],
+              }),
+            ],
+          }),
+        ],
+      }),
+    );
 
-const response = InteractionResponse.replyMessage(card);
+const ticketStatusSelect = Component.select("ticket:status", (ctx) =>
+  Effect.succeed(InteractionResponse.updateMessage(renderTicketCard(ctx.data.values[0] ?? "open"))),
+);
 ```
 
 ### `EmbedBuilder`
