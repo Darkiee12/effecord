@@ -149,8 +149,19 @@ export interface BindableEndpoint<out Bound> {
   readonly bind: (exec: RestExecutor) => Bound;
 }
 
+export interface Endpoint<Mode extends EndpointMode, R extends NamedRoute, Input, ReqE, A, ResE>
+  extends Pipeable.Pipeable {
+  readonly method: Request["method"];
+  readonly route: R;
+  readonly adapter: ModeAdapter<Mode, Input>;
+  readonly buildRequest: RequestBuilderMap<Input, ReqE>[Mode];
+  readonly send: (exec: RestExecutor, request: Request) => Effect.Effect<A, ResE>;
+  readonly bind: (exec: RestExecutor) => BoundCallMap<Input, A, ReqE | ResE>[Mode];
+}
+
 class EndpointImpl<Mode extends EndpointMode, R extends NamedRoute, Input, ReqE, A, ResE>
   extends Pipeable.Class
+  implements Endpoint<Mode, R, Input, ReqE, A, ResE>
 {
   readonly method: Request["method"];
   readonly route: R;
@@ -176,15 +187,6 @@ class EndpointImpl<Mode extends EndpointMode, R extends NamedRoute, Input, ReqE,
   }
 }
 
-export type Endpoint<
-  Mode extends EndpointMode,
-  R extends NamedRoute,
-  Input,
-  ReqE,
-  A,
-  ResE,
-> = EndpointImpl<Mode, R, Input, ReqE, A, ResE>;
-
 export type BoundEndpoint<Ep> = Ep extends BindableEndpoint<infer Bound> ? Bound : never;
 
 export type BoundNamespace<G> = {
@@ -197,7 +199,10 @@ export type BoundEndpoints<T> = {
 
 const sendVoid = (exec: RestExecutor, request: Request) => exec.sendVoid(request);
 
-const createParameterized = <const R extends NamedRoute>(method: Request["method"], route: R) =>
+const createParameterized = <const R extends NamedRoute>(
+  method: Request["method"],
+  route: R,
+): Endpoint<"required", R, ParamsOf<R>, Schema.SchemaError, void, RestExecutionError> =>
   new EndpointImpl(
     method,
     route,
@@ -207,7 +212,10 @@ const createParameterized = <const R extends NamedRoute>(method: Request["method
     sendVoid,
   );
 
-const createStatic = <const R extends NamedRoute>(method: Request["method"], route: R) => {
+const createStatic = <const R extends NamedRoute>(
+  method: Request["method"],
+  route: R,
+): Endpoint<"zero", R, Record<never, never>, never, void, RestExecutionError> => {
   const baseRequest = Request.make(
     method,
     Route.make<R["name"], RouteDefinition>(route.name, route, {}),
@@ -254,7 +262,7 @@ const withRequestStep = <
     readonly adapter: ModeAdapter<NextMode, NextInput>;
     readonly buildRequest: RequestBuilderMap<NextInput, ReqE | ExtraE>[NextMode];
   },
-) =>
+): Endpoint<NextMode, R, NextInput, ReqE | ExtraE, A, ResE> =>
   new EndpointImpl(endpoint.method, endpoint.route, step.adapter, step.buildRequest, endpoint.send);
 
 const withOptionalField = <
@@ -386,7 +394,7 @@ const withAuditLogReason = <Mode extends EndpointMode, R extends NamedRoute, Inp
 
 const unauthenticated = <Mode extends EndpointMode, R extends NamedRoute, Input, ReqE, A, ResE>(
   endpoint: Endpoint<Mode, R, Input, ReqE, A, ResE>,
-) =>
+): Endpoint<Mode, R, Input, ReqE, A, ResE> =>
   new EndpointImpl(
     endpoint.method,
     endpoint.route,
@@ -401,7 +409,7 @@ const withResponse =
   <const Res extends ResponseSchema>(schema: Res) =>
   <Mode extends EndpointMode, R extends NamedRoute, Input, ReqE, A, ResE>(
     endpoint: Endpoint<Mode, R, Input, ReqE, A, ResE>,
-  ) =>
+  ): Endpoint<Mode, R, Input, ReqE, Res["Type"], RestExecutionError | Schema.SchemaError> =>
     new EndpointImpl(
       endpoint.method,
       endpoint.route,
@@ -414,7 +422,14 @@ const withOptionalResponse =
   <const Res extends ResponseSchema>(schema: Res) =>
   <Mode extends EndpointMode, R extends NamedRoute, Input, ReqE, A, ResE>(
     endpoint: Endpoint<Mode, R, Input, ReqE, A, ResE>,
-  ) =>
+  ): Endpoint<
+    Mode,
+    R,
+    Input,
+    ReqE,
+    Option.Option<Res["Type"]>,
+    RestExecutionError | Schema.SchemaError
+  > =>
     new EndpointImpl(
       endpoint.method,
       endpoint.route,
