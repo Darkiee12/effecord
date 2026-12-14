@@ -24,8 +24,8 @@ import { DiscordGateway } from "effecord/gateway";
 const logMessages = Effect.gen(function* () {
   const gateway = yield* DiscordGateway;
 
-  yield* gateway.handleEvent("MessageCreate", ({ shardId, data: message }) =>
-    Effect.logInfo("Message received", { shardId, author: message.author.username }),
+  yield* gateway.handleEvent("MessageCreate", ({ data: message }) =>
+    Effect.logInfo("Message received", { channelId: message.channelId, author: message.author.username }),
   );
 });
 ```
@@ -41,20 +41,97 @@ const logMessages = Effect.gen(function* () {
   - `gateway.updateVoiceState(input)`
   - `shardForGuild(guildId, shardCount)`
 
-## Persistent Resume State
+## Custom `GatewayTransport` & `DiscordGateway.layerWithDependencies`
 
-By default, `DiscordGateway.layer` stores shard session IDs, resume URLs, and sequence numbers in memory (`ShardStateStore.memory`). For zero-downtime restarts across deploys, pass `ShardStateStore.redis(client)`:
+`DiscordGateway` opens shard sockets through the `GatewayTransport` service (`effecord/gateway`), whose interface exposes a single `connect` method:
 
 ```ts
-import { DiscordClient, GatewayIntentBitSet, ShardStateStore } from "effecord";
-
-await DiscordClient.run(bot, {
-  intents: GatewayIntentBitSet.of("Guilds"),
-  shardState: ShardStateStore.redis(Bun.redis, { keyPrefix: "mybot:shard:" }),
-});
+{ readonly connect: (url: string) => Effect.Effect<Socket.Socket, GatewaySocketError> }
 ```
 
-`ShardStateRedisClient` is client-agnostic and works with `Bun.redis`, `ioredis`, `node-redis`, and `@upstash/redis`.
+`DiscordGateway.layer` uses `GatewayTransport.layerWebSocket` and `ShardStateStore.memory` by default. To substitute a custom transport (for example, a mock `Socket` in unit tests) or a custom `ShardStateStore`, compose `DiscordGateway.layerWithDependencies`:
+
+:::caution[`DiscordGateway.layerWithDependencies` is a `static readonly Layer` value, not a function]
+Never call `DiscordGateway.layerWithDependencies({ ... })`. Pipe its dependencies (`DiscordRest`, `GatewayTransport`, `ShardStateStore`, and `DiscordConfig`) using `.pipe(Layer.provide(...))` or `.pipe(Layer.provideMerge(...))`.
+:::
+
+```ts
+const gatewayLayer = DiscordGateway.layerWithDependencies.pipe(
+  Layer.provideMerge(
+    Layer.mergeAll(DiscordRest.layerConfig, customTransportLayer, ShardStateStore.memory),
+  ),
+  Layer.provide(Layer.merge(configLayer, httpClientLayer)),
+);
+```
+
+See [Testing Bots & Commands](/effecord/guides/testing/) for a complete runnable mock `GatewayTransport` and `DiscordRest` test recipe.
+
+## Persistent Resume State & Multi-Shard Redis Setup
+
+By default, `DiscordGateway.layer` stores shard session IDs, resume URLs, and sequence numbers in memory (`ShardStateStore.memory`). For zero-downtime restarts across deploys, pass `ShardStateStore.redis(client)`—`ShardStateRedisClient` requires only `{ get, set, del }` and works with `Bun.redis`, `ioredis`, `node-redis`, and `@upstash/redis`.
+
+When combining multi-process sharding (`shardCount` + `shardRange`), `ShardStateStore.redis`, pre-decode `eventTypes` filtering, and a Redis-backed `DiscordCache`, compose `DiscordClient.layer` with `DiscordCache.layerWithDrivers` and supervise with `DiscordClient.supervise`:
+
+```ts
+import { Effect, Layer, Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
+import {
+  DiscordClient,
+  DiscordGateway,
+  GatewayEventBitSet,
+  GatewayIntentBitSet,
+  ShardStateStore,
+} from "effecord";
+import {
+  DiscordCache,
+  DiscordCacheSettings,
+  redisCacheDriversLayer,
+  type CacheOptions,
+} from "effecord/cache";
+
+const cacheOptions: CacheOptions = {
+  defaultGuild: {
+    messages: { maxEntries: 100, ttl: "15 minutes" },
+    presences: false,
+  },
+};
+
+const baseClient = DiscordClient.layer({
+  token: Redacted.make(process.env.DISCORD_TOKEN ?? ""),
+  intents: GatewayIntentBitSet.of("Guilds", "GuildMessages"),
+  shardCount: 4,
+  shardRange: { start: 0, end: 2 },
+  shardState: ShardStateStore.redis(Bun.redis, { keyPrefix: "mybot:shard:" }),
+  eventTypes: GatewayEventBitSet.of("Ready", "MessageCreate", "InteractionCreate"),
+});
+
+const live = DiscordCache.layerWithDrivers(cacheOptions).pipe(
+  Layer.provide(redisCacheDriversLayer(Bun.redis, { keyPrefix: "mybot:cache" })),
+  Layer.provide(DiscordCacheSettings.layer(cacheOptions)),
+  Layer.provideMerge(baseClient),
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const bot = Effect.gen(function* () {
+  const gateway = yield* DiscordGateway;
+
+  yield* gateway.handleEvent("Ready", ({ data }) =>
+    Effect.logInfo("Shard online", { username: data.user.username }),
+  );
+});
+
+await Effect.runPromise(DiscordClient.supervise(bot).pipe(Effect.provide(live)));
+```
+
+:::caution[Include `"Ready"` in `eventTypes` for `handleEvent("Ready")`]
+Shards always decode `READY` and `RESUMED` internally to maintain `ShardStateStore` resume state, **but `options.onEvent` only emits events enabled in `eventTypes`**. Omitting `"Ready"` from `GatewayEventBitSet.of(...)` causes `gateway.handleEvent("Ready", ...)` to silently never fire.
+:::
+
+### Common pitfalls
+
+- **Providing `live` to `Effect.runPromise`:** Always write `await Effect.runPromise(DiscordClient.supervise(bot).pipe(Effect.provide(live)))`—calling `.pipe(Effect.provide(live))` on the returned `Promise` is a bug.
+- **Layer order for Redis cache:** `redisCacheDriversLayer` depends on `DiscordCacheSettings`, so provide `redisCacheDriversLayer(...)` then `DiscordCacheSettings.layer(cacheOptions)`, followed by `Layer.provideMerge(baseClient)` and `Layer.provide(FetchHttpClient.layer)`.
+- **Filtered events vs. `DiscordCache`:** If `eventTypes` excludes cache-populating events (`GuildCreate`, `ChannelCreate`, etc.), widen `eventTypes` or use `cache.readThrough.getGuild` / `getChannel` / `getUser` to fall back to REST on cache misses.
 
 ## Interactions, Collectors & Chunking
 

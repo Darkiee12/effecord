@@ -11,7 +11,10 @@ This guide builds a zero-Gateway Cloudflare Worker that verifies Discord Ed25519
 
 <FileTree>
   - src/
+    - router.ts Shared InteractionRouter and slash commands
     - index.ts Worker entrypoint using granular effecord/* subpaths
+  - scripts/
+    - sync.ts One-off / CI command sync script
   - cloudflare.config.ts Worker name, entrypoint & secret bindings
   - .dev.vars Local Worker secrets for cf dev (never commit)
   - .gitignore Ignores .dev.vars, .env, .cloudflare/, and node_modules/
@@ -19,29 +22,19 @@ This guide builds a zero-Gateway Cloudflare Worker that verifies Discord Ed25519
   - tsconfig.json
 </FileTree>
 
-## 1. Worker Entrypoint
+## 1. Router & Worker Entrypoint
 
-Create `src/index.ts`. Notice that we import strictly from `effecord/interactions`, `effecord/interactions/fast`, `effecord/builders`, and `effecord/rest`—never pulling in `effecord/gateway` or `effecord/cache`:
+Put your commands and `InteractionRouter` in `src/router.ts` so both the Worker entrypoint and the deploy-time command sync script share the exact same definitions:
 
-```ts
-import { Effect, Redacted } from "effect";
+```ts title="src/router.ts"
+import { Effect } from "effect";
 import { EmbedBuilder } from "effecord/builders";
 import {
   InteractionFollowup,
   InteractionResponse,
   InteractionRouter,
   SlashCommand,
-  toWebhookEventWebFetchHandler,
-  WebFetchHandler,
-  type WebFetchExecutionContext,
 } from "effecord/interactions";
-import { fastInteractionCodec } from "effecord/interactions/fast";
-import { DiscordRest } from "effecord/rest";
-
-export interface WorkerEnv {
-  readonly DISCORD_PUBLIC_KEY: string;
-  readonly DISCORD_TOKEN: string;
-}
 
 const pingCommand = SlashCommand.global("ping", "Instant edge pong").handle(() =>
   Effect.succeed(InteractionResponse.reply("Pong from Cloudflare Workers!")),
@@ -65,9 +58,28 @@ const echoCommand = SlashCommand.global("echo", "Echo a message via deferred fol
     ),
   );
 
-const router = InteractionRouter.make({
+export const router = InteractionRouter.make({
   commands: [pingCommand, echoCommand],
 });
+```
+
+Now create `src/index.ts`. Notice that we import strictly from `effecord/interactions`, `effecord/interactions/fast`, and `effecord/rest`—never pulling in `effecord/gateway` or `effecord/cache`:
+
+```ts title="src/index.ts"
+import { Effect, Redacted } from "effect";
+import {
+  toWebhookEventWebFetchHandler,
+  WebFetchHandler,
+  type WebFetchExecutionContext,
+} from "effecord/interactions";
+import { fastInteractionCodec } from "effecord/interactions/fast";
+import { DiscordRest } from "effecord/rest";
+import { router } from "./router.ts";
+
+export interface WorkerEnv {
+  readonly DISCORD_PUBLIC_KEY: string;
+  readonly DISCORD_TOKEN: string;
+}
 
 const interactionsWorker = WebFetchHandler.workerWithLayer({
   publicKey: (env: WorkerEnv) => env.DISCORD_PUBLIC_KEY,
@@ -108,7 +120,7 @@ export default {
 ```
 
 <Aside type="note">
-  If your Worker only handles `/interactions`, you can `export default interactionsWorker;` directly—`WebFetchHandler.worker` returns a standard `{ fetch(request, env, ctx) }` ES Module export.
+  Both `WebFetchHandler.worker` and `WebFetchHandler.workerWithLayer` return a standard `{ fetch(request, env, ctx) }` ES Module export, so if your Worker only handles interactions you can `export default interactionsWorker;` directly. Use `WebFetchHandler.worker` when your router requires no Effect services (`R = never`, such as a pure `/ping` command), and `WebFetchHandler.workerWithLayer` whenever handlers require `DiscordRest` (e.g., deferred followups) or other Effect services via `layer`.
 </Aside>
 
 ## 2. Configure & Deploy
@@ -150,7 +162,7 @@ Add the Cloudflare CLI (`cf`) as a local dev dependency so both CLI commands and
 
 Create `cloudflare.config.ts` (with `"type": "module"` in `package.json`):
 
-```ts
+```ts title="cloudflare.config.ts"
 import { bindings, defineConfig } from "cf/config";
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
@@ -264,10 +276,37 @@ Then set **Interactions Endpoint URL** in the Discord Developer Portal to `https
 
 ## 3. Sync Commands
 
-Because a stateless Worker does not connect to the Gateway `READY` event, run a one-off deploy script (or CI step) using `syncRouterGlobal` or `syncRouterGuild` from `effecord/interactions` with `DiscordRest.layerFetch`. See [Command Sync & Diffing](/effecord/guides/command-sync-and-diffing/).
+Because a stateless Worker does not connect to the Gateway `READY` event, run a one-off deploy or CI script to register your slash commands. You do **not** need a `DISCORD_APPLICATION_ID` env var or Worker secret—`rest.application.getCurrent` fetches the application ID automatically from `DISCORD_TOKEN`:
+
+```ts title="scripts/sync.ts"
+import { Effect, Redacted } from "effect";
+import { syncRouterGlobal } from "effecord/interactions";
+import { DiscordRest } from "effecord/rest";
+import { router } from "../src/router.ts";
+
+const sync = Effect.gen(function* () {
+  const rest = yield* DiscordRest;
+  const app = yield* rest.application.getCurrent;
+  const result = yield* syncRouterGlobal(router, app.id);
+
+  yield* Effect.logInfo("Global command sync finished", {
+    updated: result.updated,
+    created: result.diff.toCreate.length,
+    modified: result.diff.toUpdate.length,
+    deleted: result.diff.toDelete.length,
+    unchanged: result.diff.unchanged.length,
+  });
+});
+
+await Effect.runPromise(
+  sync.pipe(Effect.provide(DiscordRest.layerFetch(Redacted.make(process.env.DISCORD_TOKEN!)))),
+);
+```
+
+Run it locally or in CI (`bun run scripts/sync.ts`, `node scripts/sync.ts`, or `deno run -A scripts/sync.ts`). Because `syncRouterGlobal` diffs `router.globalDefinitions` against Discord and skips `bulkOverwrite` when nothing changed, it is safe to run on every deploy. See [Command Sync & Diffing](/effecord/guides/command-sync-and-diffing/) for guild sync and localization options.
 
 ## What Happens Under the Hood
 
-1. **Ed25519 Verification:** `WebFetchHandler.worker` validates `X-Signature-Ed25519` and `X-Signature-Timestamp` using `crypto.subtle`. Invalid requests immediately return `401 Unauthorized`.
+1. **Ed25519 Verification:** `WebFetchHandler.worker` and `WebFetchHandler.workerWithLayer` validate `X-Signature-Ed25519` and `X-Signature-Timestamp` using `crypto.subtle`. Invalid requests immediately return `401 Unauthorized`.
 2. **Fast Codec:** Passing `codec: fastInteractionCodec` bypasses full Effect Schema AST walking for inbound interaction JSON and outbound response JSON—dramatically lowering CPU time on Workers Free/Paid plans.
 3. **Deferred Followups:** `InteractionResponse.deferAnd(effect)` returns HTTP `200` with `{"type":5}` immediately, then passes the followup `Effect` to `ctx.waitUntil(...)` so the Worker stays alive until `editOriginal` completes.

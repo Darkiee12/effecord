@@ -4,5 +4,18 @@
   "folders": ["docs/src/content/docs", ".agents/skills/effecord"],
   "excludeFolders": ["docs/src/content/docs/api", "bench", "test", "typetest"],
   "url": "https://context7.com/darkiee12/effecord",
-  "public_key": "pk_3s361iy2wNPKNVNKPGadw"
+  "public_key": "pk_3s361iy2wNPKNVNKPGadw",
+  "rules": [
+    "effecord targets Effect v4 (effect ^4.1.7): use Context.Service, Layer, Schema, Effect.gen, and Data.TaggedError—never Effect v3 or discord.js patterns.",
+    "For Cloudflare Workers, import granular subpaths (effecord/interactions, effecord/interactions/fast, effecord/rest, effecord/builders) and never import effecord/gateway or effecord/cache.",
+    "Use WebFetchHandler.worker only for service-free routers (R = never); use WebFetchHandler.workerWithLayer({ publicKey, router, codec: fastInteractionCodec, layer }) whenever handlers require DiscordRest (such as deferred followups) or custom Effect services.",
+    "syncRouterGlobal and syncRouterGuild return an Effect (run with Effect.runPromise and DiscordRest.layerFetch); fetch app.id via `yield* rest.application.getCurrent` (an Effect property, not a function call) and decode branded GuildId with `Schema.decodeUnknownSync(GuildId)` from effecord/model/guild.",
+    "Build buttons and action rows with `actionRow` and `primaryButton`/`secondaryButton`/`dangerButton` from effecord/builders (never `Component.v2Button` or `{ actionRow }`). For subcommand groups, call `.subcommandGroup(SlashSubcommandGroup.make(...))` and call `.build()` only on the outer SlashCommand.",
+    "For pre-decode Gateway filtering in DiscordClient.run or DiscordConfig, use `eventTypes` (not `events`), and include `\"Ready\"` in `eventTypes` whenever calling `gateway.handleEvent(\"Ready\", ...)`.",
+    "GlobalCommandContext exposes `ctx.channel` (`Option<Channel>`, not `ctx.channelId`); check `err.status` for HTTP status vs `err.body.code` for Discord JSON error codes, and pipe `Effect.catchTag(\"DiscordApiError\", ...)` inside the effect passed to `InteractionResponse.deferAnd(...)`.",
+    "For Components V2, container({ accentColor }) takes a 24-bit integer (e.g. 0x57f287, never a hex string), thumbnail({ media: url }) uses `media` (never `url`), and Component.select handlers must return an Effect (e.g. Effect.succeed(InteractionResponse.updateMessage(...))).",
+    "MessageCommand and UserCommand handlers take `(ctx, target)` (`target.message` / `target.user`, never `ctx.resolved.message`); for user-installed DM/group-DM commands, chain `.integrationTypes([...])` and `.contexts([...])`. Use PascalCase Discord permission names in `PermissionFlag`.",
+    "DiscordRest endpoints take a single params object (`{ ...pathParams, body?, query?, files?, reason? }`): request bodies use camelCase fields (e.g. `deleteMessageSeconds`), top-level `reason` sets `X-Audit-Log-Reason`, and bulk deletion is `rest.messages.bulkDelete({ channelId, body: { messages }, reason? })`.",
+    "For testing, decode Discord JSON fixtures with `Schema.decodeUnknownSync(Interaction)` and run `router.dispatch(interaction)` via `Effect.runPromise(...)` (never bare `await`). Mock REST with `DiscordRest.layerFetch(token, {}, customFetch)` and Gateway with `GatewayTransport` + `DiscordGateway.layerWithDependencies` (a Layer value, not a function)."
+  ]
 }

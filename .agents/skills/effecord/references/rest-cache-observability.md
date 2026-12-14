@@ -35,8 +35,9 @@ const announce = Effect.gen(function* () {
 ### 22 `DiscordRest` Endpoint Namespaces
 `rest.gateway`, `rest.users`, `rest.channels`, `rest.guilds`, `rest.members`, `rest.bans`, `rest.roles`, `rest.messages`, `rest.interactions`, `rest.commands`, `rest.webhooks`, `rest.emojis`, `rest.stickers`, `rest.invites`, `rest.automod`, `rest.scheduledEvents`, `rest.stageInstances`, `rest.soundboard`, `rest.entitlements`, `rest.application`, `rest.oauth2`, `rest.voice`.
 
-Common calls:
-- `rest.messages.create({ channelId, body, files? })` / `.edit({ channelId, messageId, body, files? })` / `.delete({ channelId, messageId, reason? })`
+Common calls (**all REST request bodies use `camelCase`**, e.g. `deleteMessageSeconds`, not `delete_message_seconds`; `reason` is top-level and sent as `X-Audit-Log-Reason`):
+- `rest.messages.create({ channelId, body, files? })` / `.edit({ channelId, messageId, body, files? })` / `.delete({ channelId, messageId, reason? })` / `.bulkDelete({ channelId, body: { messages }, reason? })`
+- `rest.bans.create({ guildId, userId, body?: { deleteMessageSeconds? }, reason? })` / `.remove({ guildId, userId, reason? })` / `.bulkCreate({ guildId, body: { userIds, deleteMessageSeconds? }, reason? })`
 - `rest.channels.get({ channelId })` / `.delete({ channelId, reason? })`
 - `rest.guilds.get({ guildId })` / `rest.users.get({ userId })`
 
@@ -51,7 +52,11 @@ Common calls:
 - Composed full client Layer: `DiscordClient.layer({ token: Redacted.make(token), intents, eventTypes? })` (without cache) or `DiscordClient.layerWithCache({ token: Redacted.make(token), intents, cache?, eventTypes? })` (with `DiscordCache`) from `"effecord"`.
 
 ### Cursor-Paginated Streams (`effecord/util`)
-- `paginateChannelMessages({ channelId, limit?, maxPages?, maxItems?, before?, after?, around? })` and `paginateGuildMembers({ guildId, limit?, maxPages?, maxItems?, after? })` (plus `paginateGuildBans`, `paginateAuditLog`, `paginateReactions`, `paginateArchivedThreads`) take a **single options object** (use `limit`, not `pageSize`) and return lazy Effect `Stream`s.
+- `paginateChannelMessages({ channelId, limit?, maxPages?, maxItems?, before?, after? })` (`before` and `after` are mutually exclusive) and `paginateGuildMembers({ guildId, limit?, maxPages?, maxItems?, after? })` (plus `paginateGuildBans`, `paginateAuditLog`, `paginateReactions`, `paginateArchivedThreads`) take a **single options object** (use `limit`, not `pageSize`) and return lazy Effect `Stream`s.
+
+### Channel Permission Math (`effecord/util`)
+- `computeChannelPermissions({ guildId, ownerId, roles, memberRoleIds, userId, overwrites? })` computes effective `PermissionBitSet` (`roles` is `ReadonlyArray<{ readonly id: RoleId; readonly permissions: PermissionBitSet }>`; `overwrites?` is `ReadonlyArray<PermissionOverwrite>`). Both `ownerId === userId` and `Administrator` grant `ALL_PERMISSIONS` automatically.
+- Check flags with `hasEffectivePermission(effective, "BanMembers")` or `hasEffectivePermissions(effective, ["BanMembers", "ManageMessages"])`.
 
 ## Pluggable Cache (`DiscordCache` & `DiscordClient.runWithCache`)
 

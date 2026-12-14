@@ -1,0 +1,92 @@
+---
+import Default from "@astrojs/starlight/components/Footer.astro";
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+---
+
+<Default><slot /></Default>
+
+<div class="effecord-footer">
+  <div class="effecord-footer-meta">
+    <span class="effecord-footer-brand">effecord</span>
+    <span class="effecord-footer-sep" aria-hidden="true">&middot;</span>
+    <a
+      href="https://github.com/Darkiee12/effecord/blob/main/LICENSE"
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      MIT License
+    </a>
+  </div>
+
+  <nav class="effecord-footer-links" aria-label="External and reference links">
+    <a href="https://github.com/Darkiee12/effecord" target="_blank" rel="noopener noreferrer">
+      GitHub
+    </a>
+    <a href="https://www.npmjs.com/package/effecord" target="_blank" rel="noopener noreferrer">
+      npm
+    </a>
+    <a href="https://context7.com/darkiee12/effecord" target="_blank" rel="noopener noreferrer">
+      Context7
+    </a>
+    <a href={`${base}/llms.txt`}>llms.txt</a>
+    <a href={`${base}/architecture/comparison/`}>Comparison</a>
+    <a
+      href="https://github.com/Darkiee12/effecord/issues"
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      Issues
+    </a>
+  </nav>
+</div>
+
+<style>
+  .effecord-footer {
+    margin-top: 2rem;
+    padding-top: 1.25rem;
+    padding-bottom: 1rem;
+    border-top: 1px solid var(--sl-color-hairline-light);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1.5rem;
+    font-size: var(--sl-text-xs);
+    color: var(--sl-color-gray-3);
+  }
+
+  .effecord-footer-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .effecord-footer-brand {
+    font-weight: 600;
+    color: var(--sl-color-gray-2);
+  }
+
+  .effecord-footer-sep {
+    opacity: 0.6;
+  }
+
+  .effecord-footer-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1.125rem;
+  }
+
+  .effecord-footer a {
+    color: var(--sl-color-gray-3);
+    text-decoration: none;
+    transition: color 0.15s ease;
+  }
+
+  .effecord-footer a:hover {
+    color: var(--sl-color-white);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+</style>

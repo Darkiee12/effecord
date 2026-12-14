@@ -22,7 +22,7 @@ import { DiscordRest } from "effecord/rest";
 
 const program = Effect.gen(function* () {
   const rest = yield* DiscordRest;
-  const me = yield* rest.users.getCurrent();
+  const me = yield* rest.users.getCurrent;
   yield* Effect.logInfo("Authenticated as", { username: me.username, id: me.id });
 });
 
@@ -33,14 +33,82 @@ await Effect.runPromise(
 
 ## 22 Typed Endpoint Groups
 
-`DiscordRest` binds all 22 namespaces from `Endpoints`:
+`DiscordRest` binds all 22 namespaces from `Endpoints`. Endpoints with path, query, body, or audit-log inputs are functions taking a single params object; static zero-input endpoints (marked **`Effect`** below, such as `rest.users.getCurrent` and `rest.application.getCurrent`) are direct `Effect` properties that you `yield*` without calling `()`.
 
-- `gateway` (`get`, `getBot`)
-- `users` (`getCurrent`, `editCurrent`, `listGuilds`, `getGuildMember`, `leaveGuild`, `createDM`, `get`)
-- `channels` (`get`, `edit`, `editThread`, `editGroupDM`, `delete`, `editPermission`, `deletePermission`, `triggerTyping`, `followAnnouncement`, `listInvites`, `createInvite`, `listWebhooks`, `createWebhook`, threads)
-- `guilds` (CRUD, preview, templates, voice states, prune, widgets, welcome screen, onboarding, vanity URL, incident actions, audit log)
-- `members`, `bans`, `roles`, `messages`, `interactions`, `commands`, `webhooks`
-- `emojis`, `stickers`, `invites`, `automod`, `scheduledEvents`, `stageInstances`, `soundboard`, `entitlements`, `application`, `oauth2`, `voice`
+| Namespace | Verified Methods |
+| :--- | :--- |
+| `messages` | `list`, `get`, `create`, `edit`, `delete`, `crosspost`, `bulkDelete`, `listPins`, `pin`, `unpin`, `addReaction`, `deleteOwnReaction`, `listReactions`, `deleteUserReaction`, `deleteEmojiReactions`, `deleteAllReactions`, `getPollVoters`, `expirePoll` |
+| `bans` | `list`, `get`, `create`, `remove`, `bulkCreate` |
+| `members` | `get`, `list`, `search`, `add`, `edit`, `editCurrent`, `kick`, `addRole`, `removeRole` |
+| `roles` | `list`, `get`, `getMemberCounts`, `create`, `editPositions`, `edit`, `delete` |
+| `channels` | `get`, `edit`, `editThread`, `editGroupDM`, `delete`, `editPermission`, `deletePermission`, `triggerTyping`, `followAnnouncement`, `listInvites`, `createInvite`, `listWebhooks`, `createWebhook`, `startThreadFromMessage`, `startThread`, `startForumThread`, `joinThread`, `leaveThread`, `addThreadMember`, `removeThreadMember`, `getThreadMember`, `listThreadMembers`, `listArchivedPublicThreads`, `listArchivedPrivateThreads`, `listJoinedPrivateThreads` |
+| `guilds` | `get`, `create`, `getPreview`, `edit`, `delete`, `listChannels`, `createChannel`, `editChannelPositions`, `listActiveThreads`, `getPruneCount`, `beginPrune`, `listVoiceRegions`, `listInvites`, `listIntegrations`, `deleteIntegration`, `getWidgetSettings`, `editWidget`, `getVanityUrl`, `getWelcomeScreen`, `editWelcomeScreen`, `getOnboarding`, `editOnboarding`, `editIncidentActions`, `getAuditLog`, `listWebhooks`, `getCurrentVoiceState`, `editCurrentVoiceState`, `getUserVoiceState`, `editUserVoiceState`, `getTemplate`, `createFromTemplate`, `listTemplates`, `createTemplate`, `syncTemplate`, `editTemplate`, `deleteTemplate` |
+| `interactions` | `createResponse`, `getOriginalResponse`, `editOriginalResponse`, `deleteOriginalResponse`, `createFollowup`, `getFollowup`, `editFollowup`, `deleteFollowup` |
+| `commands` | `listGlobal`, `createGlobal`, `getGlobal`, `editGlobal`, `deleteGlobal`, `bulkOverwriteGlobal`, `listGuild`, `createGuild`, `getGuild`, `editGuild`, `deleteGuild`, `bulkOverwriteGuild`, `listGuildPermissions`, `getGuildPermissions` |
+| `webhooks` | `get`, `edit`, `delete`, `getWithToken`, `editWithToken`, `deleteWithToken`, `execute`, `getMessage`, `editMessage`, `deleteMessage` |
+| `application` | `getCurrent` (`Effect`), `editCurrent`, `getOAuth2Current` (`Effect`), `getCurrentAuthorization` (`Effect`), `getRoleConnectionMetadata`, `updateRoleConnectionMetadata` |
+| `users` | `getCurrent` (`Effect`), `editCurrent`, `listGuilds`, `getGuildMember`, `leaveGuild`, `createDM`, `get` |
+
+Additional namespaces bound on `DiscordRest`: `gateway` (`get` and `getBot` are direct `Effect` properties), `emojis`, `stickers`, `invites`, `automod`, `scheduledEvents`, `stageInstances`, `soundboard`, `entitlements`, `oauth2`, `voice`.
+
+## Params, `camelCase` Bodies & Audit Log Reasons
+
+- **Single params object:** Every REST function takes one object `{ ...pathParams, body?, query?, files?, reason? }`—never positional IDs.
+- **`camelCase` request bodies:** **All REST request body fields use `camelCase` in TypeScript.** Effecord uses `Schema.encodeKeys` to encode them to Discord's `snake_case` on the wire—for example, pass `deleteMessageSeconds` (never `delete_message_seconds`).
+- **Audit log reasons:** `reason?: string` is a top-level property on the params object (never nested inside `body`) and is sent as Discord's `X-Audit-Log-Reason` header.
+
+### Bulk-deleting messages
+
+Discord's bulk-delete endpoint accepts **2–100 message IDs** per request and rejects messages **older than 14 days**. When purging more than 100 messages, chunk the IDs into batches of up to 100 (and delete a trailing single message with `rest.messages.delete`):
+
+```ts
+import { Array as Arr, Effect } from "effect";
+import type { ChannelId, MessageId } from "effecord/model";
+import { DiscordRest } from "effecord/rest";
+
+const purgeMessages = (channelId: ChannelId, messageIds: ReadonlyArray<MessageId>) =>
+  Effect.gen(function* () {
+    const rest = yield* DiscordRest;
+
+    for (const batch of Arr.chunksOf(messageIds, 100)) {
+      if (batch.length >= 2) {
+        yield* rest.messages.bulkDelete({
+          channelId,
+          body: { messages: batch },
+          reason: "Purge command",
+        });
+      } else if (batch.length === 1) {
+        yield* rest.messages.delete({
+          channelId,
+          messageId: batch[0],
+          reason: "Purge command",
+        });
+      }
+    }
+  });
+```
+
+### Banning members
+
+Use `rest.bans.create` with `camelCase` `deleteMessageSeconds` (and top-level `reason`). Related endpoints in the same namespace are `rest.bans.remove` (unban a user) and `rest.bans.bulkCreate` (ban up to 200 users in one request with `body: { userIds, deleteMessageSeconds? }`):
+
+```ts
+import { Effect } from "effect";
+import type { GuildId, UserId } from "effecord/model";
+import { DiscordRest } from "effecord/rest";
+
+const banSpammer = (guildId: GuildId, userId: UserId) =>
+  Effect.gen(function* () {
+    const rest = yield* DiscordRest;
+
+    yield* rest.bans.create({
+      guildId,
+      userId,
+      body: { deleteMessageSeconds: 86_400 },
+      reason: "Spam",
+    });
+  });
+```
 
 ## Ergonomic Ops Helpers
 

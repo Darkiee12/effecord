@@ -10,13 +10,14 @@
 ## Slash Commands, Options & Subcommands
 
 - **Required vs optional option types**:
-  - Passing `{ required: true }` types the option as **`T`** (e.g. `string`, `number`).
+  - Passing `{ required: true }` types the option as **`T`** (e.g. `string`, `number`) — do **not** wrap required options in `Option.getOrElse`.
   - Omitting the 3rd arg or passing `{ required: false }` types the option as **`Option.Option<T>`** (unwrap with `Option.getOrElse(options.duration, () => 60)`).
   - Option builders: `.string`, `.integer`, `.number`, `.boolean`, `.user`, `.channel`, `.role`, `.attachment`, `.mentionable`.
   - **`choices` shape**: Pass `choices: [{ name: "Low", value: "low" }, { name: "High", value: "high" }]` (array of `{ name: string, value: string | number }`). String options also accept `{ minLength, maxLength, autocomplete }`; numeric options accept `{ minValue, maxValue }`.
 - **`.handle(...)` vs `.build()`**:
   - Leaf commands end with `.handle((ctx, options) => ...)` — this directly returns a `CommandRoute` (do **not** call `.build()`).
-  - Commands with `.subcommand(...)` end with `.build()` to return a `CommandRoute`.
+  - Commands with `.subcommand(...)` or `.subcommandGroup(...)` end with `.build()` on the outer `SlashCommand` router. **Never** call `.build()` on `SlashSubcommandGroup` (it does not exist).
+  - For `SlashCommand.guild(...)`, bind subcommands with `SlashSubcommand.make<"guild">(...)` so their scope matches the parent guild command.
 
 ```ts
 import { Effect, Option } from "effect";
@@ -75,75 +76,110 @@ const math = SlashCommand.global("math", "Quick arithmetic")
   .build();
 ```
 
-## Component, Modal & Autocomplete Routing (`InteractionRouter`)
+## Context Menus, Integration Types & Permissions
 
-Import `Component`, `Modal`, `Autocomplete`, `InteractionRouter`, and `sendInteractionResponse` from `effecord/interactions`.
+- **`MessageCommand` & `UserCommand`**: Use `MessageCommand.global(name)` or `UserCommand.global(name)` (also `.guild` / `.dm`). The handler receives `(ctx, target)` — read `target.message` (for `MessageCommand`) or `target.user` / `target.member` (for `UserCommand`), never `ctx.resolved.message`.
+- **`.integrationTypes(...)`, `.contexts(...)`, `.defaultMemberPermissions(...)`**: Work identically on `SlashCommand`, `UserCommand`, and `MessageCommand`. Import `ApplicationIntegrationType` (`GuildInstall`, `UserInstall`), `InteractionContextType` (`Guild`, `BotDm`, `PrivateChannel`), and `Permission` from `effecord/model`.
+- **PascalCase `PermissionFlag`**: `Permission.of(...)` and `ctx.appCan(...)` use PascalCase names (`"AttachFiles"`, `"ManageMessages"`, `"UseExternalApps"`, etc. — `Permission.flags` lists all 52).
 
-`match` accepts a `StringMatcher`: either an **exact `string`** or a **predicate `(id: string) => boolean`** (e.g. `(id) => id.startsWith("poll:")`):
+```ts
+import { Effect } from "effect";
+import { InteractionResponse, MessageCommand } from "effecord/interactions";
+import {
+  ApplicationIntegrationType,
+  InteractionContextType,
+  Permission,
+} from "effecord/model";
+
+const summarizeMessage = MessageCommand.global("Summarize Message")
+  .integrationTypes([
+    ApplicationIntegrationType.enums.GuildInstall,
+    ApplicationIntegrationType.enums.UserInstall,
+  ])
+  .contexts([
+    InteractionContextType.enums.Guild,
+    InteractionContextType.enums.BotDm,
+    InteractionContextType.enums.PrivateChannel,
+  ])
+  .defaultMemberPermissions(Permission.of("AttachFiles"))
+  .handle((ctx, target) => {
+    const summary = `${target.message.author.username}: ${target.message.content}`;
+    if (!ctx.appCan("AttachFiles")) {
+      return Effect.succeed(InteractionResponse.ephemeral(summary));
+    }
+    return Effect.succeed(
+      InteractionResponse.replyWithFiles({
+        content: "Summary attached:",
+        files: [{ filename: "summary.txt", data: new Blob([summary], { type: "text/plain" }) }],
+      }),
+    );
+  });
+```
+
+## Button -> Modal -> Submit Routing (`InteractionRouter`)
+
+Import `Component`, `Modal`, `Autocomplete`, `InteractionRouter`, and `sendInteractionResponse` from `effecord/interactions`. `match` accepts a `StringMatcher`: either an **exact `string`** or a **predicate `(id: string) => boolean`**.
+
+- Build buttons and rows with `primaryButton` / `actionRow` from `effecord/builders` — there is **no** `Component.v2Button(...)` and **no** raw `{ actionRow: { components: [...] } }` object wrapper.
+- Direct replies from `Modal.submit` return `Effect.succeed(InteractionResponse.ephemeral(...))` directly (no `deferAnd`, `InteractionFollowup`, or `DiscordRest` required).
 
 ```ts
 import { Effect, Option } from "effect";
-import { ModalBuilder, shortTextInput, paragraphTextInput } from "effecord/builders";
+import { ModalBuilder, actionRow, primaryButton } from "effecord/builders";
 import {
-  Autocomplete,
   Component,
-  InteractionFollowup,
   InteractionResponse,
   InteractionRouter,
   Modal,
   SlashCommand,
 } from "effecord/interactions";
 
-const voteButton = Component.button(
-  (id) => id.startsWith("poll:"),
-  (ctx) => {
-    const choice = ctx.data.customId === "poll:yes" ? "Yes" : "No";
-    return Effect.succeed(InteractionResponse.update(`Vote recorded: **${choice}**`));
-  },
+const feedbackCommand = SlashCommand.global("feedback", "Share product feedback").handle(() =>
+  Effect.succeed(
+    InteractionResponse.reply({
+      content: "Click below to submit feedback.",
+      components: [
+        actionRow({
+          components: [primaryButton({ customId: "feedback:open", label: "Leave Feedback" })],
+        }),
+      ],
+    }),
+  ),
 );
 
-const reportCmd = SlashCommand.global("report", "Submit a report").handle(() =>
+const openFeedbackButton = Component.button("feedback:open", () =>
   Effect.succeed(
     InteractionResponse.modal(
-      ModalBuilder.make({ customId: "report:submit", title: "Submit Report" })
+      ModalBuilder.make({ customId: "feedback:submit", title: "Feedback" })
         .textInput({
-          ...shortTextInput({ customId: "subject", required: true }),
-          label: "Subject",
+          customId: "summary",
+          label: "Summary",
+          placeholder: "Short headline",
+          required: true,
         })
         .textInput({
-          ...paragraphTextInput({ customId: "details", required: true }),
+          customId: "details",
           label: "Details",
+          style: 2,
+          placeholder: "What could we improve?",
+          required: true,
         }),
     ),
   ),
 );
 
-const reportModal = Modal.submit("report:submit", (ctx) => {
-  const subject = Option.getOrElse(ctx.fields.getText("subject"), () => "(none)");
+const feedbackModal = Modal.submit("feedback:submit", (ctx) => {
+  const summary = Option.getOrElse(ctx.fields.getText("summary"), () => "(none)");
   const details = Option.getOrElse(ctx.fields.getText("details"), () => "");
   return Effect.succeed(
-    InteractionResponse.deferAnd(
-      InteractionFollowup.for(ctx).editOriginal(
-        { content: `Report **${subject}** saved.` },
-        [{ data: new Blob([details], { type: "text/plain" }), filename: "report.txt" }],
-      ),
-      { ephemeral: true },
-    ),
+    InteractionResponse.ephemeral(`Thanks for your feedback on **${summary}**!\n> ${details}`),
   );
 });
 
 const router = InteractionRouter.make({
-  commands: [poll, math, reportCmd],
-  components: [voteButton],
-  modals: [reportModal],
-  autocompletes: [
-    Autocomplete.handle("search", (ctx) => {
-      const query = Option.map(ctx.focused, (f) => String(f.value));
-      return Effect.succeed(
-        InteractionResponse.autocomplete([{ name: Option.getOrElse(query, () => "All"), value: "all" }]),
-      );
-    }),
-  ],
+  commands: [feedbackCommand],
+  components: [openFeedbackButton],
+  modals: [feedbackModal],
 });
 ```
 
@@ -163,7 +199,7 @@ yield* sendInteractionResponse(
 - **`GlobalCommandContext`**: `ctx.user` (`User`), `ctx.guildId` (`Option<GuildId>`), `ctx.channel` (`Option<Channel>`), `ctx.member` (`Option<GuildMember>`), `ctx.interaction`, `ctx.data`, `ctx.appCan(perm)`.
 - **`GuildCommandContext`** (`SlashCommand.guild`): `ctx.guildId` (`GuildId`), `ctx.member` (`GuildMember`), `ctx.user` (`User`), `ctx.channel` (`GuildMessageChannel`).
 - **`ButtonComponentContext`** (`Component.button`): `ctx.data.customId`, `ctx.message` (`Message`), `ctx.user`/`ctx.guildId`/`ctx.channel`/`ctx.member` (all `Option`).
-- **`SelectComponentContext`** (`Component.select` — handles all select types: string, user, role, channel, mentionable; there is no `Component.stringSelect`): `ctx.data.customId`, `ctx.data.values`, `ctx.message`, `ctx.user`/`ctx.guildId`/`ctx.channel`/`ctx.member` (all `Option`).
+- **`SelectComponentContext`** (`Component.select` — handles all select types: string, user, role, channel, mentionable; there is no `Component.stringSelect`): `ctx.data.customId`, `ctx.data.values` (`readonly (string | Snowflake)[]` — narrow `typeof val === "string"` for string selects), `ctx.message`, `ctx.user`/`ctx.guildId`/`ctx.channel`/`ctx.member` (all `Option`). Handlers must return an `Effect` (e.g. `Effect.succeed(InteractionResponse.updateMessage(...))`).
 - **`ModalSubmitContext`** (`Modal.submit`): `ctx.data.customId`, `ctx.fields` (`ModalFields`), `ctx.message`/`ctx.user`/`ctx.guildId`/`ctx.channel`/`ctx.member` (all `Option`).
 - **`ModalFields` methods** (all return `Option.Option<...>`): `.getText(customId)`, `.getStringSelect(customId)`, `.getUsers(customId)`, `.getRoles(customId)`, `.getChannels(customId)`, `.getFiles(customId)`, `.getRadio(customId)`, `.getCheckboxGroup(customId)`, `.getCheckbox(customId)`.
 
@@ -174,30 +210,59 @@ yield* sendInteractionResponse(
 - **Selects**: `stringSelect({ customId, options: [selectOption({ label, value })], placeholder? })`, `userSelect`, `roleSelect`, `channelSelect`, `mentionableSelect` (inside a V2 `container({ components: [...] })`, still wrap select menus in `actionRow({ components: [...] })`).
 - **V1 layout**: `actionRow({ components: [...], id? })` (up to 5 buttons or 1 select).
 - **V2 layout**:
-  - `container({ components: [child1, child2], accentColor?, spoiler?, id? })`
-  - `section({ accessory, components: [text1, ...], id? })` — button/thumbnail `accessory` plus 1–3 `textDisplay(...)` items (or strings).
+  - `container({ components: [child1, child2], accentColor?: number | null, spoiler?, id? })` — `accentColor` takes a **24-bit integer** (`0..0xffffff` or `null`, e.g. `0x57f287`), **never** a `#RRGGBB` hex string.
+  - `section({ accessory, components: [text1, ...], id? })` — button or `thumbnail` `accessory` plus 1–3 `textDisplay(...)` items (or strings).
+  - `thumbnail(url)` / `thumbnail({ media: string | UnfurledMediaItem, description?, spoiler?, id? })` — key is `media`, **never** `url`.
   - `textDisplay(content)` / `textDisplay({ content, id? })`, `separator()`, `mediaGallery({ items: [...], id? })`, `file(media)` / `file({ file, spoiler?, id? })`.
   - Always set `.componentsV2()` on `MessageBuilder` (or `flags: MessageBitSet.of("IsComponentsV2")` with `MessageBitSet` from `effecord/model`).
 - **Dynamic arrays**: Use `*Of` helpers (`actionRowOf`, `containerOf`, `sectionOf`, `stringSelectOf`) which return `Result.Result<T, ComponentValidationError>` instead of throwing.
 
 ```ts
-import { MessageBuilder, container, primaryButton, section, textDisplay } from "effecord/builders";
-import { InteractionResponse } from "effecord/interactions";
+import { Effect } from "effect";
+import {
+  MessageBuilder,
+  actionRow,
+  container,
+  section,
+  selectOption,
+  stringSelect,
+  textDisplay,
+  thumbnail,
+} from "effecord/builders";
+import { Component, InteractionResponse } from "effecord/interactions";
 
-const card = MessageBuilder.empty()
-  .componentsV2()
-  .component(
-    container({
-      components: [
-        section({
-          accessory: primaryButton({ customId: "ticket:close", label: "Close Ticket" }),
-          components: [textDisplay("### Support Ticket\nClick to close when resolved.")],
-        }),
-      ],
-    }),
-  );
+const renderTicketCard = (status: string) =>
+  MessageBuilder.empty()
+    .componentsV2()
+    .component(
+      container({
+        accentColor: 0x57f287,
+        components: [
+          section({
+            accessory: thumbnail("https://cdn.discordapp.com/embed/avatars/0.png"),
+            components: [textDisplay(`### Support Ticket\nStatus: **${status}**`)],
+          }),
+          actionRow({
+            components: [
+              stringSelect({
+                customId: "ticket:status",
+                placeholder: "Update status",
+                options: [
+                  selectOption({ label: "Open", value: "open" }),
+                  selectOption({ label: "Resolved", value: "resolved" }),
+                ],
+              }),
+            ],
+          }),
+        ],
+      }),
+    );
 
-const response = InteractionResponse.replyMessage(card);
+const ticketStatusSelect = Component.select("ticket:status", (ctx) => {
+  const raw = ctx.data.values[0];
+  const nextStatus = typeof raw === "string" ? raw : "open";
+  return Effect.succeed(InteractionResponse.updateMessage(renderTicketCard(nextStatus)));
+});
 ```
 
 ### `EmbedBuilder`
@@ -211,13 +276,93 @@ const response = InteractionResponse.replyMessage(card);
 
 ### `ModalBuilder`
 - `ModalBuilder.make({ customId, title })` (use `ModalBuilder.from(builder)` to clone an existing builder).
-- Add up to 5 top-level components with `.textInput({ customId, label, style, required?, placeholder?, minLength?, maxLength? })`, `.label({ label: text, component, description? })`, `.textDisplay(content)`, or `.actionRow(textInput)`.
+- Add up to 5 top-level components with `.textInput({ customId, label, style?, required?, placeholder?, minLength?, maxLength? })`, `.label({ label: text, component, description? })`, `.textDisplay(content)`, or `.actionRow(textInput)`.
 - Pass directly to `InteractionResponse.modal(builder)`, or call `.buildEffect()` / `.toResponseEffect()` to handle `ModalValidationError` in Effect.
 
-## Idempotent Command Sync & Subcommand Autocomplete
+## Subcommand Groups, Autocomplete & Guild Sync
 
-- **Subcommand autocomplete**: `Autocomplete.handle("poll", (ctx) => ...)` matches the root command name; inspect `ctx.focused` (`Option<FocusedCommandOption>`) inside the callback to filter by option/subcommand.
-- **Command sync**: Prefer `syncRouterGlobal(router, applicationId, options?)` / `syncRouterGuild(router, applicationId, guildId, options?)` (or `syncGlobalIfChanged` / `syncGuildIfChanged`) from `effecord/interactions` (with `ApplicationId` from `effecord/model/application`) so deployments skip Discord `PUT` overwrites when definitions have not drifted.
+- **Subcommand groups**: Pass `SlashSubcommandGroup.make(...)` directly to `.subcommandGroup(...)` (never call `.build()` on the group; call `.build()` only on the outer `SlashCommand` router). Use `SlashSubcommand.make<"guild">(...)` inside `SlashCommand.guild(...)`.
+- **Subcommand autocomplete**: `Autocomplete.handle("config", (ctx) => ...)` matches the root command name. Use `getSubcommand(ctx.data)` from `effecord/interactions` (`Option<{ group, name, options }>`) to inspect the active subcommand/group, and filter candidates on `f.value` (typed input), **not** `f.name` (option name).
+- **Guild sync**: Decode a branded `GuildId` via `Schema.decodeUnknownSync(GuildId)("...")` from `effecord/model/guild` (never pass unbranded `Snowflake.fromString`) and pass it to `syncRouterGuild(router, app.id, guildId)` with `yield* rest.application.getCurrent` (an `Effect` property, not a function).
+
+```ts
+import { Effect, Option, Redacted, Schema } from "effect";
+import {
+  Autocomplete,
+  InteractionResponse,
+  InteractionRouter,
+  SlashCommand,
+  SlashSubcommand,
+  SlashSubcommandGroup,
+  getSubcommand,
+  syncRouterGuild,
+} from "effecord/interactions";
+import { GuildId } from "effecord/model/guild";
+import { DiscordRest } from "effecord/rest";
+
+const CONFIG_KEYS = ["welcome_channel", "mod_log_channel", "prefix", "timezone"] as const;
+
+const setKey = SlashSubcommand.make<"guild">("set", "Set a guild config value")
+  .string("key", "Config key", { required: true, autocomplete: true })
+  .string("value", "New value", { required: true })
+  .handle((ctx, options) =>
+    Effect.succeed(
+      InteractionResponse.ephemeral(
+        `Updated \`${options.key}\` = \`${options.value}\` for guild \`${ctx.guildId}\`.`,
+      ),
+    ),
+  );
+
+const getKey = SlashSubcommand.make<"guild">("get", "Read a guild config value")
+  .string("key", "Config key", { required: true, autocomplete: true })
+  .handle((ctx, options) =>
+    Effect.succeed(
+      InteractionResponse.ephemeral(`Reading \`${options.key}\` for guild \`${ctx.guildId}\`.`),
+    ),
+  );
+
+const configCommand = SlashCommand.guild("config", "Manage guild configuration")
+  .subcommandGroup(
+    SlashSubcommandGroup.make("settings", "Manage guild settings")
+      .subcommand(setKey)
+      .subcommand(getKey),
+  )
+  .build();
+
+const configAutocomplete = Autocomplete.handle("config", (ctx) => {
+  const activeSubcommand = Option.map(getSubcommand(ctx.data), (s) => s.name);
+  const choices = Option.match(ctx.focused, {
+    onNone: () => [],
+    onSome: (f) => {
+      if (f.name !== "key") return [];
+      const query = String(f.value).toLowerCase();
+      return CONFIG_KEYS.filter((k) => k.toLowerCase().includes(query)).map((k) => ({
+        name: Option.isSome(activeSubcommand) ? `${activeSubcommand.value}: ${k}` : k,
+        value: k,
+      }));
+    },
+  });
+  return Effect.succeed(InteractionResponse.autocomplete(choices));
+});
+
+const router = InteractionRouter.make({
+  commands: [configCommand],
+  autocompletes: [configAutocomplete],
+});
+
+const syncGuildCommands = Effect.gen(function* () {
+  const rest = yield* DiscordRest;
+  const app = yield* rest.application.getCurrent;
+  const guildId = Schema.decodeUnknownSync(GuildId)(process.env.DISCORD_GUILD_ID!);
+  return yield* syncRouterGuild(router, app.id, guildId);
+});
+
+await Effect.runPromise(
+  syncGuildCommands.pipe(
+    Effect.provide(DiscordRest.layerFetch(Redacted.make(process.env.DISCORD_TOKEN!))),
+  ),
+);
+```
 
 ## Where to Read for Advanced Options
 

@@ -1,0 +1,30 @@
+name: Feature request
+description: Suggest a Discord API v10 feature, Effect v4 integration, or improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / Use case
+      description: What are you trying to build, and what is missing or awkward today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed API or behavior
+      description: Sketch how you would like this to look in effecord (optional).
+      render: ts
+    validations:
+      required: false
+
+  - type: input
+    id: discord_docs
+    attributes:
+      label: Discord API documentation link
+      description: Link to the relevant Discord Developer Docs section, if applicable.
+      placeholder: "https://discord.com/developers/docs/..."
+    validations:
+      required: false

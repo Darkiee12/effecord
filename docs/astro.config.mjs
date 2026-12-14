@@ -4,6 +4,7 @@ import starlight from "@astrojs/starlight";
 import starlightSidebarTopics from "starlight-sidebar-topics";
 import starlightTypeDoc, { typeDocSidebarGroup } from "starlight-typedoc";
 import llmsTxtIntegration from "./llms-txt-integration.mjs";
+import { CONTEXT7_ASK_SITE_KEY } from "./src/context7-ask.mjs";
 
 const SITE_URL = "https://darkiee12.github.io";
 const BASE_PATH = "/effecord";
@@ -44,8 +45,10 @@ export default defineConfig({
       routeMiddleware: "./src/routeData.ts",
       components: {
         Banner: "./src/components/Banner.astro",
+        Footer: "./src/components/Footer.astro",
         Header: "./src/components/Header.astro",
         Search: "./src/components/Search.astro",
+        SkipLink: "./src/components/SkipLink.astro",
         ThemeSelect: "./src/components/ThemeSelect.astro",
       },
       head: [
@@ -54,6 +57,13 @@ export default defineConfig({
           attrs: {
             name: "google-site-verification",
             content: "4yQWaODH82jKx7VsQu6e4uWX-X-3IWN6krJAs6W6ooc",
+          },
+        },
+        {
+          tag: "meta",
+          attrs: {
+            name: "context7-site-verification",
+            content: CONTEXT7_ASK_SITE_KEY,
           },
         },
         { tag: "meta", attrs: { name: "theme-color", content: "#09090b" } },
@@ -171,6 +181,7 @@ export default defineConfig({
                     slug: "guides/deferred-followups-and-files",
                   },
                   { label: "Command Sync & Diffing", slug: "guides/command-sync-and-diffing" },
+                  { label: "Testing Bots & Commands", slug: "guides/testing" },
                   { label: "Examples Catalog", slug: "guides/examples-catalog" },
                 ],
               },

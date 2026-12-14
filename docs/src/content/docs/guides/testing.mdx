@@ -1,0 +1,558 @@
+---
+title: Testing Bots & Commands
+description: Unit-test slash commands, deferred followups, DiscordRest, DiscordGateway, and custom Effect services deterministically without hitting Discord.
+---
+
+Effecord models every Discord capability (`DiscordRest`, `DiscordGateway`, `GatewayTransport`, `ShardStateStore`, and your own services) as an Effect v4 `Context.Service` wired through composable `Layer`s. That means you can unit-test slash commands, deferred followups, rate-limit retries, and Gateway event loops deterministically in memory without touching Discord's network.
+
+## 1. Unit-Testing Slash Commands & Routers
+
+Decode a minimal snake_case Discord wire payload with `Schema.decodeUnknownSync(Interaction)` from `effecord/model/interaction`, then run `router.dispatch(interaction)` or `router.dispatchWithFollowup(interaction)` inside `Effect.runPromise`.
+
+:::caution[`router.dispatch` returns a lazy `Effect`, not a `Promise`]
+Always execute router calls with `await Effect.runPromise(router.dispatch(interaction))`. Writing bare `await router.dispatch(interaction)` resolves immediately to the unexecuted `Effect` object without running your handler.
+:::
+
+```ts
+import { describe, expect, test } from "bun:test";
+import { Effect, Option, Predicate, Redacted, Schema } from "effect";
+import {
+  InteractionContextError,
+  InteractionFollowup,
+  InteractionNotFoundError,
+  InteractionResponse,
+  InteractionRouter,
+  SlashCommand,
+} from "effecord/interactions";
+import { Interaction, InteractionCallbackType } from "effecord/model/interaction";
+import { DiscordRest } from "effecord/rest";
+
+const decodeInteraction = Schema.decodeUnknownSync(Interaction);
+
+const guildSlashWire = (
+  name: string,
+  options: ReadonlyArray<Schema.Json> = [],
+  overrides: Record<string, Schema.Json> = {},
+) => ({
+  id: "900000000000000001",
+  application_id: "920000000000000001",
+  type: 2,
+  token: "test-interaction-token",
+  version: 1,
+  guild_id: "100000000000000001",
+  channel_id: "300000000000000001",
+  channel: {
+    id: "300000000000000001",
+    guild_id: "100000000000000001",
+    type: 0,
+    name: "general",
+  },
+  member: {
+    user: {
+      id: "53908099506183680",
+      username: "mason",
+      discriminator: "0",
+      global_name: "Mason",
+      avatar: null,
+    },
+    roles: [],
+    joined_at: "2026-01-01T00:00:00.000Z",
+    deaf: false,
+    mute: false,
+    flags: 0,
+    permissions: "2048",
+  },
+  context: 0,
+  authorizing_integration_owners: { "0": "100000000000000001" },
+  data: {
+    id: "910000000000000001",
+    name,
+    type: 1,
+    guild_id: "100000000000000001",
+    options,
+  },
+  ...overrides,
+});
+
+const pingCommand = SlashCommand.guild("ping", "Reply with pong").handle((ctx) =>
+  Effect.succeed(InteractionResponse.reply(`Pong, ${ctx.user.username}!`)),
+);
+
+const reportCommand = SlashCommand.guild("report", "Send a deferred report").handle((ctx) =>
+  Effect.succeed(
+    InteractionResponse.deferAnd(
+      Effect.gen(function* () {
+        const followup = InteractionFollowup.for(ctx);
+        yield* followup.editOriginal({ content: `Report ready for ${ctx.user.username}` });
+      }),
+      { ephemeral: true },
+    ),
+  ),
+);
+
+const router = InteractionRouter.make({
+  commands: [pingCommand, reportCommand],
+});
+
+// Because reportCommand uses InteractionFollowup (which requires DiscordRest),
+// the router unions DiscordRest into its R channel for all dispatch/dispatchWithFollowup calls.
+const makeMockRestLayer = (
+  onRequest?: (url: string, bodyText: string | undefined) => void,
+) => {
+  const mockFetch: typeof fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+      const url = Predicate.isString(input)
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : input.url;
+      const bodyText =
+        typeof init?.body === "string"
+          ? init.body
+          : input instanceof Request && input.body !== null
+            ? await input.clone().text()
+            : undefined;
+
+      onRequest?.(url, bodyText);
+
+      return Response.json({
+        id: "500000000000000001",
+        channel_id: "300000000000000001",
+        author: {
+          id: "920000000000000001",
+          username: "effecord-bot",
+          discriminator: "0",
+          global_name: null,
+          avatar: null,
+        },
+        content: "Report ready for mason",
+        timestamp: "2026-01-01T00:00:00.000Z",
+        edited_timestamp: null,
+        tts: false,
+        mention_everyone: false,
+        mentions: [],
+        mention_roles: [],
+        attachments: [],
+        embeds: [],
+        pinned: false,
+        type: 0,
+      });
+    },
+    { preconnect: () => {} },
+  );
+
+  return DiscordRest.layerFetch(Redacted.make("test-token"), {}, mockFetch);
+};
+
+describe("InteractionRouter", () => {
+  test("dispatches immediate slash commands", async () => {
+    const interaction = decodeInteraction(guildSlashWire("ping"));
+    const response = await Effect.runPromise(
+      router.dispatch(interaction).pipe(Effect.provide(makeMockRestLayer())),
+    );
+
+    expect(response).toEqual({
+      type: InteractionCallbackType.enums.ChannelMessageWithSource,
+      data: { content: "Pong, mason!" },
+    });
+  });
+
+  test("dispatches deferred handlers and executes followup with mock DiscordRest", async () => {
+    const sent: Array<{ readonly url: string; readonly body: string | undefined }> = [];
+    const restLayer = makeMockRestLayer((url, body) => sent.push({ url, body }));
+
+    const interaction = decodeInteraction(guildSlashWire("report"));
+    const result = await Effect.runPromise(
+      router.dispatchWithFollowup(interaction).pipe(Effect.provide(restLayer)),
+    );
+
+    expect(result.body.type).toBe(5);
+    expect(Option.isSome(result.followup)).toBe(true);
+
+    if (Option.isSome(result.followup)) {
+      await Effect.runPromise(result.followup.value.pipe(Effect.provide(restLayer)));
+    }
+
+    expect(sent[0]?.url).toBe(
+      "https://discord.com/api/v10/webhooks/920000000000000001/test-interaction-token/messages/@original",
+    );
+    expect(sent[0]?.body).toContain("Report ready for mason");
+  });
+
+  test("fails with typed router errors via Effect.flip", async () => {
+    const restLayer = makeMockRestLayer();
+
+    const unknownError = await Effect.runPromise(
+      router.dispatch(decodeInteraction(guildSlashWire("unknown"))).pipe(
+        Effect.provide(restLayer),
+        Effect.flip,
+      ),
+    );
+    expect(unknownError).toBeInstanceOf(InteractionNotFoundError);
+
+    const dmWire = {
+      id: "900000000000000002",
+      application_id: "920000000000000001",
+      type: 2,
+      token: "dm-token",
+      version: 1,
+      channel_id: "300000000000000002",
+      channel: { id: "300000000000000002", type: 1 },
+      user: {
+        id: "53908099506183680",
+        username: "mason",
+        discriminator: "0",
+        global_name: "Mason",
+        avatar: null,
+      },
+      context: 1,
+      authorizing_integration_owners: { "1": "53908099506183680" },
+      data: { id: "910000000000000002", name: "ping", type: 1 },
+    };
+
+    const contextError = await Effect.runPromise(
+      router.dispatch(decodeInteraction(dmWire)).pipe(
+        Effect.provide(restLayer),
+        Effect.flip,
+      ),
+    );
+    expect(contextError).toBeInstanceOf(InteractionContextError);
+  });
+});
+```
+
+## 2. Mocking `DiscordRest` Without Hitting Discord
+
+Choose between a lightweight `fetch` stub or a full Effect v4 `HttpClient` + `TestClock` stack.
+
+### Option A: Lightweight `DiscordRest.layerFetch` with custom `fetch`
+
+Pass a custom `typeof fetch` as the third argument to `DiscordRest.layerFetch(token, options, customFetch)` when you just want to stub responses without building an `HttpClient`:
+
+```ts
+import { expect, test } from "bun:test";
+import { Effect, Predicate, Redacted } from "effect";
+import { DiscordRest } from "effecord/rest";
+
+test("stubs DiscordRest with custom fetch", async () => {
+  const seenUrls: Array<string> = [];
+
+  const mockFetch: typeof fetch = Object.assign(
+    (input: Parameters<typeof fetch>[0]) => {
+      const url = Predicate.isString(input)
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : input.url;
+
+      seenUrls.push(url);
+
+      return Promise.resolve(
+        Response.json({
+          id: "53908099506183680",
+          username: "effecord-bot",
+          discriminator: "0",
+          global_name: null,
+          avatar: null,
+        }),
+      );
+    },
+    { preconnect: () => {} },
+  );
+
+  const restLayer = DiscordRest.layerFetch(Redacted.make("test-token"), {}, mockFetch);
+
+  const me = await Effect.runPromise(
+    Effect.flatMap(DiscordRest, (rest) => rest.users.getCurrent).pipe(Effect.provide(restLayer)),
+  );
+
+  expect(me.username).toBe("effecord-bot");
+  expect(seenUrls).toEqual(["https://discord.com/api/v10/users/@me"]);
+});
+```
+
+### Option B: Full Effect v4 `HttpClient` + `TestClock`
+
+For inspecting serialized JSON bodies and testing rate-limit waits or retries deterministically without real wall-clock delays, construct a mock `HttpClient` with `HttpClient.make` and merge `TestClock.layer()`:
+
+```ts
+import { expect, test } from "bun:test";
+import { Effect, Fiber, Layer, Option, Predicate, Redacted, Schema } from "effect";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { TestClock } from "effect/testing";
+import { ChannelId } from "effecord/model/channel";
+import { DISCORD_API_URL, DiscordRest } from "effecord/rest";
+
+const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json));
+
+const messageWire = {
+  id: "200000000000000001",
+  channel_id: "300000000000000001",
+  author: {
+    id: "53908099506183680",
+    username: "mason",
+    discriminator: "0",
+    global_name: null,
+    avatar: null,
+  },
+  content: "hello",
+  timestamp: "2026-01-01T00:00:00.000Z",
+  edited_timestamp: null,
+  tts: false,
+  mention_everyone: false,
+  mentions: [],
+  mention_roles: [],
+  attachments: [],
+  embeds: [],
+  pinned: false,
+  type: 0,
+} as const;
+
+test("inspects JSON bodies and advances rate-limit timers with TestClock", async () => {
+  const channelId = Schema.decodeSync(ChannelId)("300000000000000001");
+  const bodies: Array<Schema.Json> = [];
+  let hits = 0;
+
+  const http = HttpClient.make((request) =>
+    Effect.sync(() => {
+      hits += 1;
+      const url = Option.getOrThrow(HttpClientRequest.toUrl(request)).toString();
+      expect(url).toBe(`${DISCORD_API_URL}/channels/${channelId}/messages`);
+
+      if (Predicate.isTagged(request.body, "Uint8Array")) {
+        bodies.push(decodeJson(new TextDecoder().decode(request.body.body)));
+      }
+
+      return HttpClientResponse.fromWeb(
+        request,
+        new Response(JSON.stringify(messageWire), {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "x-ratelimit-bucket": "send-msg",
+            "x-ratelimit-limit": "1",
+            "x-ratelimit-remaining": "0",
+            "x-ratelimit-reset-after": "5",
+          },
+        }),
+      );
+    }),
+  );
+
+  const testLayer = DiscordRest.layer(Redacted.make("test-token")).pipe(
+    Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+    Layer.provideMerge(TestClock.layer()),
+  );
+
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const rest = yield* DiscordRest;
+
+      yield* rest.messages.create({ channelId, body: { content: "first" } });
+
+      const second = yield* Effect.forkChild(
+        rest.messages.create({ channelId, body: { content: "second" } }),
+      );
+
+      yield* Effect.yieldNow;
+      yield* TestClock.adjust("4999 millis");
+      expect(hits).toBe(1);
+
+      yield* TestClock.adjust("1 millis");
+      yield* Fiber.join(second);
+      expect(hits).toBe(2);
+      expect(bodies).toEqual([{ content: "first" }, { content: "second" }]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+});
+```
+
+## 3. Mocking `DiscordGateway` via `GatewayTransport`
+
+`DiscordGateway` delegates WebSocket creation to the `GatewayTransport` service (`effecord/gateway`):
+
+```ts
+export interface GatewayTransportService {
+  readonly connect: (url: string) => Effect.Effect<Socket.Socket, GatewaySocketError>;
+}
+```
+
+Swap `GatewayTransport` with a `Socket.make({ reader, writer })` (`effect/socket`) implementation backed by Effect `Queue`s, and compose it with `DiscordGateway.layerWithDependencies`.
+
+:::caution[`DiscordGateway.layerWithDependencies` is a `Layer` value, NOT a function]
+Never call `DiscordGateway.layerWithDependencies({ ... })`. It is a `static readonly Layer` value—supply its dependencies with `.pipe(Layer.provideMerge(...))` and `.pipe(Layer.provide(...))`.
+:::
+
+Also remember:
+- Mock `GET /gateway/bot` on your `HttpClient` unless `shardCount` is fixed.
+- Set `compression: "none"` in `DiscordConfig.layer` when pushing uncompressed JSON frames in tests.
+
+```ts
+import { expect, test } from "bun:test";
+import { Context, Effect, Fiber, Layer, Option, Queue, Redacted, Stream } from "effect";
+import { HttpClient, HttpClientResponse } from "effect/http";
+import { Socket } from "effect/socket";
+import { TestClock } from "effect/testing";
+import { DiscordConfig } from "effecord/config";
+import {
+  DiscordGateway,
+  GatewayIntentBitSet,
+  GatewayOpcode,
+  GatewayTransport,
+  ShardStateStore,
+} from "effecord/gateway";
+import { DISCORD_API_URL, DiscordRest } from "effecord/rest";
+
+test("drives DiscordGateway events through a mock GatewayTransport", async () => {
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const inbound = yield* Queue.unbounded<string | Uint8Array, Socket.SocketError>();
+        const sent = yield* Queue.unbounded<string | Uint8Array | Socket.CloseEvent>();
+
+        const write: Socket.Writer["write"] = (frame) => Queue.offer(sent, frame).pipe(Effect.asVoid);
+
+        const socket = Socket.make({
+          reader: Effect.acquireRelease(
+            Effect.succeed({
+              pull: Queue.take(inbound).pipe(Effect.map((frame) => [frame] as const)),
+              upgrade: Socket.SocketUpgradeError.unsupported,
+            }),
+            () => Queue.shutdown(inbound),
+          ),
+          writer: Effect.succeed({
+            write,
+            writeAll: (chunks) => Effect.forEach(chunks, write, { discard: true }),
+          }),
+        });
+
+        const mockTransportLayer = Layer.succeed(GatewayTransport, {
+          connect: (_url) => Effect.succeed(socket),
+        });
+
+        const http = HttpClient.make((request) =>
+          Effect.sync(() => {
+            if (request.method === "GET" && request.url === `${DISCORD_API_URL}/gateway/bot`) {
+              return HttpClientResponse.fromWeb(
+                request,
+                Response.json({
+                  url: "wss://gateway.discord.test/",
+                  shards: 1,
+                  session_start_limit: {
+                    total: 1_000,
+                    remaining: 1_000,
+                    reset_after: 600_000,
+                    max_concurrency: 1,
+                  },
+                }),
+              );
+            }
+
+            return HttpClientResponse.fromWeb(request, new Response(null, { status: 404 }));
+          }),
+        );
+
+        const configLayer = DiscordConfig.layer({
+          token: Redacted.make("test-token"),
+          intents: GatewayIntentBitSet.of("Guilds"),
+          compression: "none",
+        });
+
+        const gatewayLayer = DiscordGateway.layerWithDependencies.pipe(
+          Layer.provideMerge(
+            Layer.mergeAll(DiscordRest.layerConfig, mockTransportLayer, ShardStateStore.memory),
+          ),
+          Layer.provide(Layer.merge(configLayer, Layer.succeed(HttpClient.HttpClient, http))),
+        );
+
+        const services = yield* Layer.build(gatewayLayer);
+        const gateway = Context.get(services, DiscordGateway);
+
+        const readyFiber = yield* gateway
+          .fromEvent("Ready")
+          .pipe(Stream.runHead, Effect.forkChild);
+
+        yield* Queue.offer(
+          inbound,
+          JSON.stringify({ op: GatewayOpcode.Hello, d: { heartbeat_interval: 40_000 } }),
+        );
+        yield* Queue.take(sent);
+
+        yield* TestClock.adjust(0);
+        yield* Queue.offer(
+          inbound,
+          JSON.stringify({
+            op: GatewayOpcode.Dispatch,
+            t: "READY",
+            s: 1,
+            d: {
+              v: 10,
+              user: {
+                id: "1",
+                username: "test-bot",
+                discriminator: "0",
+                global_name: null,
+                avatar: null,
+              },
+              guilds: [],
+              session_id: "test-session",
+              resume_gateway_url: "wss://resume.discord.test/",
+              application: { id: "2", flags: 0 },
+            },
+          }),
+        );
+
+        const ready = Option.getOrThrow(yield* Fiber.join(readyFiber));
+        expect(ready.data.user.username).toBe("test-bot");
+      }),
+    ).pipe(Effect.provide(TestClock.layer())),
+  );
+});
+```
+
+## 4. Mocking Custom `Context.Service` Dependencies
+
+Because command handlers and Gateway listeners declare their dependencies in Effect's `R` channel, provide fakes directly with `Layer.succeed`:
+
+```ts
+import { expect, test } from "bun:test";
+import { Context, Effect, Layer } from "effect";
+import { InteractionResponse, InteractionRouter, SlashCommand } from "effecord/interactions";
+
+class GreetingService extends Context.Service<
+  GreetingService,
+  { readonly format: (username: string) => Effect.Effect<string> }
+>()("app/GreetingService") {}
+
+const greetCommand = SlashCommand.guild("greet", "Greet the caller").handle((ctx) =>
+  Effect.gen(function* () {
+    const greetings = yield* GreetingService;
+    const message = yield* greetings.format(ctx.user.username);
+    return InteractionResponse.reply(message);
+  }),
+);
+
+const router = InteractionRouter.make({ commands: [greetCommand] });
+
+const fakeGreetingLayer = Layer.succeed(GreetingService, {
+  format: (username) => Effect.succeed(`Hi ${username}!`),
+});
+
+test("injects custom Context.Service via Layer.succeed", async () => {
+  const response = await Effect.runPromise(
+    router.dispatch(interaction).pipe(Effect.provide(fakeGreetingLayer)),
+  );
+
+  expect(response).toMatchObject({ data: { content: "Hi mason!" } });
+});
+```
+
+## Common Pitfalls
+
+- **Bare `await router.dispatch(...)`:** `dispatch` and `dispatchWithFollowup` return lazy `Effect`s. Always wrap them in `Effect.runPromise(...)`.
+- **Calling `DiscordGateway.layerWithDependencies(...)`:** It is a `static readonly Layer` value, not a function. Compose it via `.pipe(Layer.provideMerge(...))` / `.pipe(Layer.provide(...))`.
+- **Expecting `router.dispatch` to run `deferAnd` followups:** `dispatch` only returns the ACK body. Use `router.dispatchWithFollowup(interaction)` and explicitly execute `result.followup.value` with your mock `DiscordRest` layer.
+- **Router `R` channel propagation (`DiscordRest` not assignable to `never`):** `InteractionRouter` unions the `R` requirements of every registered route onto `dispatch` and `dispatchWithFollowup`. If any command uses `InteractionFollowup` inside `deferAnd`, provide your mock `DiscordRest` layer to `router.dispatch(...)` and `router.dispatchWithFollowup(...)` as well (or test service-free commands on their own router).
+- **Unmocked `GET /gateway/bot` or mismatched compression:** Mock `GET /gateway/bot` on your `HttpClient` unless `shardCount` is fixed, and set `compression: "none"` in `DiscordConfig.layer` if sending plain JSON strings to a mock `GatewayTransport`.
+- **Hiding `TestClock` with `Layer.provide`:** Use `Layer.provideMerge(TestClock.layer())` so `TestClock` remains available inside your test body for `TestClock.adjust(...)`.
+- **Passing camelCase fixtures to `Schema.decodeUnknownSync(Interaction)`:** `Interaction` decodes Discord's snake_case wire format (`application_id`, `guild_id`, `channel_id`, `joined_at`, `authorizing_integration_owners`).

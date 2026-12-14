@@ -5,7 +5,7 @@ description: Register and sync Discord slash and context menu commands in TypeSc
 
 Calling Discord's `bulkOverwriteGlobal` or `bulkOverwriteGuild` unconditionally on every boot wastes rate-limit budget and triggers unnecessary propagation. effecord ships semantic command diffing in `effecord/interactions`.
 
-## Syncing from an `InteractionRouter`
+## Syncing Global Commands (`syncRouterGlobal`)
 
 `syncRouterGlobal` and `syncRouterGuild` fetch existing commands from Discord, normalize and compare them with `diffApplicationCommands`, and **only** call `bulkOverwrite*` when `diff.hasChanges` is `true`:
 
@@ -17,7 +17,7 @@ import { router } from "./router";
 
 const sync = Effect.gen(function* () {
   const rest = yield* DiscordRest;
-  const app = yield* rest.application.getCurrent();
+  const app = yield* rest.application.getCurrent;
   const result = yield* syncRouterGlobal(router, app.id);
 
   yield* Effect.logInfo("Global command sync finished", {
@@ -33,6 +33,46 @@ await Effect.runPromise(
   sync.pipe(Effect.provide(DiscordRest.layerFetch(Redacted.make(process.env.DISCORD_TOKEN!)))),
 );
 ```
+
+## Syncing Guild Commands (`syncRouterGuild`)
+
+For guild-scoped commands (`SlashCommand.guild(...)`), decode the target guild ID into a branded `GuildId` via `Schema.decodeUnknownSync(GuildId)` from `effecord/model/guild` (or `effecord/model`) and call `syncRouterGuild`:
+
+```ts
+import { Effect, Redacted, Schema } from "effect";
+import { syncRouterGuild } from "effecord/interactions";
+import { GuildId } from "effecord/model/guild";
+import { DiscordRest } from "effecord/rest";
+import { router } from "./router";
+
+const syncGuildCommands = Effect.gen(function* () {
+  const rest = yield* DiscordRest;
+  const app = yield* rest.application.getCurrent;
+  const guildId = Schema.decodeUnknownSync(GuildId)(process.env.DISCORD_GUILD_ID!);
+  const result = yield* syncRouterGuild(router, app.id, guildId);
+
+  yield* Effect.logInfo("Guild command sync finished", {
+    guildId,
+    updated: result.updated,
+    created: result.diff.toCreate.length,
+    modified: result.diff.toUpdate.length,
+    deleted: result.diff.toDelete.length,
+    unchanged: result.diff.unchanged.length,
+  });
+});
+
+await Effect.runPromise(
+  syncGuildCommands.pipe(
+    Effect.provide(DiscordRest.layerFetch(Redacted.make(process.env.DISCORD_TOKEN!))),
+  ),
+);
+```
+
+### Common Pitfalls
+
+- **Pass a branded `GuildId`, not `Snowflake.fromString`:** `syncRouterGuild` requires `GuildId` (`Schema.decodeUnknownSync(GuildId)("...")` from `effecord/model/guild` or `effecord/model`). Passing an unbranded `Snowflake` or raw `string` fails type-checking.
+- **`rest.application.getCurrent` is an `Effect`, not a function:** Yield `rest.application.getCurrent` directly (without `()`). Parameterless static REST endpoints on `DiscordRest` are exposed as `Effect` values.
+- **Match command scope to the sync helper:** `syncRouterGuild` syncs `router.guildDefinitions` (`SlashCommand.guild(...)`), whereas `syncRouterGlobal` syncs `router.globalDefinitions` (`SlashCommand.global(...)`).
 
 ## Available Sync Helpers
 

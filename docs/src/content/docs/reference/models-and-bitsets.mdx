@@ -15,7 +15,10 @@ Discord IDs are 64-bit unsigned integers transmitted as decimal strings. effecor
 import { Schema } from "effect";
 import * as Snowflake from "effecord/model/snowflake";
 
+import { GuildId } from "effecord/model/guild";
+
 const id = Schema.decodeUnknownSync(Snowflake.fromString)("175928847299117063");
+const guildId = Schema.decodeUnknownSync(GuildId)("175928847299117063"); // entity-branded ID
 const createdAt = Snowflake.getTimestamp(id); // DateTime.Utc
 const nativeDate = Snowflake.getNativeDate(id); // Date
 ```
@@ -40,6 +43,24 @@ const intents = GatewayIntentBitSet.of("Guilds", "GuildMessages");
 
 Every `BitSet` instance provides immutable operations: `has`, `any`, `all`, `missing`, `toArray`, `add`, `remove`, `without`, `difference`, `union`, `intersect`, plus static `.empty`, `.all`, `.of(...)`, `.except(...)`, and `.flags`.
 
+`PermissionFlag` uses **PascalCase** matching Discord's permission names (e.g. `ATTACH_FILES` -> `"AttachFiles"`, `MANAGE_MESSAGES` -> `"ManageMessages"`, `USE_EXTERNAL_APPS` -> `"UseExternalApps"`). Commonly used flags:
+
+- `ViewChannel`, `SendMessages`, `EmbedLinks`, `AttachFiles`, `ReadMessageHistory`
+- `ManageMessages`, `ManageChannels`, `ManageGuild`, `ManageRoles`
+- `KickMembers`, `BanMembers`, `ModerateMembers`, `Administrator`
+- `UseApplicationCommands`, `UseExternalApps`
+
+`Permission.flags` holds all 52 Discord permission flags.
+
+## Integration Types & Interaction Contexts
+
+`ApplicationIntegrationType` and `InteractionContextType` are exported from `effecord/model` as well as their domain subpaths (`effecord/model/application` and `effecord/model/interaction`):
+
+- **`ApplicationIntegrationType`** (`effecord/model`, `effecord/model/application`): `ApplicationIntegrationType.enums.GuildInstall`, `ApplicationIntegrationType.enums.UserInstall`
+- **`InteractionContextType`** (`effecord/model`, `effecord/model/interaction`): `InteractionContextType.enums.Guild`, `InteractionContextType.enums.BotDm`, `InteractionContextType.enums.PrivateChannel`
+
+Pass them to `.integrationTypes([...])` and `.contexts([...])` on `SlashCommand`, `UserCommand`, or `MessageCommand` to configure guild vs. user-installed commands across guilds, bot DMs, and group DMs.
+
 ## Domain Model Subpaths (`effecord/model/*`)
 
 Import only the domain you need to keep bundles small:
@@ -47,12 +68,12 @@ Import only the domain you need to keep bundles small:
 - `effecord/model/application` — Applications, teams, role connections, `ApplicationIntegrationType`
 - `effecord/model/audit-log` — Audit log entries and event types
 - `effecord/model/automod` — Auto Moderation rules and triggers
-- `effecord/model/channel` — Discriminated channel types, threads, forums, flags, capabilities
+- `effecord/model/channel` — Discriminated channel types, threads, forums, flags, capabilities (includes a forward-compatible `_tag: "Unknown"` variant — narrow `channel._tag !== "Unknown"` before reading fields like `permissionOverwrites` under `exactOptionalPropertyTypes: true`)
 - `effecord/model/emoji` — Guild and application emojis
 - `effecord/model/entitlement` — Monetization entitlements, SKUs, and subscriptions
 - `effecord/model/gateway` — Gateway frames, opcodes, `GatewayIntentBitSet`, `GatewayEventBitSet`, events, presence
 - `effecord/model/guild` — Guilds, members, bans, onboarding, templates, widgets, soundboard, incidents
-- `effecord/model/interaction` — Interactions, commands, callbacks, tokens, context helpers (`interactionUser`, `isGuildContext`, `isUserInstalled`, etc.)
+- `effecord/model/interaction` — Interactions, commands, callbacks, tokens, `InteractionContextType`, context helpers (`interactionUser`, `isGuildContext`, `isUserInstalled`, etc.)
 - `effecord/model/invite`, `message`, `permission`, `presence`, `reaction`, `role`, `scheduled-event`, `stage`, `sticker`, `user`, `voice`, `webhook`
 
 ## Related Guides

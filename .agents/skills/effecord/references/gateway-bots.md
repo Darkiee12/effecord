@@ -53,12 +53,75 @@ await DiscordClient.run(bot, {
 });
 ```
 
+## Multi-Shard Bun + Redis Cache + `ShardStateStore.redis`
+
+For horizontal sharding with persistent resume state and a Redis-backed `DiscordCache`, compose `DiscordClient.layer` with `DiscordCache.layerWithDrivers`, `redisCacheDriversLayer`, and `DiscordCacheSettings.layer`, then supervise with `DiscordClient.supervise`:
+
+```ts
+import { Effect, Layer, Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
+import {
+  DiscordClient,
+  DiscordGateway,
+  GatewayEventBitSet,
+  GatewayIntentBitSet,
+  ShardStateStore,
+} from "effecord";
+import {
+  DiscordCache,
+  DiscordCacheSettings,
+  redisCacheDriversLayer,
+  type CacheOptions,
+} from "effecord/cache";
+
+const cacheOptions: CacheOptions = {
+  defaultGuild: {
+    messages: { maxEntries: 100, ttl: "15 minutes" },
+    presences: false,
+  },
+};
+
+const baseClient = DiscordClient.layer({
+  token: Redacted.make(process.env.DISCORD_TOKEN ?? ""),
+  intents: GatewayIntentBitSet.of("Guilds", "GuildMessages"),
+  shardCount: 4,
+  shardRange: { start: 0, end: 2 },
+  shardState: ShardStateStore.redis(Bun.redis, { keyPrefix: "mybot:shard:" }),
+  // Always include "Ready" when subscribing via gateway.handleEvent("Ready", ...).
+  eventTypes: GatewayEventBitSet.of("Ready", "MessageCreate", "InteractionCreate"),
+});
+
+const live = DiscordCache.layerWithDrivers(cacheOptions).pipe(
+  Layer.provide(redisCacheDriversLayer(Bun.redis, { keyPrefix: "mybot:cache" })),
+  Layer.provide(DiscordCacheSettings.layer(cacheOptions)),
+  Layer.provideMerge(baseClient),
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const bot = Effect.gen(function* () {
+  const gateway = yield* DiscordGateway;
+
+  yield* gateway.handleEvent("Ready", ({ shardId, data }) =>
+    Effect.logInfo("Shard ready", { shardId, user: data.user.username }),
+  );
+});
+
+await Effect.runPromise(DiscordClient.supervise(bot).pipe(Effect.provide(live)));
+```
+
+### Common pitfalls
+
+- **`"Ready"` in `eventTypes`:** Shards always decode `READY`/`RESUMED` internally for `ShardStateStore` resume state, but `options.onEvent` only emits when `eventTypes` includes `"Ready"`. Omitting `"Ready"` means `gateway.handleEvent("Ready", ...)` silently never fires.
+- **`Effect.runPromise` + `Effect.provide`:** Always pipe `Effect.provide(live)` **inside** `Effect.runPromise(DiscordClient.supervise(bot).pipe(Effect.provide(live)))`, never onto the returned `Promise`.
+- **Redis cache layer order:** `redisCacheDriversLayer` requires `DiscordCacheSettings`—provide `redisCacheDriversLayer(...)`, then `DiscordCacheSettings.layer(cacheOptions)`, then `Layer.provideMerge(baseClient)`, then `Layer.provide(FetchHttpClient.layer)`.
+- **Narrow `eventTypes` with `DiscordCache`:** Dropping cache-populating events (`GuildCreate`, `ChannelCreate`, etc.) leaves those stores empty unless you widen `eventTypes` or use `cache.readThrough.getGuild` / `getChannel` / `getUser`.
+
 ## Critical Rules
 
 1. **Intents AND `eventTypes` are both required**:
    - `intents` (`GatewayIntentBitSet`) tells Discord which event categories to send over the WebSocket. Defaults to `GatewayIntentBitSet.of("Guilds")`.
-   - `eventTypes` (`GatewayEventBitSet`) tells Effecord which dispatches to decode before schema validation and PubSub fan-out. Always pass only the tags your bot handles (`.of(...)`, `.except(...)`, `.all`, `.without(...)`).
-   - Missing the matching intent means Discord never sends the event; missing the tag in `eventTypes` means Effecord drops it before decoding.
+   - `eventTypes` (`GatewayEventBitSet`) tells Effecord which dispatches to decode and emit downstream. Always pass every tag your bot handles—including `"Ready"` if you use `gateway.handleEvent("Ready", ...)` (`.of(...)`, `.except(...)`, `.all`, `.without(...)`).
+   - Missing the matching intent means Discord never sends the event; missing the tag in `eventTypes` means Effecord does not emit it downstream.
 2. **Privileged intents**: `GuildMembers`, `GuildPresences`, and `MessageContent` must be enabled in the Discord Developer Portal (and require verification for bots in 100+ guilds). Without `MessageContent`, `MessageCreate` arrives with empty `content`, `embeds`, `attachments`, and `components` for non-DM messages that do not mention the bot.
 3. **Token resolution**: When `token` is omitted in `DiscordClient.run`, Effecord reads `DISCORD_TOKEN` via `DiscordConfig.fromEnv`.
 4. **Error handling**: Layer setup fails with `GatewayDiscoveryError` or `GatewayConfigurationError`; fatal closes surface as `GatewayFatalClose` via `gateway.awaitFailure`.
@@ -68,7 +131,7 @@ await DiscordClient.run(bot, {
 - **Event consumption**: `gateway.handleEvent(tag, fn)` (structured concurrent handler), `gateway.fromEvent(tag)` (typed `Stream`), `gateway.events` (all decoded events `Stream`), `gateway.dispatches` (with shard metadata).
 - **Outbound commands**: `gateway.setPresence(...)`, `gateway.updateVoiceState(...)`, `gateway.chunkGuild(...)`, `gateway.send(shardId, payload)`, `gateway.sendForGuild(guildId, payload)`.
 - **Shard supervision**: `gateway.shardStatus(id)`, `gateway.shardStatuses`, `gateway.shardChanges`, `gateway.restartShard(id, opts)`, `gateway.awaitFailure`.
-- **Resume across restarts**: Swap `MemoryShardStateStore` for a Redis-backed `ShardStateStore` layer via `DiscordGateway.layerWithDependencies`.
+- **Resume across restarts**: Pass `shardState: ShardStateStore.redis(Bun.redis, { keyPrefix })` to `DiscordClient.layer` or `DiscordClient.run` (or wire via `DiscordGateway.layerWithDependencies`).
 
 ## Collectors & Waiters (`effecord/gateway`)
 

@@ -75,11 +75,94 @@ export default {
 };
 ```
 
+## Custom Effect Services, `DiscordApiError` & `deferAnd` Error Boundaries
+
+Merge custom `Context.Service` layers with `DiscordRest.layerFetch` using `Layer.mergeAll` in `WebFetchHandler.workerWithLayer`. Always pipe `Effect.catchTag("DiscordApiError", ...)` onto the `followupEffect` **inside** `InteractionResponse.deferAnd(...)`:
+
+```ts
+import { Context, Effect, Layer, Option, Redacted } from "effect";
+import {
+  InteractionFollowup,
+  InteractionResponse,
+  InteractionRouter,
+  SlashCommand,
+  WebFetchHandler,
+} from "effecord/interactions";
+import { DiscordRest } from "effecord/rest";
+
+interface WorkerEnv {
+  readonly DISCORD_PUBLIC_KEY: string;
+  readonly DISCORD_TOKEN: string;
+}
+
+class AuditLog extends Context.Service<
+  AuditLog,
+  { readonly record: (entry: string) => Effect.Effect<void> }
+>()("app/AuditLog") {}
+
+const auditLogLayer = Layer.succeed(AuditLog, {
+  record: (entry) => Effect.logInfo("Audit", { entry }),
+});
+
+const inspect = SlashCommand.global("inspect", "Inspect the current channel").handle((ctx) => {
+  // GlobalCommandContext has ctx.channel: Option<Channel> and ctx.guildId: Option<GuildId> (no ctx.channelId).
+  if (Option.isNone(ctx.channel)) {
+    return Effect.succeed(InteractionResponse.ephemeral("Run this command inside a channel."));
+  }
+
+  const channelId = ctx.channel.value.id;
+
+  const followupEffect = Effect.gen(function* () {
+    const rest = yield* DiscordRest;
+    const audit = yield* AuditLog;
+    const followup = InteractionFollowup.for(ctx);
+
+    const channel = yield* rest.channels.get({ channelId });
+    yield* audit.record(`inspected:${channel.id}`);
+
+    yield* followup.editOriginal({ content: `Channel ID: \`${channel.id}\`` });
+  }).pipe(
+    Effect.catchTag("DiscordApiError", (err) => {
+      const followup = InteractionFollowup.for(ctx);
+      if (err.body.code === 10003) {
+        return followup.editOriginal({ content: "Channel not found (code 10003)." });
+      }
+      if (err.status === 403) {
+        return followup.editOriginal({ content: "Missing permission to view channel." });
+      }
+      return followup.editOriginal({ content: `Discord API error (${err.status}).` });
+    }),
+  );
+
+  return Effect.succeed(InteractionResponse.deferAnd(followupEffect, { ephemeral: true }));
+});
+
+const router = InteractionRouter.make({ commands: [inspect] });
+
+export default WebFetchHandler.workerWithLayer({
+  publicKey: (env: WorkerEnv) => env.DISCORD_PUBLIC_KEY,
+  router,
+  layer: (env: WorkerEnv) =>
+    Layer.mergeAll(DiscordRest.layerFetch(Redacted.make(env.DISCORD_TOKEN)), auditLogLayer),
+});
+```
+
+### Common pitfalls
+
+- **Use `editOriginal(...)`, not `send(...)`, after `deferAnd(...)`:** `InteractionFollowup.for(ctx).editOriginal(...)` replaces Discord's deferred "thinking..." spinner and returns `Effect<Message, ...>`; `.send(...)` posts a separate followup and leaves the spinner hanging.
+- **`GlobalCommandContext` shape:** Exposes `ctx.channel: Option<Channel>` and `ctx.guildId: Option<GuildId>`—NOT `ctx.channelId`. Narrow with `Option.isNone` / `Option.match`; never `yield* ctx.channel` (fails with `NoSuchElementError` on `None`).
+- **`err.status` vs. `err.body.code`:** HTTP status codes (`403`, `404`, `429`) are on `err.status`; Discord JSON error codes (`10003` Unknown Channel, `50013` Missing Permissions) are on `err.body.code`.
+- **`deferAnd` error boundary:** Piping `Effect.catchTag("DiscordApiError", ...)` onto the outer `SlashCommand.handle(...)` only catches pre-ACK errors and never catches REST failures inside `InteractionResponse.deferAnd(followupEffect)`.
+- **Context menus, V2 builders & permissions on Workers:**
+  - `MessageCommand.global(...)` / `UserCommand.global(...)` support `.integrationTypes([ApplicationIntegrationType.enums.GuildInstall, ApplicationIntegrationType.enums.UserInstall])` and `.contexts([InteractionContextType.enums.Guild, InteractionContextType.enums.BotDm, InteractionContextType.enums.PrivateChannel])` from `effecord/model`; read `target.message` / `target.user` from the 2nd arg of `.handle((ctx, target) => ...)`.
+  - `PermissionFlag` uses PascalCase (`"AttachFiles"`, `"ManageMessages"`, `"UseExternalApps"`) in `Permission.of(...)` and `ctx.appCan(...)`.
+  - `container({ components, accentColor?: number | null })` takes a 24-bit integer (`0x57f287` or `null`), never a `#RRGGBB` hex string; `thumbnail(url)` / `thumbnail({ media })` uses `media`, never `url`; `Component.select(...)` handlers must return `Effect.succeed(InteractionResponse.updateMessage(...))`.
+
 ## `InteractionResponse` Methods
 
 Every router handler returns an `Effect` yielding one of these `InteractionResponse` helpers:
 
-- `InteractionResponse.reply(input)` — `CHANNEL_MESSAGE_WITH_SOURCE` (type 4) JSON response. Accepts a `string` or `{ content?, embeds?, components?, ephemeral?, componentsV2?, allowedMentions? }` (no `files`). Use `InteractionResponse.replyWithFiles(options)` for multipart file uploads and `InteractionResponse.replyMessage(builder)` for a `MessageBuilder`.
+- `InteractionResponse.reply(input)` — `CHANNEL_MESSAGE_WITH_SOURCE` (type 4) JSON response. Accepts a `string` or `{ content?, embeds?, components?, ephemeral?, componentsV2?, allowedMentions? }` (no `files`). Use `InteractionResponse.replyWithFiles({ content, files })` for multipart file uploads and `InteractionResponse.replyMessage(builder)` for a `MessageBuilder`.
 - `InteractionResponse.ephemeral(input)` / `.ephemeralWithFiles(options)` / `.ephemeralMessage(builder)` — Same as `.reply*` with the `Ephemeral` flag forced on.
 - `InteractionResponse.update(input)` — `UPDATE_MESSAGE` (type 7) JSON response for button/select handlers. Accepts a `string` or `{ content?, embeds?, components?, componentsV2?, allowedMentions? }` (no `files`). Use `InteractionResponse.updateEmpty()` for an empty update, `InteractionResponse.updateWithFiles(options)` for multipart file uploads, and `InteractionResponse.updateMessage(builder)` for a `MessageBuilder`.
 - `InteractionResponse.modal(modalOrData)` — `MODAL` (type 9). Accepts a `ModalBuilder` or built modal data.
@@ -98,14 +181,13 @@ Requires `DiscordRest` in the Worker `layer`. Accepts any router `ctx` (or raw i
 - `InteractionFollowup.for(ctx).getOriginal(options?)` / `.deleteOriginal()`
 - `InteractionFollowup.for(ctx).get(messageId)` / `.edit(messageId, body, filesOrOptions?)` / `.delete(messageId)`
 
-**`UploadFile` shape** (used everywhere in Effecord—`InteractionResponse`, `InteractionFollowup`, `MessageBuilder.file`, `DiscordRest`):
+**Immediate reply with files (`replyWithFiles` / `ephemeralWithFiles` / `updateWithFiles`):**
 
 ```ts
-const file = {
-  data: new Blob(["hello world"], { type: "text/plain" }),
-  filename: "report.txt",
-  description: "Optional alt text",
-};
+const response = InteractionResponse.replyWithFiles({
+  content: "Attached report:",
+  files: [{ filename: "report.txt", data: new Blob(["hello world"], { type: "text/plain" }) }],
+});
 ```
 
 ## Runtime Notes

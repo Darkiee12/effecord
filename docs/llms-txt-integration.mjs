@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CONTEXT7_ASK_ENDPOINT } from "./src/context7-ask.mjs";
 
 const SECTION_ORDER = [
   { dir: "getting-started", heading: "Getting Started" },
@@ -15,6 +16,7 @@ const SKILL_FILES = [
   "references/cloudflare-workers.md",
   "references/builders-and-interactions.md",
   "references/rest-cache-observability.md",
+  "references/testing.md",
 ];
 
 function parseFrontmatter(raw) {
@@ -163,13 +165,21 @@ export default function llmsTxtIntegration({ siteUrl, basePath, title, descripti
 
         const skillDocs = collectSkillReferenceDocs(repoRoot);
 
+        const searchSection = [
+          "## Search",
+          "",
+          `This site has a search endpoint: ${CONTEXT7_ASK_ENDPOINT}&query=<URL-encoded question>. It returns documentation that answers the question, with a source link for each part. No API key is needed. If nothing matches, it says so.`,
+          "",
+        ];
+
         const indexLines = [
           `# ${title}`,
           "",
           `> ${description}`,
           "",
+          ...searchSection,
           `- [Full Documentation (llms-full.txt)](${baseUrl}/llms-full.txt): Complete guides, architecture docs, module overviews, and verified API quick reference in a single Markdown file.`,
-          `- [API Reference](${baseUrl}/api/): Generated TypeDoc reference for every effecord export.`,
+          `- [API Reference](${baseUrl}/api/): Generated TypeDoc reference for every effecord export (already summarized with verified signatures and examples in llms-full.txt).`,
           `- Agent Skill install: \`bunx skills add Darkiee12/effecord\``,
           "",
         ];
@@ -180,6 +190,7 @@ export default function llmsTxtIntegration({ siteUrl, basePath, title, descripti
           `> ${description}`,
           `> Source: ${baseUrl}/`,
           "",
+          ...searchSection,
         ];
 
         for (const section of sections) {

@@ -14,10 +14,14 @@ Instead of mutating global singletons or class instances with hidden state, effe
 | `DiscordConfig` | `effecord/config` | `DiscordConfig.fromEnv()` / `DiscordConfig.layer(opts)` | Any custom `Layer` reading secrets from Vault/Cloudflare env |
 | `DiscordRest` | `effecord/rest` | `DiscordRest.layerConfig` / `DiscordRest.layerFetch(token)` | `DiscordRest.layerWithCoordinator(token)` with custom `DiscordRateLimitCoordinator` or `HttpClient` |
 | `DiscordRateLimitCoordinator` | `effecord/rest` | In-memory per-bucket coordinator | Custom coordinator Layer (e.g., distributed proxy) |
-| `DiscordGateway` | `effecord/gateway` | `DiscordGateway.layer` | `DiscordGateway.layerWithDependencies` with custom `GatewayTransport` & `ShardStateStore` |
+| `DiscordGateway` | `effecord/gateway` | `DiscordGateway.layer` | `DiscordGateway.layerWithDependencies` (`static readonly Layer` value, not a function — compose via `.pipe(Layer.provide(...))`) with custom `GatewayTransport` & `ShardStateStore` |
 | `ShardStateStore` | `effecord/gateway` | `ShardStateStore.memory` | `ShardStateStore.redis(client)` |
-| `GatewayTransport` | `effecord/gateway` | `GatewayTransport.layerWebSocket` | Mock socket transport for deterministic unit tests |
+| `GatewayTransport` | `effecord/gateway` | `GatewayTransport.layerWebSocket` | Custom transport implementing `{ readonly connect: (url: string) => Effect.Effect<Socket.Socket, GatewaySocketError> }` for deterministic unit tests |
 | `DiscordCache` | `effecord/cache` | `DiscordCache.layer(opts)` | `DiscordCache.layerWithDrivers(opts)` + `redisCacheDriversLayer(client)` |
+
+:::caution[`DiscordGateway.layerWithDependencies` is a `static readonly Layer` value, not a function]
+Do not call `DiscordGateway.layerWithDependencies({ ... })`. Compose it directly with `.pipe(Layer.provide(...))` or `.pipe(Layer.provideMerge(...))`, supplying a `GatewayTransport` implementing `{ readonly connect: (url: string) => Effect.Effect<Socket.Socket, GatewaySocketError> }` and a `ShardStateStore`. See [Testing Bots & Commands](/effecord/guides/testing/) for complete mock recipes.
+:::
 
 ### Composing a Custom Layer Graph
 
@@ -43,7 +47,7 @@ const live = DiscordClient.layerWithCache({
 
 effecord **never** hides expected operational failures behind untyped runtime throws:
 
-- **REST errors:** `DiscordApiError` (`status`, `method`, `route`, `body` with `code`, `message`, `errors`, `retryAfter`, `global`), `InvalidRestOptionsError`, `InvalidGlobalRateLimitError`, `InvalidRequestLimitError`, plus `HttpClientError` and `Schema.SchemaError`.
+- **REST errors:** `DiscordApiError` (`status` for HTTP status codes like `403`/`404`, `method`, `route`, and `body` with Discord JSON error `code` like `10003`/`50013`, `message`, `errors`, `retryAfter`, `global`), `InvalidRestOptionsError`, `InvalidGlobalRateLimitError`, `InvalidRequestLimitError`, plus `HttpClientError` and `Schema.SchemaError`.
 - **Gateway errors:** `GatewaySocketError`, `GatewayFatalClose`, `GatewayZombieConnection`, `GatewaySendError`, `GatewayConfigurationError`, `GatewayDiscoveryError`, `GatewayDecodeError`, `GatewayDecompressionError`, `ChunkGuildTimeoutError`.
 - **Cache errors:** `CacheDriverError`, `InvalidCacheOptionsError`.
 - **Interaction errors:** `InteractionVerificationError`, `InteractionNotFoundError`, `InteractionContextError`, `MissingCommandOptionError`, `InvalidCommandOptionError`, `UnknownSubcommandError`, `MissingCommandTargetError`.
@@ -64,13 +68,102 @@ const sendGreeting = (channelId: ChannelId) =>
       body: { content: "Hello from effecord!" },
     });
   }).pipe(
-    Effect.catchTag("DiscordApiError", (err) =>
-      err.status === 403
-        ? Effect.logWarning("Missing permission to post in channel", { channelId })
-        : Effect.fail(err),
-    ),
+    Effect.catchTag("DiscordApiError", (err) => {
+      if (err.body.code === 10003) {
+        return Effect.logWarning("Channel no longer exists (code 10003)", { channelId });
+      }
+      if (err.status === 403) {
+        return Effect.logWarning("Missing permission to post in channel (HTTP 403)", { channelId });
+      }
+      return Effect.fail(err);
+    }),
   );
 ```
+
+## Custom Effect Services, `DiscordApiError` & `deferAnd` Error Boundaries
+
+On Cloudflare Workers, merge your own `Context.Service` layers with `DiscordRest.layerFetch` using `Layer.mergeAll` inside `WebFetchHandler.workerWithLayer`. When a slash command defers via `InteractionResponse.deferAnd(followupEffect)`, attach `Effect.catchTag("DiscordApiError", ...)` to `followupEffect` **inside** `deferAnd(...)`—not to the outer `SlashCommand.handle(...)`:
+
+```ts
+import { Context, Effect, Layer, Option, Redacted } from "effect";
+import {
+  InteractionFollowup,
+  InteractionResponse,
+  InteractionRouter,
+  SlashCommand,
+  WebFetchHandler,
+} from "effecord/interactions";
+import { DiscordRest } from "effecord/rest";
+
+interface WorkerEnv {
+  readonly DISCORD_PUBLIC_KEY: string;
+  readonly DISCORD_TOKEN: string;
+}
+
+class AuditLog extends Context.Service<
+  AuditLog,
+  { readonly record: (entry: string) => Effect.Effect<void> }
+>()("app/AuditLog") {}
+
+const auditLogLayer = Layer.succeed(AuditLog, {
+  record: (entry) => Effect.logInfo("Audit", { entry }),
+});
+
+const inspectChannel = SlashCommand.global("inspect", "Inspect the current channel").handle(
+  (ctx) => {
+    // GlobalCommandContext exposes ctx.channel: Option<Channel> and ctx.guildId: Option<GuildId>
+    // (there is no ctx.channelId property).
+    if (Option.isNone(ctx.channel)) {
+      return Effect.succeed(InteractionResponse.ephemeral("Run this command inside a channel."));
+    }
+
+    const channelId = ctx.channel.value.id;
+
+    // Errors from REST calls inside deferAnd MUST be caught on this inner Effect.
+    // Piping Effect.catchTag onto the outer SlashCommand.handle only catches pre-ACK errors.
+    const followupEffect = Effect.gen(function* () {
+      const rest = yield* DiscordRest;
+      const audit = yield* AuditLog;
+      const followup = InteractionFollowup.for(ctx);
+
+      const channel = yield* rest.channels.get({ channelId });
+      yield* audit.record(`inspected:${channel.id}`);
+
+      yield* followup.editOriginal({
+        content: `Channel ID: \`${channel.id}\``,
+      });
+    }).pipe(
+      Effect.catchTag("DiscordApiError", (err) => {
+        const followup = InteractionFollowup.for(ctx);
+        if (err.body.code === 10003) {
+          return followup.editOriginal({ content: "That channel no longer exists." });
+        }
+        if (err.status === 403) {
+          return followup.editOriginal({ content: "Missing permission to view this channel." });
+        }
+        return followup.editOriginal({ content: `Discord API error (${err.status}).` });
+      }),
+    );
+
+    return Effect.succeed(InteractionResponse.deferAnd(followupEffect, { ephemeral: true }));
+  },
+);
+
+const router = InteractionRouter.make({ commands: [inspectChannel] });
+
+export default WebFetchHandler.workerWithLayer({
+  publicKey: (env: WorkerEnv) => env.DISCORD_PUBLIC_KEY,
+  router,
+  layer: (env: WorkerEnv) =>
+    Layer.mergeAll(DiscordRest.layerFetch(Redacted.make(env.DISCORD_TOKEN)), auditLogLayer),
+});
+```
+
+### Common pitfalls
+
+- **`GlobalCommandContext` fields:** `SlashCommand.global` provides `ctx.channel: Option<Channel>` and `ctx.guildId: Option<GuildId>`—there is no `ctx.channelId`. Narrow with `Option.isNone` / `Option.match` instead of `yield* ctx.channel` (which fails with `NoSuchElementError` on `None`).
+- **`err.status` vs. `err.body.code`:** HTTP status codes (`403`, `404`, `429`) live on `err.status`, whereas Discord JSON error codes (`10003` Unknown Channel, `50013` Missing Permissions) live on `err.body.code`.
+- **Error boundary for `InteractionResponse.deferAnd`:** The outer `SlashCommand.handle(...)` only returns the initial ACK. Piping `Effect.catchTag("DiscordApiError", ...)` outside `deferAnd(...)` never catches failures from the post-ACK `followupEffect`—always pipe error recovery onto `followupEffect` inside `deferAnd(...)`.
 
 ### Static vs. Dynamic Validation
 
@@ -79,5 +172,5 @@ const sendGreeting = (channelId: ChannelId) =>
 
 ## Related Guides
 
-- See how services wire together in [Core & DiscordClient](/effecord/reference/core-and-client/).
-- Explore [Subpaths & Tree-Shaking](/effecord/architecture/subpaths-and-tree-shaking/) and [Library vs. Framework](/effecord/architecture/library-vs-framework/).
+- See how services wire together in [Core & DiscordClient](/effecord/reference/core-and-client/) and how to mock them in [Testing Bots & Commands](/effecord/guides/testing/).
+- Explore [Deferred Responses & File Uploads](/effecord/guides/deferred-followups-and-files/), [Subpaths & Tree-Shaking](/effecord/architecture/subpaths-and-tree-shaking/), and [Library vs. Framework](/effecord/architecture/library-vs-framework/).

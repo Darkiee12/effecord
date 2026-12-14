@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation
+    url: https://darkiee12.github.io/effecord/
+    about: Guides, Cloudflare Workers & Gateway quickstarts, and API reference.
+  - name: Context7 AI Docs
+    url: https://context7.com/darkiee12/effecord
+    about: Search effecord documentation or connect it to your coding agent via Context7 MCP.
