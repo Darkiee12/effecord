@@ -76,6 +76,76 @@ When building components from runtime arrays (where TypeScript cannot prove tupl
 
 Enforces Discord's `1..5` top-level component bound (`textDisplay`, `label`, `textInput`, `actionRow`, `addComponents`) at compile time, and converts directly into an interaction modal response via `.toResponse()`, `.toResponseResult()`, or `.toResponseEffect()` (`ModalValidationError`).
 
+## End-to-End Recipe: Button -> Modal -> Submit
+
+Wire a slash command that replies with a button, a button handler that opens a modal, and a modal submit handler that reads submitted fields and replies directly:
+
+```ts
+import { Effect, Option } from "effect";
+import { ModalBuilder, actionRow, primaryButton } from "effecord/builders";
+import {
+  Component,
+  InteractionResponse,
+  InteractionRouter,
+  Modal,
+  SlashCommand,
+} from "effecord/interactions";
+
+const feedbackCommand = SlashCommand.global("feedback", "Share product feedback").handle(() =>
+  Effect.succeed(
+    InteractionResponse.reply({
+      content: "Click the button below to open the feedback form.",
+      components: [
+        actionRow({
+          components: [primaryButton({ customId: "feedback:open", label: "Leave Feedback" })],
+        }),
+      ],
+    }),
+  ),
+);
+
+const openFeedbackButton = Component.button("feedback:open", () =>
+  Effect.succeed(
+    InteractionResponse.modal(
+      ModalBuilder.make({ customId: "feedback:submit", title: "Feedback" })
+        .textInput({
+          customId: "summary",
+          label: "Summary",
+          placeholder: "Short headline",
+          required: true,
+        })
+        .textInput({
+          customId: "details",
+          label: "Details",
+          style: 2,
+          placeholder: "What could we improve?",
+          required: true,
+        }),
+    ),
+  ),
+);
+
+const feedbackModal = Modal.submit("feedback:submit", (ctx) => {
+  const summary = Option.getOrElse(ctx.fields.getText("summary"), () => "(none)");
+  const details = Option.getOrElse(ctx.fields.getText("details"), () => "");
+  return Effect.succeed(
+    InteractionResponse.ephemeral(`Thanks for your feedback on **${summary}**!\n> ${details}`),
+  );
+});
+
+export const router = InteractionRouter.make({
+  commands: [feedbackCommand],
+  components: [openFeedbackButton],
+  modals: [feedbackModal],
+});
+```
+
+### Common Pitfalls
+
+- **No `Component.v2Button` or `{ actionRow }` object wrapper:** Import `actionRow` and `primaryButton` (or `secondaryButton` / `successButton` / `dangerButton`) from `effecord/builders`. `Component` in `effecord/interactions` only registers interaction routes (`Component.button`, `Component.select`).
+- **No `deferAnd` or `DiscordRest` needed for direct modal replies:** When replying immediately inside `Modal.submit`, return `Effect.succeed(InteractionResponse.ephemeral(...))` (or `.reply(...)`) directly. Only use `InteractionResponse.deferAnd` + `InteractionFollowup` when you need async work beyond Discord's 3-second ACK window.
+- **`ctx.fields.getText(customId)` returns `Option.Option<string>`:** Always unwrap it (e.g. with `Option.getOrElse`) before interpolating into a reply.
+
 ## Advanced API Reference
 
 For full signatures, modifier options, and validation error types, see:

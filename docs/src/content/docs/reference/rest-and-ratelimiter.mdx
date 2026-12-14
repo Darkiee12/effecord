@@ -22,7 +22,7 @@ import { DiscordRest } from "effecord/rest";
 
 const program = Effect.gen(function* () {
   const rest = yield* DiscordRest;
-  const me = yield* rest.users.getCurrent();
+  const me = yield* rest.users.getCurrent;
   yield* Effect.logInfo("Authenticated as", { username: me.username, id: me.id });
 });
 

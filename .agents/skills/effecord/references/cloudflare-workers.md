@@ -75,6 +75,84 @@ export default {
 };
 ```
 
+## Custom Effect Services, `DiscordApiError` & `deferAnd` Error Boundaries
+
+Merge custom `Context.Service` layers with `DiscordRest.layerFetch` using `Layer.mergeAll` in `WebFetchHandler.workerWithLayer`. Always pipe `Effect.catchTag("DiscordApiError", ...)` onto the `followupEffect` **inside** `InteractionResponse.deferAnd(...)`:
+
+```ts
+import { Context, Effect, Layer, Option, Redacted } from "effect";
+import {
+  InteractionFollowup,
+  InteractionResponse,
+  InteractionRouter,
+  SlashCommand,
+  WebFetchHandler,
+} from "effecord/interactions";
+import { DiscordRest } from "effecord/rest";
+
+interface WorkerEnv {
+  readonly DISCORD_PUBLIC_KEY: string;
+  readonly DISCORD_TOKEN: string;
+}
+
+class AuditLog extends Context.Service<
+  AuditLog,
+  { readonly record: (entry: string) => Effect.Effect<void> }
+>()("app/AuditLog") {}
+
+const auditLogLayer = Layer.succeed(AuditLog, {
+  record: (entry) => Effect.logInfo("Audit", { entry }),
+});
+
+const inspect = SlashCommand.global("inspect", "Inspect the current channel").handle((ctx) => {
+  // GlobalCommandContext has ctx.channel: Option<Channel> and ctx.guildId: Option<GuildId> (no ctx.channelId).
+  if (Option.isNone(ctx.channel)) {
+    return Effect.succeed(InteractionResponse.ephemeral("Run this command inside a channel."));
+  }
+
+  const channelId = ctx.channel.value.id;
+
+  const followupEffect = Effect.gen(function* () {
+    const rest = yield* DiscordRest;
+    const audit = yield* AuditLog;
+    const followup = InteractionFollowup.for(ctx);
+
+    const channel = yield* rest.channels.get({ channelId });
+    yield* audit.record(`inspected:${channel.id}`);
+
+    yield* followup.editOriginal({ content: `Channel ID: \`${channel.id}\`` });
+  }).pipe(
+    Effect.catchTag("DiscordApiError", (err) => {
+      const followup = InteractionFollowup.for(ctx);
+      if (err.body.code === 10003) {
+        return followup.editOriginal({ content: "Channel not found (code 10003)." });
+      }
+      if (err.status === 403) {
+        return followup.editOriginal({ content: "Missing permission to view channel." });
+      }
+      return followup.editOriginal({ content: `Discord API error (${err.status}).` });
+    }),
+  );
+
+  return Effect.succeed(InteractionResponse.deferAnd(followupEffect, { ephemeral: true }));
+});
+
+const router = InteractionRouter.make({ commands: [inspect] });
+
+export default WebFetchHandler.workerWithLayer({
+  publicKey: (env: WorkerEnv) => env.DISCORD_PUBLIC_KEY,
+  router,
+  layer: (env: WorkerEnv) =>
+    Layer.mergeAll(DiscordRest.layerFetch(Redacted.make(env.DISCORD_TOKEN)), auditLogLayer),
+});
+```
+
+### Common pitfalls
+
+- **`GlobalCommandContext` shape:** Exposes `ctx.channel: Option<Channel>` and `ctx.guildId: Option<GuildId>`—NOT `ctx.channelId`. Narrow with `Option.isNone` / `Option.match`; never `yield* ctx.channel` (fails with `NoSuchElementError` on `None`).
+- **`err.status` vs. `err.body.code`:** HTTP status codes (`403`, `404`, `429`) are on `err.status`; Discord JSON error codes (`10003` Unknown Channel, `50013` Missing Permissions) are on `err.body.code`.
+- **`deferAnd` error boundary:** Piping `Effect.catchTag("DiscordApiError", ...)` onto the outer `SlashCommand.handle(...)` only catches pre-ACK errors and never catches REST failures inside `InteractionResponse.deferAnd(followupEffect)`.
+
 ## `InteractionResponse` Methods
 
 Every router handler returns an `Effect` yielding one of these `InteractionResponse` helpers:

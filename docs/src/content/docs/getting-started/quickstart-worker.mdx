@@ -276,7 +276,7 @@ Then set **Interactions Endpoint URL** in the Discord Developer Portal to `https
 
 ## 3. Sync Commands
 
-Because a stateless Worker does not connect to the Gateway `READY` event, run a one-off deploy or CI script to register your slash commands. You do **not** need a `DISCORD_APPLICATION_ID` env var or Worker secret—`rest.application.getCurrent()` fetches the application ID automatically from `DISCORD_TOKEN`:
+Because a stateless Worker does not connect to the Gateway `READY` event, run a one-off deploy or CI script to register your slash commands. You do **not** need a `DISCORD_APPLICATION_ID` env var or Worker secret—`rest.application.getCurrent` fetches the application ID automatically from `DISCORD_TOKEN`:
 
 ```ts title="scripts/sync.ts"
 import { Effect, Redacted } from "effect";
@@ -286,7 +286,7 @@ import { router } from "../src/router.ts";
 
 const sync = Effect.gen(function* () {
   const rest = yield* DiscordRest;
-  const app = yield* rest.application.getCurrent();
+  const app = yield* rest.application.getCurrent;
   const result = yield* syncRouterGlobal(router, app.id);
 
   yield* Effect.logInfo("Global command sync finished", {

@@ -15,8 +15,8 @@ Scope commands with `SlashCommand.global`, `SlashCommand.guild`, or `SlashComman
 
 - **Option methods:** `.string`, `.integer`, `.number`, `.boolean`, `.user`, `.channel`, `.role`, `.mentionable`, `.attachment`
 - **Choices & bounds:** `.string`, `.integer`, and `.number` accept `choices: [{ name: "Low", value: "low" }, ...]` (plus `minLength`/`maxLength` or `minValue`/`maxValue`). Passing `{ required: true }` types the option as `T`; omitting it types the option as `Option.Option<T>`.
-- **Inline autocomplete:** attach an `autocomplete` handler directly on `.string`, `.integer`, or `.number` options.
-- **Subcommands:** compose modularly with `.subcommand(SlashSubcommand.make(...))` and `.group(SlashSubcommandGroup.make(...))` (end subcommand builders with `.build()`).
+- **Inline autocomplete:** attach an `autocomplete` handler directly on `.string`, `.integer`, or `.number` options, or register a standalone `Autocomplete.handle(commandName, ...)` route on `InteractionRouter`.
+- **Subcommands & groups:** compose modularly with `.subcommand(SlashSubcommand.make(...))` and `.subcommandGroup(SlashSubcommandGroup.make(...))` (call `.build()` only on the outer `SlashCommand` router, never on `SlashSubcommandGroup`).
 
 ### Context Menus
 
@@ -44,6 +44,84 @@ const router = InteractionRouter.make({
 ```
 
 `InteractionRouterInstance` exposes `dispatch`, `dispatchWithFollowup`, `globalDefinitions`, `guildDefinitions`, and `handleError`.
+
+## End-to-End Recipe: Subcommand Groups & Autocomplete
+
+Combine `SlashCommand.guild`, `SlashSubcommandGroup.make`, `SlashSubcommand.make<"guild">`, and `Autocomplete.handle` with `getSubcommand(ctx.data)` to build `/config settings set <key> <value>` and `/config settings get <key>` with live key autocomplete:
+
+```ts
+import { Effect, Option } from "effect";
+import {
+  Autocomplete,
+  InteractionResponse,
+  InteractionRouter,
+  SlashCommand,
+  SlashSubcommand,
+  SlashSubcommandGroup,
+  getSubcommand,
+} from "effecord/interactions";
+
+const CONFIG_KEYS = ["welcome_channel", "mod_log_channel", "prefix", "timezone"] as const;
+
+const setKey = SlashSubcommand.make<"guild">("set", "Set a guild config value")
+  .string("key", "Config key", { required: true, autocomplete: true })
+  .string("value", "New value", { required: true })
+  .handle((ctx, options) =>
+    Effect.succeed(
+      InteractionResponse.ephemeral(
+        `Updated \`${options.key}\` = \`${options.value}\` for guild \`${ctx.guildId}\`.`,
+      ),
+    ),
+  );
+
+const getKey = SlashSubcommand.make<"guild">("get", "Read a guild config value")
+  .string("key", "Config key", { required: true, autocomplete: true })
+  .handle((ctx, options) =>
+    Effect.succeed(
+      InteractionResponse.ephemeral(`Reading \`${options.key}\` for guild \`${ctx.guildId}\`.`),
+    ),
+  );
+
+const settingsGroup = SlashSubcommandGroup.make("settings", "Manage guild settings")
+  .subcommand(setKey)
+  .subcommand(getKey);
+
+const configCommand = SlashCommand.guild("config", "Manage guild configuration")
+  .subcommandGroup(settingsGroup)
+  .build();
+
+const configAutocomplete = Autocomplete.handle("config", (ctx) => {
+  const sub = getSubcommand(ctx.data);
+  const activeSubcommand = Option.map(sub, (s) => s.name);
+  const choices = Option.match(ctx.focused, {
+    onNone: () => [],
+    onSome: (f) => {
+      if (f.name !== "key") {
+        return [];
+      }
+      const query = String(f.value).toLowerCase();
+      return CONFIG_KEYS.filter((k) => k.toLowerCase().includes(query)).map((k) => ({
+        name: Option.isSome(activeSubcommand) ? `${activeSubcommand.value}: ${k}` : k,
+        value: k,
+      }));
+    },
+  });
+
+  return Effect.succeed(InteractionResponse.autocomplete(choices));
+});
+
+export const router = InteractionRouter.make({
+  commands: [configCommand],
+  autocompletes: [configAutocomplete],
+});
+```
+
+### Common Pitfalls
+
+- **Never call `.build()` on `SlashSubcommandGroup`:** `SlashSubcommandGroup` has no `.build()` method — pass it directly to `.subcommandGroup(...)` and call `.build()` **only** on the outer `SlashCommand` router.
+- **Bind guild subcommand scope with `SlashSubcommand.make<"guild">(...)`:** `SlashSubcommand.make(...)` defaults to `"global"` scope, which TypeScript rejects inside `SlashCommand.guild(...)`.
+- **Required options are `T`, not `Option.Option<T>`:** Because `key` has `{ required: true }`, `options.key` is already `string` — do not wrap it in `Option.getOrElse`.
+- **Filter autocomplete on `f.value`, not `f.name`:** On `FocusedCommandOption`, `f.name` is the option's name (`"key"`) while `f.value` is the user's typed input. Use `getSubcommand(ctx.data)` from `effecord/interactions` to inspect `{ group, name, options }` for the active subcommand path.
 
 ## Responses & Followups
 

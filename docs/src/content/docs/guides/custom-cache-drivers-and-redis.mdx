@@ -5,19 +5,30 @@ description: Back DiscordCache and ShardStateStore with Redis (Bun.redis, ioredi
 
 effecord decouples cache semantics (`DiscordCache`, `DiscordCacheSettings`) from physical storage (`DiscordCacheDrivers`), letting you swap in Redis or a custom store without changing a single line of bot logic.
 
-## Redis-Backed `DiscordCache`
+## Multi-Shard Bun + Redis Cache + `ShardStateStore.redis`
 
-`redisCacheDriversLayer` accepts any client satisfying `RedisClientLike` (`hget`, `hset`, `hdel`, `hgetall`, `del`, `sadd`, `srem`, `smembers`, optional `pexpire`)—including `Bun.redis`, `ioredis`, `node-redis`, and `@upstash/redis`—with zero bundled Redis dependencies.
+`redisCacheDriversLayer` accepts any client satisfying `RedisClientLike` (`hget`, `hset`, `hdel`, `hgetall`, `del`, `sadd`, `srem`, `smembers`, optional `pexpire`)—including `Bun.redis`, `ioredis`, `node-redis`, and `@upstash/redis`—with zero bundled Redis dependencies. Pair it with `ShardStateStore.redis` so shards resume across deploys instead of re-identifying.
 
 ```ts
-import { Layer, Redacted } from "effect";
+import { Effect, Layer, Option, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { DiscordClient, GatewayIntentBitSet, ShardStateStore } from "effecord";
-import { DiscordCache, DiscordCacheSettings, redisCacheDriversLayer } from "effecord/cache";
+import {
+  DiscordClient,
+  DiscordGateway,
+  GatewayEventBitSet,
+  GatewayIntentBitSet,
+  ShardStateStore,
+} from "effecord";
+import {
+  DiscordCache,
+  DiscordCacheSettings,
+  redisCacheDriversLayer,
+  type CacheOptions,
+} from "effecord/cache";
 
-const cacheOptions = {
+const cacheOptions: CacheOptions = {
   defaultGuild: {
-    messages: { maxEntries: 100, ttl: "15 minutes" as const },
+    messages: { maxEntries: 100, ttl: "15 minutes" },
     presences: false,
   },
 };
@@ -25,7 +36,11 @@ const cacheOptions = {
 const baseClient = DiscordClient.layer({
   token: Redacted.make(process.env.DISCORD_TOKEN ?? ""),
   intents: GatewayIntentBitSet.of("Guilds", "GuildMessages"),
-  shardState: ShardStateStore.redis(Bun.redis),
+  shardCount: 4,
+  shardRange: { start: 0, end: 2 },
+  shardState: ShardStateStore.redis(Bun.redis, { keyPrefix: "mybot:shard:" }),
+  // Include "Ready" so gateway.handleEvent("Ready", ...) receives dispatches.
+  eventTypes: GatewayEventBitSet.of("Ready", "MessageCreate", "InteractionCreate"),
 });
 
 const redisCache = DiscordCache.layerWithDrivers(cacheOptions).pipe(
@@ -37,7 +52,45 @@ const live = redisCache.pipe(
   Layer.provideMerge(baseClient),
   Layer.provide(FetchHttpClient.layer),
 );
+
+const bot = Effect.gen(function* () {
+  const gateway = yield* DiscordGateway;
+  const cache = yield* DiscordCache;
+
+  const onReady = gateway.handleEvent("Ready", ({ shardId, data }) =>
+    Effect.logInfo("Shard ready", { shardId, user: data.user.username }),
+  );
+
+  const onMessage = gateway.handleEvent("MessageCreate", ({ data: message }) =>
+    Option.match(Option.fromUndefinedOr(message.guildId), {
+      onNone: () => Effect.void,
+      // Because GuildCreate is filtered out of eventTypes above, use readThrough
+      // to fall back to REST on cache misses and populate Redis.
+      onSome: (guildId) =>
+        cache.readThrough.getGuild(guildId).pipe(
+          Effect.flatMap((guild) =>
+            Effect.logInfo("Handled guild message", { guild: guild.name, messageId: message.id }),
+          ),
+          Effect.catch((error) => Effect.logWarning("Guild lookup failed", { error })),
+        ),
+    }),
+  );
+
+  yield* Effect.all([onReady, onMessage], { concurrency: "unbounded" });
+});
+
+await Effect.runPromise(DiscordClient.supervise(bot).pipe(Effect.provide(live)));
 ```
+
+:::caution[Include `"Ready"` in `eventTypes` when subscribing to `Ready`]
+Internally, shards always decode `READY` and `RESUMED` frames to persist session resume state in `ShardStateStore`, **but downstream event listeners only receive events enabled in `eventTypes`**. If you omit `"Ready"` from `GatewayEventBitSet.of(...)`, `gateway.handleEvent("Ready", ...)` silently never runs.
+:::
+
+### Common pitfalls
+
+- **Wiring `DiscordCache.layerWithDrivers` with Redis:** `redisCacheDriversLayer` requires `DiscordCacheSettings`. Provide `redisCacheDriversLayer(Bun.redis, { keyPrefix })` first, then `DiscordCacheSettings.layer(cacheOptions)`, then `Layer.provideMerge(baseClient)` (so `DiscordConfig`, `DiscordRest`, and `DiscordGateway` stay in the output), and finally `Layer.provide(FetchHttpClient.layer)`.
+- **Providing layers to `Effect.runPromise`:** Pipe `Effect.provide(live)` **inside** `Effect.runPromise(DiscordClient.supervise(bot).pipe(Effect.provide(live)))`—never onto the `Promise` returned by `Effect.runPromise(...)`.
+- **Cache staleness with narrow `eventTypes`:** Dropping cache-populating dispatches (such as `GuildCreate`, `GuildUpdate`, or `ChannelCreate`) via `eventTypes` leaves those Redis stores empty unless you either widen `eventTypes` or read through REST with `cache.readThrough.getGuild`, `cache.readThrough.getChannel`, or `cache.readThrough.getUser`.
 
 ## Writing a Custom `CacheDriver`
 
