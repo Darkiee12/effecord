@@ -172,7 +172,7 @@ effecord is a modular, type-safe Discord v10 library built on Effect that runs i
           const bot = handleGatewayInteractions(router);
           await DiscordClient.run(bot, {
             intents: GatewayIntentBitSet.of("Guilds"),
-            events: GatewayEventBitSet.of("InteractionCreate"),
+            eventTypes: GatewayEventBitSet.of("InteractionCreate"),
           });
           ```
         </TabItem>

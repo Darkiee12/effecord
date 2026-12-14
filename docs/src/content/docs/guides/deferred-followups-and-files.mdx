@@ -9,7 +9,7 @@ Discord requires every interaction to be acknowledged within **3 seconds**. For 
 
 `InteractionResponse.deferAnd(effect, options?)` pairs an immediate `DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE` ACK with a post-ACK Effect:
 
-- On **Cloudflare Workers**, `WebFetchHandler.worker` returns the HTTP `200` ACK immediately and registers `effect` with `ctx.waitUntil(...)`.
+- On **Cloudflare Workers**, `WebFetchHandler.workerWithLayer` returns the HTTP `200` ACK immediately and registers `effect` with `ctx.waitUntil(...)`.
 - On **Gateway bots**, `handleGatewayInteractions` sends the REST ACK first, then runs `effect` strictly after the ACK succeeds.
 
 ```ts

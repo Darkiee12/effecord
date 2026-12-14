@@ -4,5 +4,12 @@
   "folders": ["docs/src/content/docs", ".agents/skills/effecord"],
   "excludeFolders": ["docs/src/content/docs/api", "bench", "test", "typetest"],
   "url": "https://context7.com/darkiee12/effecord",
-  "public_key": "pk_3s361iy2wNPKNVNKPGadw"
+  "public_key": "pk_3s361iy2wNPKNVNKPGadw",
+  "rules": [
+    "effecord targets Effect v4 (effect ^4.1.7): use Context.Service, Layer, Schema, Effect.gen, and Data.TaggedError\u2014never Effect v3 or discord.js patterns.",
+    "For Cloudflare Workers, import granular subpaths (effecord/interactions, effecord/interactions/fast, effecord/rest, effecord/builders) and never import effecord/gateway or effecord/cache.",
+    "Use WebFetchHandler.worker only for service-free routers (R = never); use WebFetchHandler.workerWithLayer({ publicKey, router, codec: fastInteractionCodec, layer }) whenever handlers require DiscordRest (such as deferred followups) or custom Effect services.",
+    "syncRouterGlobal and syncRouterGuild return an Effect (run with Effect.runPromise and DiscordRest.layerFetch); fetch app.id via rest.application.getCurrent() instead of requiring a DISCORD_APPLICATION_ID env var.",
+    "For pre-decode Gateway event filtering in DiscordClient.run or DiscordConfig, use the `eventTypes` option (not `events`)."
+  ]
 }
