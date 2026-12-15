@@ -1001,39 +1001,45 @@ test("ignores untrusted resume_gateway_url from READY and reconnects to initial 
 });
 
 test("rejects sibling public-suffix and IPv4 resumeUrl values for custom gateway origins", async () => {
-  for (const [baseUrl, siblingUrl] of [
-    ["wss://mybot.fly.dev/", "wss://evil.fly.dev/"],
-    ["wss://127.0.0.1:8443/", "wss://192.0.0.1:8443/"],
-  ] as const) {
-    await run(
-      Effect.gen(function* () {
-        const store = yield* ShardStateStore;
-        const gateway = yield* makeMockGateway;
+  await Promise.all(
+    (
+      [
+        ["wss://mybot.fly.dev/", "wss://evil.fly.dev/"],
+        ["wss://127.0.0.1:8443/", "wss://192.0.0.1:8443/"],
+      ] as const
+    ).map(([baseUrl, siblingUrl]) =>
+      run(
+        Effect.gen(function* () {
+          const store = yield* ShardStateStore;
+          const gateway = yield* makeMockGateway;
+          const parsedSiblingUrl = yield* Schema.decodeEffect(GatewayUrl)(siblingUrl);
+          const parsedBaseUrl = yield* Schema.decodeEffect(GatewayUrl)(baseUrl);
 
-        yield* store.set(0, {
-          sessionId: Redacted.make("stale-session"),
-          resumeUrl: Schema.decodeSync(GatewayUrl)(siblingUrl),
-          sequence: 12,
-        });
+          yield* store.set(0, {
+            sessionId: Redacted.make("stale-session"),
+            resumeUrl: parsedSiblingUrl,
+            sequence: 12,
+          });
 
-        yield* startShard({
-          id: 0,
-          count: 2,
-          url: Schema.decodeSync(GatewayUrl)(baseUrl),
-          token: Redacted.make("shard-test-token"),
-          intents: GatewayIntentBitSet.of("Guilds", "GuildMessages"),
-          compression: "none",
-          identify: (write) => write,
-          onEvent: () => Effect.void,
-          onDecodeError: () => Effect.void,
-        }).pipe(Effect.provide(gateway.layer));
+          yield* startShard({
+            id: 0,
+            count: 2,
+            url: parsedBaseUrl,
+            token: Redacted.make("shard-test-token"),
+            intents: GatewayIntentBitSet.of("Guilds", "GuildMessages"),
+            compression: "none",
+            identify: (write) => write,
+            onEvent: () => Effect.void,
+            onDecodeError: () => Effect.void,
+          }).pipe(Effect.provide(gateway.layer));
 
-        const first = yield* Queue.take(gateway.connections);
-        expect(first.url).toBe(`${baseUrl}${gatewayQuery}`);
-        yield* first.receive(hello);
-        expect(yield* Queue.take(first.sent)).toEqual(identify);
-        expect(yield* store.get(0)).toEqual(Option.none());
-      }),
-    );
-  }
+          const first = yield* Queue.take(gateway.connections);
+          expect(first.url).toBe(`${baseUrl}${gatewayQuery}`);
+          yield* first.receive(hello);
+          expect(yield* Queue.take(first.sent)).toEqual(identify);
+          expect(yield* store.get(0)).toEqual(Option.none());
+        }),
+      ),
+    ),
+  );
 });

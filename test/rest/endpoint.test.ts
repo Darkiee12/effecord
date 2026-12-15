@@ -782,14 +782,18 @@ test("renderPath percent-encodes exact dot-segments and Route.buildEffect reject
 
   expect(singleDot.path).toBe("/guilds/%2E/members/123");
 
-  for (const dotSegment of [".", ".."]) {
-    const exit = await Effect.runPromiseExit(
-      Route.buildEffect(Route.named("GuildMember", TestRoutes.GuildMember), {
-        guildId: dotSegment,
-        userId: "123",
-      }),
-    );
+  const dotExits = await Promise.all(
+    [".", ".."].map((dotSegment) =>
+      Effect.runPromiseExit(
+        Route.buildEffect(Route.named("GuildMember", TestRoutes.GuildMember), {
+          guildId: dotSegment,
+          userId: "123",
+        }),
+      ),
+    ),
+  );
 
+  for (const exit of dotExits) {
     expect(Exit.isFailure(exit)).toBe(true);
   }
 

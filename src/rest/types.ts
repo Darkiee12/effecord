@@ -1,4 +1,4 @@
-import { Array as Arr, Data, Effect, Match, Option, Redacted, Schema } from "effect";
+import { Array as Arr, Data, Effect, Match, Option, Predicate, Redacted, Schema } from "effect";
 
 export const HttpMethod = Schema.Literals(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 
@@ -225,7 +225,7 @@ const buildEffect = <const Name extends string, const D extends NamedRoute<Name>
     const encoded = yield* Schema.encodeEffect(route.params)(params);
 
     for (const value of Object.values(encoded)) {
-      if (typeof value === "string") {
+      if (Predicate.isString(value)) {
         yield* decodeNonDotSegment(value);
       }
     }

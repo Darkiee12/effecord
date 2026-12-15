@@ -595,6 +595,7 @@ describe("Ed25519 interaction signature verification", () => {
 
   test("readBoundedRequestBody accepts cross-realm ArrayBufferView chunks and internal helpers do not leak from barrel", async () => {
     const view = new Int8Array(new TextEncoder().encode("hello-world").buffer);
+
     const stream = new ReadableStream({
       start(controller) {
         controller.enqueue(view);

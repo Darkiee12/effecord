@@ -224,8 +224,8 @@ export const validateSignatureHeaders = (
     return { signature, timestamp };
   });
 
-const toUint8Array = (value: unknown): Uint8Array =>
-  ArrayBuffer.isView(value)
+const toUint8Array = (value: ArrayBufferView | undefined): Uint8Array =>
+  value !== undefined && ArrayBuffer.isView(value)
     ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
     : new Uint8Array(0);
 
@@ -248,7 +248,7 @@ const concatChunks = (chunks: ReadonlyArray<Uint8Array>, totalBytes: number): Ui
 };
 
 interface BodyStreamReader {
-  read(): Promise<{ readonly done: boolean; readonly value?: unknown }>;
+  read(): Promise<{ readonly done: boolean; readonly value?: ArrayBufferView | undefined }>;
   cancel(): Promise<void>;
   releaseLock(): void;
 }
