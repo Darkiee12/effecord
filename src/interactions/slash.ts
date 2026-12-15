@@ -283,6 +283,10 @@ export type NumberFocusedOption = Extract<
 
 /**
  * Context delivered to an inline option `.autocomplete(...)` handler.
+ *
+ * Note: `InlineAutocompleteContext` is scope-agnostic, so `guildId`, `user`,
+ * `channel`, and `member` are always `Option.Option<...>` even when attached
+ * to a `SlashCommand.guild(...)` or `SlashSubcommand.make<"guild">(...)`.
  */
 export interface InlineAutocompleteContext<
   Focused extends FocusedCommandOption = FocusedCommandOption,

@@ -67,6 +67,10 @@ export interface PermissionRole {
 export interface BasePermissionsInput {
   readonly guildId: GuildId;
   readonly ownerId: UserId;
+  /**
+   * Full guild role list (e.g. `guild.roles`, including the `@everyone` role whose `id === guildId`).
+   * Do not pre-filter this array to `memberRoleIds`, or `@everyone` permissions will be omitted.
+   */
   readonly roles: ReadonlyArray<PermissionRole>;
   readonly memberRoleIds: ReadonlyArray<RoleId>;
   readonly userId: UserId;

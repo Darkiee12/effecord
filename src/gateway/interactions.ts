@@ -1,4 +1,4 @@
-import { Clock, Effect, Option, Stream } from "effect";
+import { Clock, Effect, Option, type Predicate, Stream } from "effect";
 
 import {
   type InteractionOutcome,
@@ -7,14 +7,30 @@ import {
   withInteractionSpan,
 } from "#interactions/observability";
 import type { InteractionRouterInstance } from "#interactions/router";
+import type { ContextualInteraction } from "#model/interaction";
 import { DiscordRest } from "#rest/client";
 import { DiscordGateway } from "./client";
+
+/**
+ * Options for filtering Gateway `InteractionCreate` payloads before they are dispatched by `handleGatewayInteractions`.
+ */
+export interface HandleGatewayInteractionsOptions {
+  /**
+   * Optional predicate evaluated on each decoded `ContextualInteraction` before dispatch.
+   * Returning `false` skips the interaction before routing, `router.handleError`, spans, and metrics—
+   * useful when partitioning interactions between `handleGatewayInteractions` and a collector such as `awaitMessageComponent`.
+   */
+  readonly filter?: Predicate.Predicate<ContextualInteraction>;
+}
 
 /**
  * Subscribe to Gateway `InteractionCreate` events and dispatch each interaction through `router`,
  * sending the immediate response via `DiscordRest`, running any deferred followup strictly after ACK,
  * routing typed failures to `router.handleError`, and catching defects per interaction so one failing
  * handler cannot terminate the stream.
+ *
+ * Pass `options.filter` to exclude specific interactions (for example, temporary collector component
+ * prefixes handled by `awaitMessageComponent`) before dispatch, error handling, spans, and metrics.
  */
 export const handleGatewayInteractions = <
   CmdE = never,
@@ -40,12 +56,21 @@ export const handleGatewayInteractions = <
     ErrE,
     ErrR
   >,
+  options?: HandleGatewayInteractionsOptions,
 ): Effect.Effect<void, ErrE, DiscordGateway | DiscordRest | CmdR | CompR | ModalR | AutoR | ErrR> =>
   Effect.gen(function* () {
     const gateway = yield* DiscordGateway;
     const rest = yield* DiscordRest;
+    const filter = Option.fromUndefinedOr(options?.filter);
 
-    return yield* gateway.fromEvent("InteractionCreate").pipe(
+    const stream = gateway.fromEvent("InteractionCreate");
+
+    const filteredStream = Option.match(filter, {
+      onNone: () => stream,
+      onSome: (predicate) => Stream.filter(stream, (event) => predicate(event.data)),
+    });
+
+    return yield* filteredStream.pipe(
       Stream.mapEffect(
         (event) =>
           Effect.gen(function* () {

@@ -744,81 +744,88 @@ describe("Command context narrowing and router dispatch", () => {
     ]);
   });
 
-  test("handleGatewayInteractions listens on InteractionCreate and responds via rest.interactions.createResponse", async () => {
-    const token = Redacted.make("gateway-router-token");
-    const hello = { op: Op.Hello, d: { heartbeat_interval: 40_000 } };
+  const setupGatewayRouterEnv = (tokenValue: string) =>
+    Effect.gen(function* () {
+      const token = Redacted.make(tokenValue);
+      const hello = { op: Op.Hello, d: { heartbeat_interval: 40_000 } };
+      const mock = yield* makeMockGateway;
+      const responseSent = yield* Deferred.make<void>();
 
+      const seenCalls: Array<{
+        url: string;
+        auth: Option.Option<string>;
+        payload: Schema.Json;
+      }> = [];
+
+      const http = HttpClient.make((request) =>
+        Effect.gen(function* () {
+          const url = Option.getOrThrow(HttpClientRequest.toUrl(request)).toString();
+
+          if (url.endsWith("/gateway/bot")) {
+            return HttpClientResponse.fromWeb(
+              request,
+              Response.json({
+                url: "wss://gateway.discord.test/",
+                shards: 1,
+                session_start_limit: {
+                  total: 1_000,
+                  remaining: 1_000,
+                  reset_after: 900_000,
+                  max_concurrency: 1,
+                },
+              }),
+            );
+          }
+
+          const payload = Predicate.isTagged(request.body, "Uint8Array")
+            ? decodeJson(new TextDecoder().decode(request.body.body))
+            : null;
+
+          seenCalls.push({
+            url,
+            auth: Option.fromUndefinedOr(request.headers["authorization"]),
+            payload,
+          });
+
+          yield* Deferred.succeed(responseSent, undefined);
+
+          return HttpClientResponse.fromWeb(request, new Response(null, { status: 204 }));
+        }),
+      );
+
+      const restLayer = DiscordRest.layer(token).pipe(
+        Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+      );
+
+      const gatewayLayer = DiscordGateway.layerWithDependencies.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            DiscordConfig.layer({ token }),
+            restLayer,
+            mock.layer,
+            MemoryShardStateStore,
+          ),
+        ),
+      );
+
+      const services = yield* Layer.build(Layer.merge(restLayer, gatewayLayer));
+      const socket = yield* Queue.take(mock.connections);
+      yield* socket.receive(hello);
+      yield* Queue.take(socket.sent);
+      yield* socket.receive({ op: Op.Dispatch, t: "READY", s: 1, d: gatewayReady });
+
+      return { services, socket, seenCalls, responseSent };
+    });
+
+  test("handleGatewayInteractions listens on InteractionCreate and responds via rest.interactions.createResponse", async () => {
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const mock = yield* makeMockGateway;
-          const responseSent = yield* Deferred.make<void>();
+          const { services, socket, seenCalls, responseSent } =
+            yield* setupGatewayRouterEnv("gateway-router-token");
+
           const errorLogged = yield* Deferred.make<void>();
-
-          const seenCalls: Array<{
-            url: string;
-            auth: Option.Option<string>;
-            payload: Schema.Json;
-          }> = [];
-
           const seenErrors: Array<string> = [];
-
-          const http = HttpClient.make((request) =>
-            Effect.gen(function* () {
-              const url = Option.getOrThrow(HttpClientRequest.toUrl(request)).toString();
-
-              if (url.endsWith("/gateway/bot")) {
-                return HttpClientResponse.fromWeb(
-                  request,
-                  Response.json({
-                    url: "wss://gateway.discord.test/",
-                    shards: 1,
-                    session_start_limit: {
-                      total: 1_000,
-                      remaining: 1_000,
-                      reset_after: 900_000,
-                      max_concurrency: 1,
-                    },
-                  }),
-                );
-              }
-
-              const payload = Predicate.isTagged(request.body, "Uint8Array")
-                ? decodeJson(new TextDecoder().decode(request.body.body))
-                : null;
-
-              seenCalls.push({
-                url,
-                auth: Option.fromUndefinedOr(request.headers["authorization"]),
-                payload,
-              });
-
-              yield* Deferred.succeed(responseSent, undefined);
-
-              return HttpClientResponse.fromWeb(request, new Response(null, { status: 204 }));
-            }),
-          );
-
-          const restLayer = DiscordRest.layer(token).pipe(
-            Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
-          );
-
-          const gatewayLayer = DiscordGateway.layerWithDependencies.pipe(
-            Layer.provide(
-              Layer.mergeAll(
-                DiscordConfig.layer({ token }),
-                restLayer,
-                mock.layer,
-                MemoryShardStateStore,
-              ),
-            ),
-          );
-
-          const services = yield* Layer.build(Layer.merge(restLayer, gatewayLayer));
-          const socket = yield* Queue.take(mock.connections);
-          yield* socket.receive(hello);
-          yield* Queue.take(socket.sent);
-          yield* socket.receive({ op: Op.Dispatch, t: "READY", s: 1, d: gatewayReady });
 
           const router = InteractionRouter.make({
             commands: [
@@ -876,6 +883,114 @@ describe("Command context narrowing and router dispatch", () => {
           ]);
         }),
       ).pipe(Effect.provide(TestClock.layer())),
+    );
+  });
+
+  test("handleGatewayInteractions skips interactions excluded by options.filter before dispatch, onError, spans, and metrics", async () => {
+    const recordedSpans: Array<Tracer.Span> = [];
+
+    const testTracer = Tracer.make({
+      span(options) {
+        const span = Tracer.nativeTracer.span(options);
+        recordedSpans.push(span);
+
+        return span;
+      },
+    });
+
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { services, socket, seenCalls, responseSent } =
+            yield* setupGatewayRouterEnv("gateway-filter-token");
+
+          const seenErrors: Array<string> = [];
+
+          const router = InteractionRouter.make({
+            commands: [
+              Command.guild({
+                definition: { name: "wave", description: "Wave in guild" },
+                handler: () =>
+                  Effect.succeed({
+                    type: InteractionCallbackType.enums.ChannelMessageWithSource,
+                    data: { content: "hi" },
+                  }),
+              }),
+            ],
+            onError: (error) =>
+              Effect.sync(() => {
+                seenErrors.push(error._tag);
+              }),
+          });
+
+          const listenerFiber = yield* handleGatewayInteractions(router, {
+            filter: (interaction) =>
+              !("name" in interaction.data && interaction.data.name === "collector-ignored"),
+          }).pipe(Effect.provide(services), Effect.forkChild);
+
+          yield* TestClock.adjust(0);
+
+          yield* socket.receive({
+            op: Op.Dispatch,
+            t: "INTERACTION_CREATE",
+            s: 2,
+            d: guildCommandWire("collector-ignored"),
+          });
+
+          yield* socket.receive({
+            op: Op.Dispatch,
+            t: "INTERACTION_CREATE",
+            s: 3,
+            d: guildCommandWire("wave"),
+          });
+
+          yield* Deferred.await(responseSent);
+          yield* TestClock.adjust(0);
+          yield* Fiber.interrupt(listenerFiber);
+
+          const gatewaySpans = recordedSpans.filter(
+            (span) => span.name === "effecord.interaction.gateway",
+          );
+
+          const okCount = yield* Metric.value(
+            Metric.withAttributes(InteractionMetrics.total, {
+              transport: "gateway",
+              type: "application_command",
+              outcome: "ok",
+            }),
+          );
+
+          const errorCount = yield* Metric.value(
+            Metric.withAttributes(InteractionMetrics.total, {
+              transport: "gateway",
+              type: "application_command",
+              outcome: "error",
+            }),
+          );
+
+          const durationState = yield* Metric.value(
+            Metric.withAttributes(InteractionMetrics.durationMs, {
+              transport: "gateway",
+              type: "application_command",
+            }),
+          );
+
+          expect(seenErrors).toEqual([]);
+          expect(seenCalls.map((call) => call.url)).toEqual([
+            `${DISCORD_API_URL}/interactions/900000000000000001/guild-cmd-token/callback`,
+          ]);
+          expect(
+            gatewaySpans.map((span) => span.attributes.get("discord.interaction.target")),
+          ).toEqual(["wave"]);
+          expect(okCount.count).toBe(1);
+          expect(errorCount.count).toBe(0);
+          expect(durationState.count).toBe(1);
+        }),
+      ).pipe(
+        Effect.provide(TestClock.layer()),
+        Effect.provideService(Tracer.Tracer, testTracer),
+        Effect.provideService(Metric.MetricRegistry, new Map()),
+      ),
     );
   });
 

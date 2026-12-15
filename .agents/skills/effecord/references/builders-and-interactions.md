@@ -197,7 +197,8 @@ yield* sendInteractionResponse(
 ### Router Handler `ctx` Properties
 
 - **`GlobalCommandContext`**: `ctx.user` (`User`), `ctx.guildId` (`Option<GuildId>`), `ctx.channel` (`Option<Channel>`), `ctx.member` (`Option<GuildMember>`), `ctx.interaction`, `ctx.data`, `ctx.appCan(perm)`.
-- **`GuildCommandContext`** (`SlashCommand.guild`): `ctx.guildId` (`GuildId`), `ctx.member` (`GuildMember`), `ctx.user` (`User`), `ctx.channel` (`GuildMessageChannel`).
+- **`GuildCommandContext`** (`SlashCommand.guild`): `ctx.guildId` (`GuildId`), `ctx.member` (`GuildMember`, with `ctx.member.roles: ReadonlyArray<RoleId>`), `ctx.user` (`User`), `ctx.channel` (`GuildMessageChannel`).
+- **`InlineAutocompleteContext`** (inline `autocomplete: (ctx) => ...` on `.string`/`.integer`/`.number`): `ctx.focused` (non-`Option`), `ctx.value`, plus `ctx.guildId`/`ctx.user`/`ctx.channel`/`ctx.member` (all `Option.Option<...>` even on `SlashCommand.guild` / `SlashSubcommand.make<"guild">`).
 - **`ButtonComponentContext`** (`Component.button`): `ctx.data.customId`, `ctx.message` (`Message`), `ctx.user`/`ctx.guildId`/`ctx.channel`/`ctx.member` (all `Option`).
 - **`SelectComponentContext`** (`Component.select` — handles all select types: string, user, role, channel, mentionable; there is no `Component.stringSelect`): `ctx.data.customId`, `ctx.data.values` (`readonly (string | Snowflake)[]` — narrow `typeof val === "string"` for string selects), `ctx.message`, `ctx.user`/`ctx.guildId`/`ctx.channel`/`ctx.member` (all `Option`). Handlers must return an `Effect` (e.g. `Effect.succeed(InteractionResponse.updateMessage(...))`).
 - **`ModalSubmitContext`** (`Modal.submit`): `ctx.data.customId`, `ctx.fields` (`ModalFields`), `ctx.message`/`ctx.user`/`ctx.guildId`/`ctx.channel`/`ctx.member` (all `Option`).
@@ -229,7 +230,7 @@ import {
   textDisplay,
   thumbnail,
 } from "effecord/builders";
-import { Component, InteractionResponse } from "effecord/interactions";
+import { Component, InteractionResponse, SlashCommand } from "effecord/interactions";
 
 const renderTicketCard = (status: string) =>
   MessageBuilder.empty()
@@ -257,6 +258,11 @@ const renderTicketCard = (status: string) =>
         ],
       }),
     );
+
+const ticketCommand = SlashCommand.global("ticket", "Show ticket card").handle(() =>
+  // Pass MessageBuilder to replyMessage (not reply)
+  Effect.succeed(InteractionResponse.replyMessage(renderTicketCard("open"))),
+);
 
 const ticketStatusSelect = Component.select("ticket:status", (ctx) => {
   const raw = ctx.data.values[0];

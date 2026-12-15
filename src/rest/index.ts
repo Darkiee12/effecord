@@ -43,6 +43,7 @@ export {
   DISCORD_API_URL,
   DiscordRest,
   InvalidRestOptionsError,
+  type AuthScheme,
   type DiscordRestOptions,
   type MessageUpload,
   type RestExecutorOptions,

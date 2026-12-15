@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-15
+
+### Added
+
+- **Gateway Interaction Filtering (`effecord/gateway`)**:
+  - Exported `HandleGatewayInteractionsOptions` and added an optional `options?: { readonly filter?: Predicate.Predicate<ContextualInteraction> }` parameter to `handleGatewayInteractions(router, options?)`. Filtered interactions skip routing, `router.handleError`, spans, and `InteractionMetrics` error counts, making it easy to exclude component interactions claimed by `awaitMessageComponent` or collectors without coupling the router to collector state.
+- **OAuth2 Bearer Auth (`effecord/rest`)**:
+  - Exported `AuthScheme` (`"Bot" | "Bearer"`) and added `authScheme?: AuthScheme` (default `"Bot"`) to `RestExecutorOptions` and `DiscordRestOptions`, enabling typed `rest.users.getCurrent` and `rest.users.listGuilds` calls for OAuth2 dashboard flows.
+  - Added `DiscordRest.layerBearer(token, options?)` and `DiscordRest.layerFetchBearer(token, options?)` convenience constructors that send `Authorization: Bearer <token>` and default to `DiscordRateLimitCoordinator.noop` so per-user OAuth2 requests do not contend with the bot's 50 req/s global bucket.
+- **Multi-Process REST Rate-Limit Proxy Bypass (`effecord/rest`)**:
+  - Exported `noopCoordinator` and `DiscordRateLimitCoordinator.noop`, plus `bypassRateLimiter?: boolean` on `DiscordRestOptions` (handled by `DiscordRest.layer`, `layerFetch`, `layerConfig`, and `layerWithCoordinator`), allowing multi-process deployments behind a shared REST proxy (`baseUrl`) to skip duplicate local queuing and invalid-request tracking.
+- **Cache Enumeration & Read-Through (`effecord/cache`)**:
+  - Added `DiscordCache.listGuilds()` and `DiscordCache.getChannels(guildId)` for enumerating cached guilds and per-guild channels without breaking existing `DiscordCacheDrivers`.
+  - Added `DiscordCache.readThrough.getMember(guildId, userId)` and `DiscordCache.readThrough.getRoles(guildId)` with single-flight coalescing and automatic invalidation on Gateway member, role, and guild updates.
+
+### Performance
+
+- **Smaller Published Declarations (`effecord/rest`)**:
+  - Exported `Endpoint` as a named `interface` extending `Pipeable.Pipeable` and annotated internal endpoint factory/combinator return types in `src/rest/endpoint.ts`, preventing `tsc` from expanding `EndpointImpl` and all 22 `Pipeable` `pipe` overloads per endpoint. Cuts `dist/rest/endpoints.d.ts` by **65%** (`6.69 MiB` / 61,700 lines → `2.32 MiB` / 24,296 lines) and trims the unpacked npm package from `~19.5 MB` to **`14.93 MB`** with full Go-to-Definition source maps preserved.
+
+### Fixed
+
+- **Docs, TSDoc, & Agent Skill**:
+  - Fixed reference/skill code bugs, TSDoc caveats, and Context7 H2-chunking gaps across `docs/`, `src/`, and `.agents/skills/effecord/`.
+  - Fixed `/effecord/api/` root route collision by replacing `../src/index.ts` with `../src/client.ts` in TypeDoc `entryPoints` (restoring the clean `effecord` Modules table and publishing `DiscordClient` at `/effecord/api/client/`) and labeled `src/interactions/fast-codec.ts` as `@module interactions/fast` (`/effecord/api/interactions/fast/`).
+  - Updated `README.md` Table 1 headers and wrapped >78-char quickstart lines so npm's 731px content column renders without horizontal clipping.
+  - Matched light-mode `.title-paint` section highlights to sky blue, added progressive-enhancement scroll-reveal animations (`ScrollReveal.astro`), shortened the landing page Observability snippet to `Effect.all(...)` to eliminate horizontal clipping, and widened the right-hand TOC (`15rem`) with explicit line wrapping.
+
 ## [0.2.0] - 2026-12-13
 
 ### Changed
@@ -68,5 +96,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Utilities (`effecord/util`)**:
   - `Stream`-based cursor pagination (`paginateChannelMessages`, `paginateGuildMembers`, `paginateGuildBans`, `paginateAuditLog`, `paginateReactions`, `paginateArchivedThreads`), permission calculators (`computeBasePermissions`, `computeOverwrites`, `computeChannelPermissions`), Markdown formatting, CDN URL builders, OAuth2 `botInviteUrl`, `BitSet`, and `Num`.
 
+[0.2.1]: https://github.com/Darkiee12/effecord/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Darkiee12/effecord/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Darkiee12/effecord/releases/tag/v0.1.0

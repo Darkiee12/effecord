@@ -136,6 +136,12 @@ export const awaitMessage = (
 /**
  * Wait for the next `MessageComponent` interaction targeting a specific message (or message ID),
  * returning `Option.none()` if the timeout elapses first.
+ *
+ * Note: this helper does **not** acknowledge the component interaction—call
+ * `sendInteractionResponse` within 3 seconds. When running alongside
+ * `handleGatewayInteractions(router)`, pass `{ filter }` to `handleGatewayInteractions`
+ * to exclude collector `customId` prefixes before dispatch (avoiding `InteractionNotFoundError`
+ * and error metrics/spans in `router`).
  */
 export const awaitMessageComponent = (
   messageOrId: MessageId | { readonly id: MessageId },

@@ -1,8 +1,9 @@
 /**
  * High-level {@link DiscordCache} Effect service providing typed lookups,
- * read-through REST fallbacks (`readThrough.getGuild`, `readThrough.getChannel`,
- * `readThrough.getUser`), and background Gateway dispatch synchronization via
- * `CacheUpdater`.
+ * enumeration (`listGuilds`, `getChannels`, `getRoles`), read-through REST
+ * fallbacks (`readThrough.getGuild`, `readThrough.getChannel`,
+ * `readThrough.getUser`, `readThrough.getMember`, `readThrough.getRoles`), and
+ * background Gateway dispatch synchronization via `CacheUpdater`.
  *
  * All storage errors surface in the Effect error channel as `CacheDriverError`
  * (and `readThrough` fallbacks additionally surface `DiscordApiError` /
@@ -35,7 +36,7 @@ import {
 import type { ChannelId, GatewayChannel } from "#model/channel";
 import type { GuildId } from "#model/guild";
 import type { MessageId } from "#model/message";
-import type { RoleId } from "#model/role";
+import type { Role, RoleId } from "#model/role";
 import type { UserId } from "#model/user";
 import { DiscordGateway } from "#gateway/client";
 import type { GatewayEvent } from "#model/gateway";
@@ -45,6 +46,7 @@ import {
   type CacheDriverError,
   type CachedChannel,
   type CachedGuildData,
+  type CachedMember,
 } from "./driver";
 import { DiscordCacheSettings, type CacheOptions, type GuildCachePolicyOptions } from "./settings";
 import { CacheUpdater, channelGuild, purgeDisabledGuildStores } from "./updater";
@@ -53,6 +55,11 @@ interface Flight<V, E> {
   readonly reply: Deferred.Deferred<Option.Option<V>, E | CacheDriverError>;
   invalidated: boolean;
 }
+
+class MemberKey extends Data.Class<{
+  readonly guild: GuildId;
+  readonly user: UserId;
+}> {}
 
 type FlightDecision<V, E> = Data.TaggedEnum<{
   Wait: { readonly flight: Flight<V, E> };
@@ -184,11 +191,17 @@ const makeCache = Effect.gen(function* () {
       if (Option.isSome(flight)) flight.value.invalidated = true;
     };
 
+    const invalidateWhere = (predicate: (key: K) => boolean) => {
+      for (const [key, flight] of pending) {
+        if (predicate(key)) flight.invalidated = true;
+      }
+    };
+
     const invalidateAll = () => {
       for (const flight of MutableHashMap.values(pending)) flight.invalidated = true;
     };
 
-    return { get, invalidate, invalidateAll };
+    return { get, invalidate, invalidateWhere, invalidateAll };
   };
 
   const guildData = (id: GuildId) =>
@@ -198,6 +211,24 @@ const makeCache = Effect.gen(function* () {
 
   const channelData = (id: ChannelId) =>
     drivers.channels.get(id).pipe(Effect.map(Option.map((entry) => entry.channel)));
+
+  const guildChannels = (guild: GuildId) =>
+    drivers.channels.entries.pipe(
+      Effect.map((entries): ReadonlyArray<readonly [ChannelId, GatewayChannel]> => {
+        const result: Array<readonly [ChannelId, GatewayChannel]> = [];
+
+        for (const [id, cached] of entries) {
+          if (cached.guildId === guild) result.push([id, cached.channel]);
+        }
+
+        return result;
+      }),
+    );
+
+  const guildRoles = (guild: GuildId) =>
+    drivers.roles
+      .entries(guild)
+      .pipe(Effect.map((entries) => (entries.length > 0 ? Option.some(entries) : Option.none())));
 
   const guildReads = readThrough(
     guildData,
@@ -257,11 +288,51 @@ const makeCache = Effect.gen(function* () {
     (user) => user,
   );
 
-  const invalidateGuildById = ({ data }: { readonly data: { readonly id: GuildId } }) =>
-    guildReads.invalidate(data.id);
+  const memberReads = readThrough(
+    ({ guild, user }: MemberKey) => drivers.members.get(guild, user),
+    ({ guild, user }) =>
+      Effect.flatMap(DiscordRest, (rest) => rest.members.get({ guildId: guild, userId: user })),
+    ({ guild, user }, member) =>
+      Effect.gen(function* () {
+        const memberUser = Option.fromUndefinedOr(member.user);
+
+        if (settings.users.enabled && Option.isSome(memberUser)) {
+          yield* drivers.users.set(memberUser.value.id, memberUser.value);
+        }
+
+        if (settings.guildPolicy(guild).members.enabled) {
+          yield* drivers.members.set(guild, user, member);
+        }
+      }),
+    (member): CachedMember => member,
+  );
+
+  const roleReads = readThrough(
+    guildRoles,
+    (guild) => Effect.flatMap(DiscordRest, (rest) => rest.roles.list({ guildId: guild })),
+    (guild, roles) =>
+      Effect.gen(function* () {
+        if (!settings.guildPolicy(guild).roles) return;
+
+        yield* drivers.roles.deleteParent(guild);
+
+        for (const role of roles) yield* drivers.roles.set(guild, role.id, role);
+      }),
+    (roles): ReadonlyArray<readonly [RoleId, Role]> =>
+      roles.map((role): readonly [RoleId, Role] => [role.id, role]),
+  );
 
   const invalidateGuildByGuildId = ({ data }: { readonly data: { readonly guildId: GuildId } }) =>
     guildReads.invalidate(data.guildId);
+
+  const invalidateGuildRolesByGuildId = ({
+    data,
+  }: {
+    readonly data: { readonly guildId: GuildId };
+  }) => {
+    guildReads.invalidate(data.guildId);
+    roleReads.invalidate(data.guildId);
+  };
 
   const invalidateChannelById = ({ data }: { readonly data: { readonly id: ChannelId } }) =>
     channelReads.invalidate(data.id);
@@ -271,6 +342,15 @@ const makeCache = Effect.gen(function* () {
   }: {
     readonly data: { readonly user: { readonly id: UserId } };
   }) => userReads.invalidate(data.user.id);
+
+  const invalidateMemberByNestedUser = ({
+    data,
+  }: {
+    readonly data: { readonly guildId: GuildId; readonly user: { readonly id: UserId } };
+  }) => {
+    userReads.invalidate(data.user.id);
+    memberReads.invalidate(new MemberKey({ guild: data.guildId, user: data.user.id }));
+  };
 
   const invalidateMessageAuthor = ({
     data,
@@ -288,20 +368,33 @@ const makeCache = Effect.gen(function* () {
         Ready: ({ data }) => {
           guildReads.invalidateAll();
           channelReads.invalidateAll();
+          roleReads.invalidateAll();
+          memberReads.invalidateAll();
           userReads.invalidate(data.user.id);
         },
         GuildCreate: ({ data }) => {
           channelReads.invalidateAll();
           guildReads.invalidate(data.id);
+          roleReads.invalidate(data.id);
+          memberReads.invalidateWhere((key) => key.guild === data.id);
         },
         GuildDelete: ({ data }) => {
           channelReads.invalidateAll();
           guildReads.invalidate(data.id);
+          roleReads.invalidate(data.id);
+          memberReads.invalidateWhere((key) => key.guild === data.id);
         },
-        GuildUpdate: invalidateGuildById,
-        GuildRoleCreate: invalidateGuildByGuildId,
-        GuildRoleUpdate: invalidateGuildByGuildId,
-        GuildRoleDelete: invalidateGuildByGuildId,
+        GuildUpdate: ({ data }) => {
+          guildReads.invalidate(data.id);
+          roleReads.invalidate(data.id);
+        },
+        GuildRoleCreate: invalidateGuildRolesByGuildId,
+        GuildRoleUpdate: invalidateGuildRolesByGuildId,
+        GuildRoleDelete: ({ data }) => {
+          guildReads.invalidate(data.guildId);
+          roleReads.invalidate(data.guildId);
+          memberReads.invalidateWhere((key) => key.guild === data.guildId);
+        },
         ChannelDelete: () => {
           channelReads.invalidateAll();
         },
@@ -314,13 +407,19 @@ const makeCache = Effect.gen(function* () {
         UserUpdate: ({ data }) => {
           userReads.invalidate(data.id);
         },
-        GuildMemberAdd: invalidateUserByNestedUser,
-        GuildMemberUpdate: invalidateUserByNestedUser,
+        GuildMemberAdd: invalidateMemberByNestedUser,
+        GuildMemberUpdate: invalidateMemberByNestedUser,
+        GuildMemberRemove: ({ data }) => {
+          memberReads.invalidate(new MemberKey({ guild: data.guildId, user: data.user.id }));
+        },
         GuildMembersChunk: ({ data }) => {
           for (const member of data.members) {
             const user = Option.fromUndefinedOr(member.user);
 
-            if (Option.isSome(user)) userReads.invalidate(user.value.id);
+            if (Option.isSome(user)) {
+              userReads.invalidate(user.value.id);
+              memberReads.invalidate(new MemberKey({ guild: data.guildId, user: user.value.id }));
+            }
           }
         },
         ThreadListSync: ({ data }) => {
@@ -339,6 +438,8 @@ const makeCache = Effect.gen(function* () {
     guildReads.invalidateAll();
     channelReads.invalidateAll();
     userReads.invalidateAll();
+    memberReads.invalidateAll();
+    roleReads.invalidateAll();
   }).pipe(
     Effect.andThen(
       Effect.all(
@@ -374,7 +475,9 @@ const makeCache = Effect.gen(function* () {
 
   return {
     getGuild: (id: GuildId) => read(drivers.guilds.get(id)),
+    listGuilds: () => read(drivers.guilds.entries),
     getChannel: (id: ChannelId) => read(channelData(id)),
+    getChannels: (guild: GuildId) => read(guildChannels(guild)),
     getUser: (id: UserId) => read(drivers.users.get(id)),
     getRole: (guild: GuildId, id: RoleId) => read(drivers.roles.get(guild, id)),
     getRoles: (guild: GuildId) => read(drivers.roles.entries(guild)),
@@ -404,6 +507,20 @@ const makeCache = Effect.gen(function* () {
       getGuild: guildReads.get,
       getChannel: channelReads.get,
       getUser: userReads.get,
+      /**
+       * Look up a guild member in cache, falling back to `GET /guilds/{guildId}/members/{userId}`
+       * on miss while coalescing concurrent requests for the same `(guild, user)` pair.
+       */
+      getMember: (guild: GuildId, user: UserId) => memberReads.get(new MemberKey({ guild, user })),
+      /**
+       * Look up all roles for a guild in cache, falling back to `GET /guilds/{guildId}/roles`
+       * on miss while coalescing concurrent requests for the same guild.
+       *
+       * Because every Discord guild has at least the `@everyone` role, an empty cached
+       * role list is treated as a cache miss (including when role caching is disabled
+       * for the guild).
+       */
+      getRoles: roleReads.get,
     },
   };
 });

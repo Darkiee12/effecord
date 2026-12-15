@@ -518,6 +518,9 @@ const deferUpdateAnd = <E = never, R = never>(
  * (`CreateInteractionResponseBody`), multipart file responses, and deferred post-ACK
  * `DeferredInteractionResponse` pairs (must be returned within Discord's 3-second ACK window).
  *
+ * Pass strings or plain option objects to `reply` / `ephemeral` / `update`, and pass
+ * `MessageBuilder` instances to `replyMessage` / `ephemeralMessage` / `updateMessage`.
+ *
  * @throws `EmbedValidationError` or `ModalValidationError` synchronously when a supplied
  * `MessageBuilder`, `EmbedBuilder`, or `ModalBuilder` fails validation during `.build()`.
  * @see https://discord.com/developers/docs/interactions/receiving-and-responding#interaction-response-object

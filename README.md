@@ -14,6 +14,22 @@
     <a href="https://context7.com/darkiee12/effecord"><img src="https://img.shields.io/badge/Context7-indexed-059669" alt="Context7" /></a>
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
   </p>
+
+  <p>
+    <a href="https://darkiee12.github.io/effecord/">Documentation</a>
+    &middot;
+    <a href="#quickstart-cloudflare-worker-stateless-edge">Stateless Development</a>
+    &middot;
+    <a href="#quickstart-stateful-gateway-bot">Stateful Development</a>
+    &middot;
+    <a href="#module--subpath-map">Features</a>
+    &middot;
+    <a href="#effect-v4-architecture">Architecture</a>
+    &middot;
+    <a href="https://darkiee12.github.io/effecord/api/">API Reference</a>
+    &middot;
+    <a href="./examples/README.md">Examples</a>
+  </p>
 </div>
 
 effecord gives you composable, Effect `Schema`-validated building blocks for Discord: serverless Web Fetch HTTP interactions (with Web Crypto Ed25519 verification), multi-shard Gateway, rate-limited REST, tiered caching, and compile-time bounded builders (including Components V2)—all modeled as Effect `Context.Service`s and `Layer`s.
@@ -37,8 +53,9 @@ Requires **Effect `^4.1.7`** (`effect` peer dependency). Works on Bun, Node.js (
 
 Most Discord libraries assume either a long-lived WebSocket process or a thin HTTP-only wrapper. effecord treats both as first-class runtimes sharing the exact same `InteractionRouter`, `SlashCommand`, `Builders`, and `DiscordRest` code—without dragging Gateway or cache code into your edge bundle.
 
-| Dimension               | Stateless Edge Worker (`effecord/interactions` + `effecord/rest`)                                        | Stateful Dedicated Gateway (`effecord` / `effecord/gateway` + `effecord/cache`)                          |
+| Dimension               | Stateless Edge Worker                                                                                    | Stateful Dedicated Gateway                                                                               |
 | :---------------------- | :------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------- |
+| **Subpaths**            | `effecord/interactions`, `effecord/rest`                                                                 | `effecord`, `effecord/gateway`, `effecord/cache`                                                         |
 | **Transport**           | Web Fetch HTTP (`WebFetchHandler.worker` / `WebFetchHandler.make`) + Web Crypto Ed25519                  | Multi-shard WebSocket (`zlib-stream` / `zstd-stream`), auto-resume, Identify pacing                      |
 | **Bundle & Cold Start** | Tree-shakeable subpaths (`sideEffects: false`); optional `fastInteractionCodec` skips Schema AST walking | Full event bus (`events`, `fromEvent`, `handleEvent`), pre-decode `eventTypes`, collectors, `chunkGuild` |
 | **Deferred Followups**  | `InteractionResponse.deferAnd(...)` scheduled via `ctx.waitUntil` automatically                          | `handleGatewayInteractions(router)` runs followup strictly after REST ACK                                |

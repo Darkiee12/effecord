@@ -39,6 +39,7 @@ import FeaturePoints from "../../components/FeaturePoints.astro";
 import SubpathTree from "../../components/SubpathTree.astro";
 import TypeHoverPreview from "../../components/TypeHoverPreview.astro";
 import PrimitiveGrid from "../../components/PrimitiveGrid.astro";
+import ScrollReveal from "../../components/ScrollReveal.astro";
 
 <div class="quick-install-box">
   <Tabs syncKey="audience">
@@ -240,12 +241,11 @@ effecord is a modular, type-safe Discord v10 library built on Effect that runs i
       import { Effect, Metric } from "effect";
       import { InteractionMetrics, RestMetrics } from "effecord";
 
-      // Already recorded on every request & command — no wrapper needed
-      const healthMetrics = Effect.gen(function* () {
-        const requests = yield* Metric.value(RestMetrics.requestsTotal);
-        const rateLimits = yield* Metric.value(RestMetrics.rateLimitedTotal);
-        const latency = yield* Metric.value(InteractionMetrics.durationMs);
-        return { requests, rateLimits, latency };
+      // Recorded on every request & command — no wrapper needed
+      const healthMetrics = Effect.all({
+        requests: Metric.value(RestMetrics.requestsTotal),
+        rateLimits: Metric.value(RestMetrics.rateLimitedTotal),
+        latency: Metric.value(InteractionMetrics.durationMs),
       });
       ```
     </div>
@@ -278,3 +278,5 @@ effecord is a modular, type-safe Discord v10 library built on Effect that runs i
     href="/effecord/reference/core-and-client/"
   />
 </CardGrid>
+
+<ScrollReveal />

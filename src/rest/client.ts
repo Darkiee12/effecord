@@ -23,6 +23,7 @@ import type {
 import { type BoundEndpoints, bindEndpoints } from "./endpoint";
 import { Endpoints } from "./endpoints";
 import {
+  type AuthScheme,
   DISCORD_API_URL,
   InvalidRestOptionsError,
   RestExecutor,
@@ -32,7 +33,7 @@ import {
 
 export { DISCORD_API_URL, InvalidRestOptionsError };
 
-export type { DiscordRestOptions, RestExecutorOptions };
+export type { AuthScheme, DiscordRestOptions, RestExecutorOptions };
 
 export type { MessageUpload, UploadFile } from "./multipart";
 
@@ -63,6 +64,17 @@ const coordinatorOptionsFromRest = (options: DiscordRestOptions): RateLimitCoord
   ...Option.match(Option.fromUndefinedOr(options.invalidRequestLimit), {
     onNone: () => ({}),
     onSome: (invalidRequestLimit) => ({ invalidRequestLimit }),
+  }),
+});
+
+const executorOptionsFromRest = (options: DiscordRestOptions): RestExecutorOptions => ({
+  ...Option.match(Option.fromUndefinedOr(options.baseUrl), {
+    onNone: () => ({}),
+    onSome: (baseUrl) => ({ baseUrl }),
+  }),
+  ...Option.match(Option.fromUndefinedOr(options.authScheme), {
+    onNone: () => ({}),
+    onSome: (authScheme) => ({ authScheme }),
   }),
 });
 
@@ -120,29 +132,31 @@ export class DiscordRest extends Context.Service<DiscordRest, DiscordRestService
         const coordinator = yield* DiscordRateLimitCoordinator;
         const baseUrl = yield* resolveBaseUrl(Option.fromUndefinedOr(options.baseUrl));
 
-        return makeClient(http, token, coordinator, { baseUrl });
+        return makeClient(http, token, coordinator, {
+          baseUrl,
+          ...Option.match(Option.fromUndefinedOr(options.authScheme), {
+            onNone: () => ({}),
+            onSome: (authScheme) => ({ authScheme }),
+          }),
+        });
       }),
     );
 
   /**
-   * Build `DiscordRest` with its own scoped `DiscordRateLimitCoordinator`,
-   * requiring only `HttpClient.HttpClient`.
+   * Build `DiscordRest` with its own scoped `DiscordRateLimitCoordinator` (or
+   * {@link DiscordRateLimitCoordinator.noop} when `options.bypassRateLimiter` is
+   * `true`), requiring only `HttpClient.HttpClient`.
    *
    * Fails in the Layer error channel with {@link InvalidRestOptionsError},
    * `InvalidGlobalRateLimitError`, or `InvalidRequestLimitError` on invalid options.
    */
   static layer = (token: Redacted.Redacted<string>, options: DiscordRestOptions = {}) => {
-    const executorOptions: RestExecutorOptions = Option.match(
-      Option.fromUndefinedOr(options.baseUrl),
-      {
-        onNone: () => ({}),
-        onSome: (baseUrl) => ({ baseUrl }),
-      },
-    );
+    const executorOptions = executorOptionsFromRest(options);
 
-    const coordinatorLayer = DiscordRateLimitCoordinator.layerWithOptions(
-      coordinatorOptionsFromRest(options),
-    );
+    const coordinatorLayer =
+      options.bypassRateLimiter === true
+        ? DiscordRateLimitCoordinator.noop
+        : DiscordRateLimitCoordinator.layerWithOptions(coordinatorOptionsFromRest(options));
 
     return DiscordRest.layerWithCoordinator(token, executorOptions).pipe(
       Layer.provide(coordinatorLayer),
@@ -171,6 +185,51 @@ export class DiscordRest extends Context.Service<DiscordRest, DiscordRestService
   };
 
   /**
+   * Build `DiscordRest` authenticated with an OAuth2 Bearer access token
+   * (`Authorization: Bearer <token>`) and {@link DiscordRateLimitCoordinator.noop},
+   * requiring only `HttpClient.HttpClient`.
+   *
+   * OAuth2 user tokens have independent per-user rate limits and must not
+   * contend with the bot's 50 req/s global bucket.
+   *
+   * Fails in the Layer error channel with {@link InvalidRestOptionsError} if
+   * `options.baseUrl` is not a valid `http:` or `https:` URL.
+   */
+  static layerBearer = (
+    accessToken: Redacted.Redacted<string>,
+    options: Omit<RestExecutorOptions, "authScheme"> = {},
+  ) =>
+    DiscordRest.layerWithCoordinator(accessToken, {
+      ...options,
+      authScheme: "Bearer",
+    }).pipe(Layer.provide(DiscordRateLimitCoordinator.noop));
+
+  /**
+   * Build a self-contained OAuth2 Bearer `DiscordRest` layer backed by
+   * `FetchHttpClient` (optionally overriding `fetch` via `options.fetch`).
+   *
+   * Uses `Authorization: Bearer <token>` and {@link DiscordRateLimitCoordinator.noop}.
+   * Fails in the Layer error channel with {@link InvalidRestOptionsError} if
+   * `options.baseUrl` is not a valid `http:` or `https:` URL.
+   */
+  static layerFetchBearer = (
+    accessToken: Redacted.Redacted<string>,
+    options: Omit<RestExecutorOptions, "authScheme"> & {
+      readonly fetch?: typeof globalThis.fetch;
+    } = {},
+  ) => {
+    const { fetch: customFetch, ...executorOptions } = options;
+
+    const httpLayer = Option.match(Option.fromUndefinedOr(customFetch), {
+      onNone: () => FetchHttpClient.layer,
+      onSome: (fetcher) =>
+        FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetcher))),
+    });
+
+    return DiscordRest.layerBearer(accessToken, executorOptions).pipe(Layer.provide(httpLayer));
+  };
+
+  /**
    * Build `DiscordRest` from an already-provided `DiscordConfig` service and
    * `HttpClient.HttpClient`.
    *
@@ -184,6 +243,14 @@ export class DiscordRest extends Context.Service<DiscordRest, DiscordRestService
         ...Option.match(config.rest.baseUrl, {
           onNone: () => ({}),
           onSome: (baseUrl) => ({ baseUrl }),
+        }),
+        ...Option.match(config.rest.authScheme, {
+          onNone: () => ({}),
+          onSome: (authScheme) => ({ authScheme }),
+        }),
+        ...Option.match(config.rest.bypassRateLimiter, {
+          onNone: () => ({}),
+          onSome: (bypassRateLimiter) => ({ bypassRateLimiter }),
         }),
         ...Option.match(config.rest.globalRateLimit, {
           onNone: () => ({}),

@@ -1,22 +1,10 @@
 import { defineRouteMiddleware } from "@astrojs/starlight/route-data";
+import { API_INDEX_IDS as API_INDEX_ID_LIST } from "./api-index-routes.mjs";
 
 const SITE_URL = "https://darkiee12.github.io";
 const BASE_PATH = "/effecord";
 
-const API_INDEX_IDS = new Set([
-  "api",
-  "api/builders",
-  "api/cache",
-  "api/config",
-  "api/gateway",
-  "api/index",
-  "api/interactions",
-  "api/interactions/fast-codec",
-  "api/model",
-  "api/model/snowflake",
-  "api/rest",
-  "api/util",
-]);
+const API_INDEX_IDS = new Set(API_INDEX_ID_LIST);
 
 export const onRequest = defineRouteMiddleware((context) => {
   const { starlightRoute } = context.locals;
@@ -55,7 +43,7 @@ export const onRequest = defineRouteMiddleware((context) => {
             codeRepository: "https://github.com/Darkiee12/effecord",
             programmingLanguage: "TypeScript",
             runtimePlatform: ["Cloudflare Workers", "Bun", "Deno", "Node.js"],
-            version: "0.2.0",
+            version: "0.2.1",
             license: "https://opensource.org/licenses/MIT",
             author: {
               "@type": "Person",
