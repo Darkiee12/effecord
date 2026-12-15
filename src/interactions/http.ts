@@ -185,6 +185,11 @@ const jsonErrorResponse = (error: string, status: number, allowPost = false): Re
         },
   });
 
+interface MutableParseVerifiedOptions {
+  codec?: InteractionCodec;
+  maxTimestampAgeSeconds?: number;
+}
+
 const verifyAndDecodeRequest = (
   publicKey: string,
   request: Request,
@@ -209,10 +214,7 @@ const verifyAndDecodeRequest = (
 
     const rawBody = yield* readBoundedRequestBody(request, maxBodyBytes);
 
-    const parseOptions: {
-      codec?: InteractionCodec;
-      maxTimestampAgeSeconds?: number;
-    } = {};
+    const parseOptions: MutableParseVerifiedOptions = {};
 
     if (codec !== undefined) {
       parseOptions.codec = codec;

@@ -244,6 +244,14 @@ export interface WebhookEventWebFetchOptions<E = never> extends WebhookEventHttp
  *
  * @see https://discord.com/developers/docs/events/webhook-events#receiving-events
  */
+interface MutableWebhookEventOptions<E> {
+  publicKey: WebhookEventHttpHandlerOptions<E, never>["publicKey"];
+  onEvent: NonNullable<WebhookEventHttpHandlerOptions<E, never>["onEvent"]>;
+  onError?: NonNullable<WebhookEventHttpHandlerOptions<E, never>["onError"]>;
+  maxBodyBytes?: number;
+  maxTimestampAgeSeconds?: number;
+}
+
 export const toWebhookEventWebFetchHandler = <E = never>(
   options: WebhookEventWebFetchOptions<E>,
 ): ((request: Request, executionCtx?: WebFetchExecutionContext) => Promise<Response>) => {
@@ -276,13 +284,7 @@ export const toWebhookEventWebFetchHandler = <E = never>(
         }
       });
 
-    const handlerOptions: {
-      publicKey: WebhookEventHttpHandlerOptions<E, never>["publicKey"];
-      onEvent: typeof wrappedOnEvent;
-      onError?: NonNullable<WebhookEventHttpHandlerOptions<E, never>["onError"]>;
-      maxBodyBytes?: number;
-      maxTimestampAgeSeconds?: number;
-    } = {
+    const handlerOptions: MutableWebhookEventOptions<E> = {
       publicKey: options.publicKey,
       onEvent: wrappedOnEvent,
     };

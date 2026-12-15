@@ -177,65 +177,90 @@ const trySync = <A>(operation: () => A): Effect.Effect<A, CacheDriverError> =>
 const isExpired = (expiresAt: number | undefined, now: number): boolean =>
   Predicate.isNumber(expiresAt) && expiresAt <= now;
 
-const toRedisPolicy = (policy: ResolvedStorePolicy) => {
-  const result: {
-    enabled: boolean;
-    ttlMillis?: number;
-    maxEntries?: number;
-  } = {
-    enabled: policy.enabled,
-  };
+interface MutableRedisStorePolicy {
+  enabled: boolean;
+  ttlMillis?: number;
+  maxEntries?: number;
+}
+
+interface DecodedHashEntry {
+  readonly field: string;
+  readonly expiresAt: number | undefined;
+}
+
+const toRedisPolicy = (policy: ResolvedStorePolicy): MutableRedisStorePolicy => {
+  const resolved: MutableRedisStorePolicy = { enabled: policy.enabled };
 
   if (Option.isSome(policy.ttlMillis)) {
-    result.ttlMillis = policy.ttlMillis.value;
+    resolved.ttlMillis = policy.ttlMillis.value;
   }
 
   if (Number.isFinite(policy.maxEntries)) {
-    result.maxEntries = policy.maxEntries;
+    resolved.maxEntries = policy.maxEntries;
   }
 
-  return result;
+  return resolved;
+};
+
+const decodeHashEntries = (
+  rawMap: Record<string, string>,
+): Effect.Effect<ReadonlyArray<DecodedHashEntry>, CacheDriverError> =>
+  Effect.forEach(Object.entries(rawMap), ([field, raw]) =>
+    trySync(() => decodeEnvelope(raw)).pipe(
+      Effect.map((envelope) => ({ field, expiresAt: envelope.e })),
+    ),
+  );
+
+const selectEvictions = (
+  entries: ReadonlyArray<DecodedHashEntry>,
+  now: number,
+  maxEntries: number,
+  keepField: string,
+): ReadonlyArray<string> => {
+  const expired: Array<string> = [];
+  const evictable: Array<DecodedHashEntry> = [];
+
+  for (const entry of entries) {
+    if (isExpired(entry.expiresAt, now)) {
+      expired.push(entry.field);
+    } else if (entry.field !== keepField) {
+      evictable.push(entry);
+    }
+  }
+
+  const maxOtherEntries = Math.max(0, maxEntries - 1);
+
+  if (evictable.length <= maxOtherEntries) {
+    return expired;
+  }
+
+  const overflowCount = evictable.length - maxOtherEntries;
+
+  const overflowFields = evictable
+    .toSorted(
+      (a, b) =>
+        (a.expiresAt ?? Number.POSITIVE_INFINITY) - (b.expiresAt ?? Number.POSITIVE_INFINITY),
+    )
+    .slice(0, overflowCount)
+    .map((entry) => entry.field);
+
+  return [...expired, ...overflowFields];
 };
 
 const pruneRedisHash = (
   client: RedisClientLike,
   hashKey: string,
   now: number,
-  maxEntries: Option.Option<number>,
+  maxEntries: number,
   keepField: string,
 ): Effect.Effect<void, CacheDriverError> =>
   Effect.gen(function* () {
-    if (Option.isNone(maxEntries)) return;
-
     const rawMap = yield* runRedis(() => client.hgetall(hashKey));
 
     if (Predicate.isNull(rawMap)) return;
 
-    const toDelete: Array<string> = [];
-    const active: Array<readonly [string, number]> = [];
-
-    for (const [field, raw] of Object.entries(rawMap)) {
-      const envelope = yield* trySync(() => decodeEnvelope(raw));
-
-      if (isExpired(envelope.e, now)) {
-        toDelete.push(field);
-      } else if (field !== keepField) {
-        active.push([field, envelope.e ?? Number.POSITIVE_INFINITY] as const);
-      }
-    }
-
-    const allowedOthers = Math.max(0, maxEntries.value - 1);
-
-    if (active.length > allowedOthers) {
-      active.sort((a, b) => a[1] - b[1]);
-      const overflow = active.length - allowedOthers;
-
-      for (let i = 0; i < overflow; i += 1) {
-        const entry = active[i];
-
-        if (entry !== undefined) toDelete.push(entry[0]);
-      }
-    }
+    const entries = yield* decodeHashEntries(rawMap);
+    const toDelete = selectEvictions(entries, now, maxEntries, keepField);
 
     if (toDelete.length > 0) {
       yield* runRedis(() => client.hdel(hashKey, ...toDelete));
@@ -304,7 +329,9 @@ export const redisDriver = <K, V>(
         Option.fromUndefinedOr(resolved.maxEntries),
       );
 
-      yield* pruneRedisHash(client, options.key, now, maxEntries, field);
+      if (Option.isSome(maxEntries)) {
+        yield* pruneRedisHash(client, options.key, now, maxEntries.value, field);
+      }
     }),
 
   delete: (key) =>
@@ -416,7 +443,9 @@ export const redisParentDriver = <P, K, V>(
           Option.fromUndefinedOr(resolved.maxEntries),
         );
 
-        yield* pruneRedisHash(client, hashKey, now, maxEntries, field);
+        if (Option.isSome(maxEntries)) {
+          yield* pruneRedisHash(client, hashKey, now, maxEntries.value, field);
+        }
 
         if (Option.isSome(ttlMillis) && Option.isSome(pexpire)) {
           yield* runRedis(() => pexpire.value(hashKey, Math.max(1, Math.ceil(ttlMillis.value))));
