@@ -458,4 +458,47 @@ describe("Redis cache drivers", () => {
     const rawCached = await redis.hget("e2e:cache:users", gatewayUser.id);
     expect(rawCached).not.toBeNull();
   });
+
+  test("enforces finite maxEntries by pruning expired entries and evicting overflow on set", async () => {
+    const redis = makeFakeRedis();
+    const user1 = decodeUser({
+      id: "700000000000000011",
+      username: "u1",
+      discriminator: "0",
+      global_name: null,
+      avatar: null,
+    });
+    const user2 = decodeUser({
+      id: "700000000000000012",
+      username: "u2",
+      discriminator: "0",
+      global_name: null,
+      avatar: null,
+    });
+    const user3 = decodeUser({
+      id: "700000000000000013",
+      username: "u3",
+      discriminator: "0",
+      global_name: null,
+      avatar: null,
+    });
+
+    const remaining = await Effect.runPromise(
+      Effect.gen(function* () {
+        const settings = yield* resolveCacheSettings({
+          users: { enabled: true, maxEntries: 2 },
+        });
+        const drivers = makeRedisCacheDrivers(redis, settings, { keyPrefix: "bounded:cache" });
+
+        yield* drivers.users.set(user1.id, user1);
+        yield* drivers.users.set(user2.id, user2);
+        yield* drivers.users.set(user3.id, user3);
+
+        return yield* drivers.users.entries;
+      }),
+    );
+
+    expect(remaining.length).toBe(2);
+    expect(remaining.some(([id]) => id === user3.id)).toBe(true);
+  });
 });

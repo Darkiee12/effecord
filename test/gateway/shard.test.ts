@@ -941,3 +941,60 @@ test("shard emits lifecycle spans and records GatewayMetrics without per-dispatc
     ),
   );
 });
+
+test("rejects untrusted stored resumeUrl, clears state, and falls back to initial URL with Identify", async () => {
+  await run(
+    Effect.gen(function* () {
+      const store = yield* ShardStateStore;
+      const untrustedUrl = Schema.decodeSync(GatewayUrl)("wss://evil.example.com/");
+
+      yield* store.set(0, {
+        sessionId: Redacted.make("poisoned-session"),
+        resumeUrl: untrustedUrl,
+        sequence: 99,
+      });
+
+      const { connections } = yield* launch;
+
+      const first = yield* Queue.take(connections);
+      expect(first.url).toBe(`${initialUrl}${gatewayQuery}`);
+      expect(Option.isNone(yield* store.get(0))).toBe(true);
+
+      yield* first.receive(hello);
+      expect(yield* Queue.take(first.sent)).toEqual(identify);
+    }),
+  );
+});
+
+test("ignores untrusted resume_gateway_url from READY and reconnects to initial URL", async () => {
+  await run(
+    Effect.gen(function* () {
+      const { connections, events } = yield* launch;
+
+      const first = yield* Queue.take(connections);
+      expect(first.url).toBe(`${initialUrl}${gatewayQuery}`);
+      yield* first.receive(hello);
+      expect(yield* Queue.take(first.sent)).toEqual(identify);
+
+      yield* first.receive({
+        op: Op.Dispatch,
+        t: "READY",
+        s: 1,
+        d: {
+          ...gatewayReady,
+          resume_gateway_url: "wss://attacker.invalid/",
+        },
+      });
+      expect((yield* Queue.take(events))._tag).toBe("Ready");
+
+      yield* first.close(1012);
+      yield* first.closed;
+      yield* TestClock.adjust("5 seconds");
+
+      const second = yield* Queue.take(connections);
+      expect(second.url).toBe(`${initialUrl}${gatewayQuery}`);
+      yield* second.receive(hello);
+      expect(yield* Queue.take(second.sent)).toEqual(resume(1));
+    }),
+  );
+});

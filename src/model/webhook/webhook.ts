@@ -6,13 +6,29 @@ import { UserId } from "#model/user/user";
 import { ApplicationId } from "#model/application/application";
 import { WebhookId } from "./id";
 
+const DisallowedWebhookTokenChars = /[/\\?#]/;
+
 export const WebhookToken = redactedFromValue(
   Schema.String.check(
     Schema.isMinLength(1),
-    Schema.makeFilter((token) => token.isWellFormed() || "Expected valid Unicode"),
+    Schema.makeFilter(
+      (token) =>
+        (token !== "." &&
+          token !== ".." &&
+          !DisallowedWebhookTokenChars.test(token) &&
+          token.isWellFormed()) ||
+        "Expected valid webhook token",
+    ),
   ),
   "WebhookToken",
 );
+
+export const WebhookUrl = redactedFromValue(
+  Schema.String.check(Schema.isMinLength(1)),
+  "WebhookUrl",
+);
+
+export type WebhookUrl = typeof WebhookUrl.Type;
 
 export type WebhookToken = typeof WebhookToken.Type;
 
@@ -66,7 +82,7 @@ export const Webhook = Schema.Struct({
   applicationId: Schema.NullOr(ApplicationId),
   sourceGuild: Schema.optionalKey(WebhookSourceGuild),
   sourceChannel: Schema.optionalKey(WebhookSourceChannel),
-  url: Schema.optionalKey(Schema.String),
+  url: Schema.optionalKey(WebhookUrl),
 }).pipe(
   Schema.encodeKeys({
     guildId: "guild_id",

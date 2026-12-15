@@ -10,8 +10,8 @@ export type SubscriptionId = typeof SubscriptionId.Type;
 
 export const SubscriptionStatus = Schema.Enum({
   Active: 0,
-  Inactive: 1,
-  Ending: 2,
+  Ending: 1,
+  Inactive: 2,
 });
 
 export type SubscriptionStatus = typeof SubscriptionStatus.Type;

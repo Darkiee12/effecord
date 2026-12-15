@@ -123,9 +123,12 @@ const formatParameter = (value: RouteParameter | undefined): string =>
  * The parameter schema and path template are
  * checked when the route is defined.
  */
+const encodePathSegment = (value: string): string =>
+  encodeURIComponent(value).replace(/\./g, "%2E");
+
 const renderPath = <T extends RouteParameters>(pattern: string, params: T): string =>
   pattern.replace(/\{([^{}]+)\}/g, (_, key: string) =>
-    encodeURIComponent(formatParameter(params[key])),
+    encodePathSegment(formatParameter(params[key])),
   );
 
 /**

@@ -3,6 +3,8 @@ set -euo pipefail
 
 RUNTIME="${1:?Usage: scripts/smoke-runtime.sh <node|bun|deno|workerd> <tarball-path>}"
 TARBALL_INPUT="${2:?Usage: scripts/smoke-runtime.sh <node|bun|deno|workerd> <tarball-path>}"
+EFFECT_VERSION="4.2.1"
+MINIFLARE_VERSION="5.20261208.1"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TARBALL="$(cd "$(dirname "${TARBALL_INPUT}")" && pwd)/$(basename "${TARBALL_INPUT}")"
@@ -31,7 +33,7 @@ install_deps() {
     tar -xzf "${TARBALL}" --strip-components=1 -C "${TMP_DIR}/node_modules/effecord"
     ln -s "${REPO_ROOT}/node_modules/effect" "${TMP_DIR}/node_modules/effect"
   else
-    npm --prefix "${TMP_DIR}" install --no-audit --no-fund --no-save "${TARBALL}" "effect@^4.1.7"
+    npm --prefix "${TMP_DIR}" install --ignore-scripts --no-audit --no-fund --no-save "${TARBALL}" "effect@${EFFECT_VERSION}"
   fi
 }
 
@@ -43,13 +45,13 @@ case "${RUNTIME}" in
     ;;
 
   node)
-    npm --prefix "${TMP_DIR}" install --no-audit --no-fund --no-save "${TARBALL}" "effect@^4.1.7"
+    npm --prefix "${TMP_DIR}" install --ignore-scripts --no-audit --no-fund --no-save "${TARBALL}" "effect@${EFFECT_VERSION}"
     (cd "${TMP_DIR}" && node consumer.ts)
     echo "[smoke-runtime] node ($(node -v)) passed"
     ;;
 
   deno)
-    npm --prefix "${TMP_DIR}" install --no-audit --no-fund --no-save "${TARBALL}" "effect@^4.1.7"
+    npm --prefix "${TMP_DIR}" install --ignore-scripts --no-audit --no-fund --no-save "${TARBALL}" "effect@${EFFECT_VERSION}"
     cat > "${TMP_DIR}/deno.json" <<'EOF'
 {
   "nodeModulesDir": "manual"
@@ -67,7 +69,7 @@ EOF
     (cd "${TMP_DIR}" && bun build worker-consumer.ts --target=browser --format=esm --outfile=worker-strict.mjs)
     (cd "${TMP_DIR}" && bun build worker-fast-consumer.ts --target=browser --format=esm --outfile=worker-fast.mjs)
 
-    npm --prefix "${TMP_DIR}" install --no-audit --no-fund --no-save miniflare
+    npm --prefix "${TMP_DIR}" install --ignore-scripts --no-audit --no-fund --no-save "miniflare@${MINIFLARE_VERSION}"
 
     cat > "${TMP_DIR}/run-workerd.mjs" <<'EOF'
 import { readFileSync } from "node:fs";

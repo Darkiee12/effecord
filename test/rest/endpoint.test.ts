@@ -21,6 +21,7 @@ import {
   DiscordRateLimitCoordinator,
 } from "#rest";
 import { CreateMessageMultipartBody, ReactionEmoji } from "#rest/payloads";
+import { Routes } from "#rest/router";
 import { RateLimit, Route } from "#rest/types";
 
 const TestRoutes = {
@@ -764,4 +765,27 @@ test("Shared payload schemas validate DataUri, GatewayInfo, and Pagination.befor
   expect(directSecond.path).toBe("/webhooks/wh-1/secret-beta");
   expect(directFirst.rateLimit.major).toEqual(Option.some(["wh-1", "secret-alpha"]));
   expect(directSecond.rateLimit.major).toEqual(Option.some(["wh-1", "secret-beta"]));
+});
+
+test("renderPath percent-encodes dots and path parameter schemas reject traversal characters", () => {
+  const dotted = Route.make("GuildMember", TestRoutes.GuildMember, {
+    guildId: "..",
+    userId: "user.name",
+  });
+
+  expect(dotted.path).toBe("/guilds/%2E%2E/members/user%2Ename");
+
+  for (const invalid of [".", "..", "a/b", "a\\b", "a?b=1", "a#frag"]) {
+    expect(() => Schema.decodeSync(ReactionEmoji)(invalid)).toThrow();
+    expect(() => Schema.decodeUnknownSync(Routes.Invite.params)({ code: invalid })).toThrow();
+    expect(() => Schema.decodeUnknownSync(Routes.Template.params)({ code: invalid })).toThrow();
+  }
+
+  expect(Schema.decodeSync(ReactionEmoji)("🔥")).toBe("🔥");
+  expect(Schema.decodeSync(ReactionEmoji)("custom_emoji:123456789012345678")).toBe(
+    "custom_emoji:123456789012345678",
+  );
+  expect(Route.make("Template", Routes.Template, { code: "abc_DEF-123" }).path).toBe(
+    "/guilds/templates/abc_DEF-123",
+  );
 });

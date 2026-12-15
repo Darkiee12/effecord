@@ -8,7 +8,7 @@ import {
   Team,
   TeamMembershipState,
 } from "#model/application";
-import { Webhook, WebhookId, WebhookToken, WebhookType } from "#model/webhook";
+import { Webhook, WebhookId, WebhookToken, WebhookType, WebhookUrl } from "#model/webhook";
 import {
   ExtendedInvite,
   GuildInviteFlags,
@@ -143,6 +143,38 @@ describe("webhook resource", () => {
     expect(() => Schema.decodeSync(WebhookToken)("")).toThrow();
     expect(() => Schema.decodeSync(WebhookToken)("\uD800")).toThrow();
     expect(() => Schema.encodeSync(WebhookToken)(Redacted.make(""))).toThrow();
+
+    for (const invalid of [".", "..", "tok/en", "tok\\en", "tok?x=1", "tok#frag"]) {
+      expect(() => Schema.decodeSync(WebhookToken)(invalid)).toThrow();
+    }
+  });
+
+  test("redacts webhook url while roundtripping wire value", () => {
+    const rawUrl = "https://discord.com/api/webhooks/223704706495545344/secret-webhook-token";
+    const wire: typeof Webhook.Encoded = {
+      id: "223704706495545344",
+      type: 1,
+      channel_id: "199737254929760256",
+      name: "url webhook",
+      avatar: null,
+      application_id: null,
+      url: rawUrl,
+    };
+
+    const webhook = Schema.decodeSync(Webhook)(wire);
+    expect(Redacted.isRedacted(webhook.url)).toBe(true);
+
+    if (!Redacted.isRedacted(webhook.url)) {
+      throw new Error("Expected redacted webhook url");
+    }
+
+    const redactedString: (value: Redacted.Redacted<string>) => string = String;
+
+    expect(Redacted.value(webhook.url)).toBe(rawUrl);
+    expect(redactedString(webhook.url)).toBe("<redacted:WebhookUrl>");
+    expect(Formatter.formatJson(webhook)).not.toContain("secret-webhook-token");
+    expect(Schema.encodeSync(Webhook)(webhook)).toEqual(wire);
+    expectTypeOf<Webhook["url"]>().toEqualTypeOf<WebhookUrl | undefined>();
   });
 
   test("roundtrips a channel follower webhook with source partials", () => {

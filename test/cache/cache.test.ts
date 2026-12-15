@@ -1261,3 +1261,27 @@ test("CachedGuildData omits roles while drivers.roles, getRoles, and REST guild 
     }),
   );
 });
+
+test("GUILD_BAN_ADD evicts member, presence, and voice state for the banned user", async () => {
+  await run(
+    Effect.gen(function* () {
+      const { cache, emit } = yield* launch({
+        defaultGuild: { presences: true },
+      });
+
+      yield* emit("GUILD_CREATE", guild);
+      expect(Option.isSome(yield* cache.getMember(guildId, userId))).toBe(true);
+      expect(Option.isSome(yield* cache.getPresence(guildId, userId))).toBe(true);
+      expect(Option.isSome(yield* cache.getVoiceState(guildId, userId))).toBe(true);
+
+      yield* emit("GUILD_BAN_ADD", {
+        guild_id: guild.id,
+        user,
+      });
+
+      expect(yield* cache.getMember(guildId, userId)).toEqual(Option.none());
+      expect(yield* cache.getPresence(guildId, userId)).toEqual(Option.none());
+      expect(yield* cache.getVoiceState(guildId, userId)).toEqual(Option.none());
+    }),
+  );
+});

@@ -77,7 +77,7 @@ const makeSignedRequest = async (
     readonly headers?: Record<string, string>;
   } = {},
 ): Promise<Request> => {
-  const timestamp = options.timestamp ?? "1733011200";
+  const timestamp = options.timestamp ?? String(Math.floor(Date.now() / 1000));
   const signature = await signPayload(privateKey, timestamp, body);
   const requestBody = body instanceof Uint8Array ? new Blob([new Uint8Array(body)]) : body;
 
@@ -274,7 +274,7 @@ describe("HTTP interactions endpoint adapter", () => {
     const other = await generateTestKeypair();
     const handler = createInteractionHttpHandler({ publicKey });
     const rawBody = JSON.stringify(pingWire);
-    const timestamp = "1733011200";
+    const timestamp = String(Math.floor(Date.now() / 1000));
     const validSignature = await signPayload(privateKey, timestamp, rawBody);
 
     const missingSignature = await Effect.runPromise(
@@ -380,7 +380,7 @@ describe("HTTP interactions endpoint adapter", () => {
     const { publicKey, privateKey } = await generateTestKeypair();
     const handler = createInteractionHttpHandler({ publicKey });
     const rawBody = JSON.stringify(pingWire);
-    const timestamp = "1733011200";
+    const timestamp = String(Math.floor(Date.now() / 1000));
     const signature = await signPayload(privateKey, timestamp, rawBody);
 
     const response = await Effect.runPromise(
@@ -2367,26 +2367,181 @@ describe("HTTP interactions endpoint adapter", () => {
     }
   });
 
-  test("returns 400 Bad Request when request.arrayBuffer() fails with InteractionBodyReadError", async () => {
+  test("returns 400 Bad Request when request body stream fails with InteractionBodyReadError", async () => {
     const { publicKey } = await generateTestKeypair();
     const handler = createInteractionHttpHandler({ publicKey });
+
+    const failingStream = new ReadableStream<Uint8Array>({
+      pull() {
+        return Promise.reject(new Error("simulated body stream failure"));
+      },
+    });
 
     const badRequest = new Request("https://example.com/discord", {
       method: "POST",
       headers: {
         "x-signature-ed25519": "00".repeat(64),
-        "x-signature-timestamp": "1700000000",
+        "x-signature-timestamp": String(Math.floor(Date.now() / 1000)),
       },
-      body: "{}",
-    });
-
-    Object.defineProperty(badRequest, "arrayBuffer", {
-      value: () => Promise.reject(new Error("simulated body stream failure")),
+      body: failingStream,
     });
 
     const response = await Effect.runPromise(handler(badRequest));
 
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: "Bad Request" });
+  });
+
+  test("rejects malformed signature headers and stale/future timestamps with 401 before reading body", async () => {
+    const { publicKey, privateKey } = await generateTestKeypair();
+    const handler = createInteractionHttpHandler({ publicKey, maxTimestampAgeSeconds: 60 });
+    const nowSeconds = Math.floor(Date.now() / 1000);
+
+    let bodyReadCount = 0;
+    const makeSpyStream = () =>
+      new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            bodyReadCount += 1;
+            controller.enqueue(new TextEncoder().encode(JSON.stringify(pingWire)));
+            controller.close();
+          },
+        },
+        { highWaterMark: 0 },
+      );
+
+    const badSigRes = await Effect.runPromise(
+      handler(
+        new Request("https://interactions.effecord.test/discord", {
+          method: "POST",
+          headers: {
+            "x-signature-ed25519": "zz".repeat(64),
+            "x-signature-timestamp": String(nowSeconds),
+          },
+          body: makeSpyStream(),
+        }),
+      ),
+    );
+
+    expect(badSigRes.status).toBe(401);
+    expect(bodyReadCount).toBe(0);
+
+    const nonDigitTsRes = await Effect.runPromise(
+      handler(
+        new Request("https://interactions.effecord.test/discord", {
+          method: "POST",
+          headers: {
+            "x-signature-ed25519": "00".repeat(64),
+            "x-signature-timestamp": "1700000000abc",
+          },
+          body: makeSpyStream(),
+        }),
+      ),
+    );
+
+    expect(nonDigitTsRes.status).toBe(401);
+    expect(bodyReadCount).toBe(0);
+
+    const staleTs = String(nowSeconds - 120);
+    const staleSig = await signPayload(privateKey, staleTs, JSON.stringify(pingWire));
+
+    const staleRes = await Effect.runPromise(
+      handler(
+        new Request("https://interactions.effecord.test/discord", {
+          method: "POST",
+          headers: {
+            "x-signature-ed25519": staleSig,
+            "x-signature-timestamp": staleTs,
+          },
+          body: makeSpyStream(),
+        }),
+      ),
+    );
+
+    expect(staleRes.status).toBe(401);
+    expect(bodyReadCount).toBe(0);
+
+    const futureTs = String(nowSeconds + 120);
+    const futureSig = await signPayload(privateKey, futureTs, JSON.stringify(pingWire));
+
+    const futureRes = await Effect.runPromise(
+      handler(
+        new Request("https://interactions.effecord.test/discord", {
+          method: "POST",
+          headers: {
+            "x-signature-ed25519": futureSig,
+            "x-signature-timestamp": futureTs,
+          },
+          body: makeSpyStream(),
+        }),
+      ),
+    );
+
+    expect(futureRes.status).toBe(401);
+    expect(bodyReadCount).toBe(0);
+  });
+
+  test("returns 413 Payload Too Large when Content-Length or streamed body exceeds maxBodyBytes", async () => {
+    const { publicKey } = await generateTestKeypair();
+    const handler = createInteractionHttpHandler({ publicKey, maxBodyBytes: 64 });
+    const nowSeconds = String(Math.floor(Date.now() / 1000));
+
+    let contentLengthBodyRead = false;
+    const contentLengthStream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          contentLengthBodyRead = true;
+          controller.enqueue(new Uint8Array(128));
+          controller.close();
+        },
+      },
+      { highWaterMark: 0 },
+    );
+
+    const contentLengthRes = await Effect.runPromise(
+      handler(
+        new Request("https://interactions.effecord.test/discord", {
+          method: "POST",
+          headers: {
+            "content-length": "128",
+            "x-signature-ed25519": "00".repeat(64),
+            "x-signature-timestamp": nowSeconds,
+          },
+          body: contentLengthStream,
+        }),
+      ),
+    );
+
+    expect(contentLengthRes.status).toBe(413);
+    expect(await contentLengthRes.json()).toEqual({ error: "Payload Too Large" });
+    expect(contentLengthBodyRead).toBe(false);
+
+    let pulledChunks = 0;
+    const oversizedStream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulledChunks += 1;
+        controller.enqueue(new Uint8Array(40));
+        if (pulledChunks >= 10) {
+          controller.close();
+        }
+      },
+    });
+
+    const streamedRes = await Effect.runPromise(
+      handler(
+        new Request("https://interactions.effecord.test/discord", {
+          method: "POST",
+          headers: {
+            "x-signature-ed25519": "00".repeat(64),
+            "x-signature-timestamp": nowSeconds,
+          },
+          body: oversizedStream,
+        }),
+      ),
+    );
+
+    expect(streamedRes.status).toBe(413);
+    expect(await streamedRes.json()).toEqual({ error: "Payload Too Large" });
+    expect(pulledChunks).toBeLessThan(10);
   });
 });

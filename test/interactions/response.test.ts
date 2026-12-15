@@ -555,7 +555,7 @@ describe("InteractionResponse pure callback builders", () => {
     });
 
     const payload = JSON.stringify(guildCommandWire("status"));
-    const timestamp = "1733011200";
+    const timestamp = String(Math.floor(Date.now() / 1000));
     const signature = await signPayload(keypair.privateKey, timestamp, payload);
 
     const request = new Request("https://interactions.effecord.test/discord", {

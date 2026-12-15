@@ -547,7 +547,13 @@ export const makeCacheUpdater = (
         ThreadMembersUpdate: ignoreEvent,
         ChannelPinsUpdate: ignoreEvent,
         TypingStart: ignoreEvent,
-        GuildBanAdd: ignoreEvent,
+        GuildBanAdd: ({ data }) =>
+          drivers.members
+            .delete(data.guildId, data.user.id)
+            .pipe(
+              Effect.andThen(drivers.presences.delete(data.guildId, data.user.id)),
+              Effect.andThen(drivers.voiceStates.delete(data.guildId, data.user.id)),
+            ),
         GuildBanRemove: ignoreEvent,
         GuildAuditLogEntryCreate: ignoreEvent,
         AutoModerationRuleCreate: ignoreEvent,

@@ -1,6 +1,7 @@
 import { fastInteractionCodec } from "../../src/interactions/fast-codec";
 import { describe, expect, spyOn, test } from "bun:test";
 import { Effect, Redacted, Schema } from "effect";
+import { TestClock } from "effect/testing";
 
 import {
   InteractionVerificationError,
@@ -70,7 +71,7 @@ const commandInteractionWire = {
 describe("Ed25519 interaction signature verification", () => {
   test("verifies valid string and Uint8Array payloads including uppercase hex", async () => {
     const { publicKey, privateKey } = await generateTestKeypair();
-    const timestamp = "1733011200";
+    const timestamp = String(Math.floor(Date.now() / 1000));
     const rawBody = JSON.stringify(pingInteractionWire);
     const signature = await signPayload(privateKey, timestamp, rawBody);
 
@@ -99,7 +100,7 @@ describe("Ed25519 interaction signature verification", () => {
   test("returns false on tampered body, timestamp, signature, or mismatched public key", async () => {
     const { publicKey, privateKey } = await generateTestKeypair();
     const other = await generateTestKeypair();
-    const timestamp = "1733011200";
+    const timestamp = String(Math.floor(Date.now() / 1000));
     const rawBody = JSON.stringify(pingInteractionWire);
     const signature = await signPayload(privateKey, timestamp, rawBody);
     const tamperedSignature = `${signature.slice(0, 126)}${signature.endsWith("00") ? "ff" : "00"}`;
@@ -115,7 +116,7 @@ describe("Ed25519 interaction signature verification", () => {
         verifyInteractionSignature({
           publicKey,
           signature,
-          timestamp: "1733011201",
+          timestamp: String(Number(timestamp) + 1),
           rawBody,
         }),
         verifyInteractionSignature({
@@ -138,7 +139,7 @@ describe("Ed25519 interaction signature verification", () => {
 
   test("fails with InteractionVerificationError on bad hex or invalid lengths", async () => {
     const { publicKey, privateKey } = await generateTestKeypair();
-    const timestamp = "1733011200";
+    const timestamp = String(Math.floor(Date.now() / 1000));
     const rawBody = JSON.stringify(pingInteractionWire);
     const signature = await signPayload(privateKey, timestamp, rawBody);
 
@@ -186,7 +187,7 @@ describe("Ed25519 interaction signature verification", () => {
 
   test("parseVerifiedInteraction verifies signature and decodes Interaction JSON", async () => {
     const { publicKey, privateKey } = await generateTestKeypair();
-    const timestamp = "1733011200";
+    const timestamp = String(Math.floor(Date.now() / 1000));
     const rawBody = JSON.stringify(commandInteractionWire);
     const signature = await signPayload(privateKey, timestamp, rawBody);
 
@@ -216,7 +217,7 @@ describe("Ed25519 interaction signature verification", () => {
 
   test("parseVerifiedInteraction rejects invalid signature and invalid JSON schema", async () => {
     const { publicKey, privateKey } = await generateTestKeypair();
-    const timestamp = "1733011200";
+    const timestamp = String(Math.floor(Date.now() / 1000));
     const validBody = JSON.stringify(pingInteractionWire);
     const validSig = await signPayload(privateKey, timestamp, validBody);
 
@@ -224,7 +225,7 @@ describe("Ed25519 interaction signature verification", () => {
       parseVerifiedInteraction({
         publicKey,
         signature: validSig,
-        timestamp: "1733011999",
+        timestamp: String(Number(timestamp) + 1),
         rawBody: validBody,
       }).pipe(Effect.flip),
     );
@@ -248,7 +249,7 @@ describe("Ed25519 interaction signature verification", () => {
 
   test("caches imported Ed25519 CryptoKey across calls with case-insensitive hex normalization", async () => {
     const { publicKey, privateKey } = await generateTestKeypair();
-    const timestamp = "1733011200";
+    const timestamp = String(Math.floor(Date.now() / 1000));
     const rawBody = JSON.stringify(pingInteractionWire);
     const signature = await signPayload(privateKey, timestamp, rawBody);
 
@@ -283,7 +284,7 @@ describe("Ed25519 interaction signature verification", () => {
 
   test("evicts rejected importKey promises so transient failures do not poison the cache", async () => {
     const { publicKey, privateKey } = await generateTestKeypair();
-    const timestamp = "1733011200";
+    const timestamp = String(Math.floor(Date.now() / 1000));
     const rawBody = JSON.stringify(pingInteractionWire);
     const signature = await signPayload(privateKey, timestamp, rawBody);
 
@@ -321,7 +322,7 @@ describe("Ed25519 interaction signature verification", () => {
 
   test("parseVerifiedInteraction supports fast validation mode", async () => {
     const { publicKey, privateKey } = await generateTestKeypair();
-    const timestamp = "1733011200";
+    const timestamp = String(Math.floor(Date.now() / 1000));
     const rawBody = JSON.stringify(commandInteractionWire);
     const signature = await signPayload(privateKey, timestamp, rawBody);
 
@@ -352,7 +353,7 @@ describe("Ed25519 interaction signature verification", () => {
 
   test("evicts oldest cached Ed25519 key FIFO once ED25519_KEY_CACHE_MAX_SIZE (64) is exceeded", async () => {
     const keypairs = await Promise.all(Array.from({ length: 65 }, () => generateTestKeypair()));
-    const timestamp = "1733011200";
+    const timestamp = String(Math.floor(Date.now() / 1000));
     const rawBody = JSON.stringify(pingInteractionWire);
 
     const signatures = await Promise.all(
@@ -429,7 +430,7 @@ describe("Ed25519 interaction signature verification", () => {
 
   test("parseVerifiedInteraction fails with InteractionVerificationError on invalid UTF-8 Uint8Array body", async () => {
     const { publicKey, privateKey } = await generateTestKeypair();
-    const timestamp = "1733011200";
+    const timestamp = String(Math.floor(Date.now() / 1000));
     const invalidUtf8 = new Uint8Array([0xff, 0xfe, 0xfd]);
     const timestampBytes = new TextEncoder().encode(timestamp);
     const message = new Uint8Array(timestampBytes.byteLength + invalidUtf8.byteLength);
@@ -458,7 +459,7 @@ describe("Ed25519 interaction signature verification", () => {
 
   test("verifyInteractionSignature fails with InteractionVerificationError when subtle.verify rejects", async () => {
     const { publicKey, privateKey } = await generateTestKeypair();
-    const timestamp = "1733011200";
+    const timestamp = String(Math.floor(Date.now() / 1000));
     const rawBody = JSON.stringify(pingInteractionWire);
     const signature = await signPayload(privateKey, timestamp, rawBody);
 
@@ -484,7 +485,7 @@ describe("Ed25519 interaction signature verification", () => {
 
   test("parseVerifiedInteraction delegates codec decode errors directly", async () => {
     const { publicKey, privateKey } = await generateTestKeypair();
-    const timestamp = "1733011200";
+    const timestamp = String(Math.floor(Date.now() / 1000));
     const rawBody = JSON.stringify(pingInteractionWire);
     const signature = await signPayload(privateKey, timestamp, rawBody);
 
@@ -516,5 +517,77 @@ describe("Ed25519 interaction signature verification", () => {
 
     expect(receivedRaw).toBe(rawBody);
     expect(error).toBe(expectedError);
+  });
+
+  test("rejects malformed, stale, and future X-Signature-Timestamp values and honors maxTimestampAgeSeconds", async () => {
+    const { publicKey, privateKey } = await generateTestKeypair();
+    const rawBody = JSON.stringify(pingInteractionWire);
+    const fixedNowSeconds = 1_750_000_000;
+
+    const malformed = await Effect.runPromise(
+      verifyInteractionSignature({
+        publicKey,
+        signature: "00".repeat(64),
+        timestamp: "not-a-timestamp",
+        rawBody,
+      }).pipe(Effect.flip),
+    );
+
+    expect(malformed).toBeInstanceOf(InteractionVerificationError);
+
+    const staleTimestamp = String(fixedNowSeconds - 301);
+    const staleSig = await signPayload(privateKey, staleTimestamp, rawBody);
+
+    const staleError = await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(fixedNowSeconds * 1000);
+
+        return yield* verifyInteractionSignature({
+          publicKey,
+          signature: staleSig,
+          timestamp: staleTimestamp,
+          rawBody,
+        }).pipe(Effect.flip);
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+
+    expect(staleError).toBeInstanceOf(InteractionVerificationError);
+    expect(staleError.reason).toContain("Stale or future");
+
+    const futureTimestamp = String(fixedNowSeconds + 301);
+    const futureSig = await signPayload(privateKey, futureTimestamp, rawBody);
+
+    const futureError = await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(fixedNowSeconds * 1000);
+
+        return yield* parseVerifiedInteraction({
+          publicKey,
+          signature: futureSig,
+          timestamp: futureTimestamp,
+          rawBody,
+        }).pipe(Effect.flip);
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+
+    expect(futureError).toBeInstanceOf(InteractionVerificationError);
+
+    const allowedWithCustomWindow = await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(fixedNowSeconds * 1000);
+
+        return yield* verifyInteractionSignature(
+          {
+            publicKey,
+            signature: staleSig,
+            timestamp: staleTimestamp,
+            rawBody,
+          },
+          { maxTimestampAgeSeconds: 600 },
+        );
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+
+    expect(allowedWithCustomWindow).toBe(true);
   });
 });

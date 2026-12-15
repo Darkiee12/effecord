@@ -15,7 +15,6 @@
 import {
   Clock,
   Context,
-  Data,
   Effect,
   Exit,
   Layer,
@@ -44,10 +43,14 @@ import {
   InteractionNotFoundError,
 } from "./router";
 import type { InteractionCodec } from "./codec";
-import { InteractionVerificationError, parseVerifiedInteraction } from "./verify";
-
-const SIGNATURE_HEADER = "x-signature-ed25519";
-const TIMESTAMP_HEADER = "x-signature-timestamp";
+import {
+  type InteractionBodyReadError,
+  type InteractionPayloadTooLargeError,
+  InteractionVerificationError,
+  parseVerifiedInteraction,
+  readBoundedRequestBody,
+  validateSignatureHeaders,
+} from "./verify";
 
 let cachedEncodeResponseBodyJson:
   | ((input: CreateInteractionResponseBody) => Effect.Effect<string, Schema.SchemaError>)
@@ -83,10 +86,6 @@ const tryEncodeTrivialCallbackJson = (body: CreateInteractionResponseBody): stri
   }
 };
 
-class InteractionBodyReadError extends Data.TaggedError("InteractionBodyReadError")<{
-  readonly reason: string;
-}> {}
-
 /**
  * Minimal interaction dispatcher contract compatible with `InteractionRouter.make`.
  */
@@ -118,6 +117,8 @@ export interface InteractionHttpHandlerOptions<out E = never, out R = never> {
     interaction: Interaction,
   ) => Effect.Effect<void, never, R>;
   readonly codec?: InteractionCodec;
+  readonly maxBodyBytes?: number;
+  readonly maxTimestampAgeSeconds?: number;
 }
 
 /**
@@ -140,6 +141,8 @@ export interface WorkerHandlerOptions<Env, out E = never, out R = never> {
     interaction: Interaction,
   ) => Effect.Effect<void, never, R>;
   readonly codec?: InteractionCodec;
+  readonly maxBodyBytes?: number;
+  readonly maxTimestampAgeSeconds?: number;
 }
 
 /**
@@ -182,39 +185,27 @@ const jsonErrorResponse = (error: string, status: number, allowPost = false): Re
         },
   });
 
-const requireHeader = (
-  headers: Headers,
-  name: string,
-): Effect.Effect<string, InteractionVerificationError> =>
-  Effect.fromOption(
-    Option.fromNullishOr(headers.get(name)).pipe(Option.filter((value) => value.length > 0)),
-    () =>
-      new InteractionVerificationError({
-        reason: `Missing ${name} header`,
-      }),
-  );
-
-const readRequestBytes = (request: Request): Effect.Effect<Uint8Array, InteractionBodyReadError> =>
-  Effect.tryPromise({
-    try: () => request.arrayBuffer(),
-    catch: () =>
-      new InteractionBodyReadError({
-        reason: "Failed to read interaction request body",
-      }),
-  }).pipe(Effect.map((buffer) => new Uint8Array(buffer)));
-
 const verifyAndDecodeRequest = (
   publicKey: string,
   request: Request,
   codec: InteractionCodec | undefined,
+  maxBodyBytes: number | undefined,
+  maxTimestampAgeSeconds: number | undefined,
 ): Effect.Effect<
   Interaction,
-  InteractionVerificationError | InteractionBodyReadError | Schema.SchemaError
+  | InteractionVerificationError
+  | InteractionBodyReadError
+  | InteractionPayloadTooLargeError
+  | Schema.SchemaError
 > =>
   Effect.gen(function* () {
-    const signature = yield* requireHeader(request.headers, SIGNATURE_HEADER);
-    const timestamp = yield* requireHeader(request.headers, TIMESTAMP_HEADER);
-    const rawBody = yield* readRequestBytes(request);
+    const verifyOptions =
+      maxTimestampAgeSeconds !== undefined ? { maxTimestampAgeSeconds } : undefined;
+    const { signature, timestamp } = yield* validateSignatureHeaders(
+      request.headers,
+      verifyOptions,
+    );
+    const rawBody = yield* readBoundedRequestBody(request, maxBodyBytes);
 
     return yield* parseVerifiedInteraction(
       {
@@ -223,7 +214,10 @@ const verifyAndDecodeRequest = (
         timestamp,
         rawBody,
       },
-      codec !== undefined ? { codec } : undefined,
+      {
+        ...(codec !== undefined ? { codec } : {}),
+        ...(maxTimestampAgeSeconds !== undefined ? { maxTimestampAgeSeconds } : {}),
+      },
     );
   });
 
@@ -446,6 +440,8 @@ export const createInteractionHttpHandler = <E = never, R = never>(
   const router = Option.fromUndefinedOr(options.router);
   const onBackgroundError = Option.fromUndefinedOr(options.onBackgroundError);
   const codec = options.codec;
+  const maxBodyBytes = options.maxBodyBytes;
+  const maxTimestampAgeSeconds = options.maxTimestampAgeSeconds;
 
   return (request, executionCtx) => {
     if (request.method.toUpperCase() !== "POST") {
@@ -454,13 +450,21 @@ export const createInteractionHttpHandler = <E = never, R = never>(
 
     const waitUntil = resolveWaitUntil(executionCtx, options.waitUntil);
 
-    return verifyAndDecodeRequest(options.publicKey, request, codec).pipe(
+    return verifyAndDecodeRequest(
+      options.publicKey,
+      request,
+      codec,
+      maxBodyBytes,
+      maxTimestampAgeSeconds,
+    ).pipe(
       Effect.matchEffect({
         onFailure: (error) =>
           Match.value(error).pipe(
             Match.tagsExhaustive({
               InteractionVerificationError: () =>
                 Effect.succeed(jsonErrorResponse("Unauthorized", 401)),
+              InteractionPayloadTooLargeError: () =>
+                Effect.succeed(jsonErrorResponse("Payload Too Large", 413)),
               InteractionBodyReadError: () => Effect.succeed(jsonErrorResponse("Bad Request", 400)),
               SchemaError: (schemaError) =>
                 Effect.logError("Interaction payload schema decode failed", schemaError).pipe(
@@ -756,6 +760,18 @@ const buildWorkerHttpOptions = <Env, E, R>(
 
   if (Option.isSome(codec)) {
     resolved.codec = codec.value;
+  }
+
+  const maxBodyBytes = Option.fromUndefinedOr(options.maxBodyBytes);
+
+  if (Option.isSome(maxBodyBytes)) {
+    resolved.maxBodyBytes = maxBodyBytes.value;
+  }
+
+  const maxTimestampAgeSeconds = Option.fromUndefinedOr(options.maxTimestampAgeSeconds);
+
+  if (Option.isSome(maxTimestampAgeSeconds)) {
+    resolved.maxTimestampAgeSeconds = maxTimestampAgeSeconds.value;
   }
 
   return resolved;

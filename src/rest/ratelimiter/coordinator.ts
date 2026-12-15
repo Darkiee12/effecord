@@ -205,10 +205,26 @@ const makeCoordinator = Effect.fnUntraced(function* (
 
   const countsTowardGlobal = (route: Route): boolean => route.rateLimit.global;
 
+  const MAX_BUCKETS = 10_000;
+  const MIN_EVICT_INTERVAL_MILLIS = 10_000;
+
+  const evictOneIdleBucket = (): void => {
+    for (const [candidateKey, candidate] of buckets) {
+      if (candidate.inFlight === 0 && candidate.waiting.length === 0) {
+        buckets.delete(candidateKey);
+        return;
+      }
+    }
+  };
+
   const getBucket = (key: string): Bucket => {
     const existing = buckets.get(key);
 
     if (existing !== undefined) return existing;
+
+    if (buckets.size >= MAX_BUCKETS) {
+      evictOneIdleBucket();
+    }
 
     const bucket: Bucket = {
       waiting: [],
@@ -291,8 +307,9 @@ const makeCoordinator = Effect.fnUntraced(function* (
         nextEvictDeadline = 0;
         yield* cancelWake(WakeKey.Evict());
       } else {
-        nextEvictDeadline = nextEviction;
-        yield* scheduleWake(WakeKey.Evict(), nextEviction, now);
+        const coalesced = Math.max(nextEviction, now + MIN_EVICT_INTERVAL_MILLIS);
+        nextEvictDeadline = coalesced;
+        yield* scheduleWake(WakeKey.Evict(), coalesced, now);
       }
     });
 
