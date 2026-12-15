@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2] - 2026-12-15
+
+### Security
+
+- **HTTP Interactions & Webhook Events (`effecord/interactions`)**:
+  - Added bounded request body reads (`maxBodyBytes`, default 1 MiB) and timestamp freshness validation (`maxTimestampAgeSeconds`, default 5 minutes) across `verifyDiscordRequest`, `createInteractionHttpHandler`, and `createWebhookEventHttpHandler` to protect against oversized payloads and replay attacks.
+  - Sanitized HTTP error responses so internal exceptions are not leaked to callers, and narrowed `effecord/interactions` barrel exports to exclude internal `verify.ts` constants.
+- **Gateway Resume & State Persistence (`effecord/gateway`)**:
+  - Restricted `resume_gateway_url` validation to `wss://` endpoints on the configured Gateway host or its subdomains.
+  - Guarded `ShardStateStore.redis` `pexpire` calls with finite-TTL checks and hardened persisted session state decoding.
+- **REST Path Safety & Rate-Limiter Bounds (`effecord/rest`, `effecord/model`)**:
+  - Added shared `safePathSegmentFilter` validation for path-interpolated identifiers and rejected `.` / `..` dot-segments in `Route.buildEffect` and `encodePathSegment`.
+  - Bounded `DiscordRateLimitCoordinator` bucket maps with idle-only eviction that skips active `resetAt`/`blockedUntil` buckets and cancels stale wakeups.
+- **Cache Eviction & Redis Pruning (`effecord/cache`)**:
+  - Hardened Redis hash pruning and eviction selection (`maxEntries <= 0` and NaN-free expiry ordering) and tightened `CacheSettings` validation.
+- **CI & Workflows (`.github/workflows/`, `scripts/`)**:
+  - Tightened `permissions` across CI, Docs, and Release workflows and hardened `scripts/smoke-runtime.sh`.
+
+### Changed
+
+- **Cache Enumeration (`effecord/cache`)**:
+  - Changed `DiscordCache.listGuilds` from a zero-argument function to a direct `Effect` property (`cache.listGuilds`), eliminating the `effecttsgo(lazy-effect)` warning.
+
+### Added
+
+- **Docs Navbar Version Badge (`docs/`)**:
+  - Added a `v{version}` pill next to the logo in `docs/src/components/Header.astro` linking to GitHub Releases and wired JSON-LD `SoftwareSourceCode.version` in `docs/src/routeData.ts` dynamically to `package.json`.
+
 ## [0.2.1] - 2026-12-15
 
 ### Added
@@ -96,6 +124,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Utilities (`effecord/util`)**:
   - `Stream`-based cursor pagination (`paginateChannelMessages`, `paginateGuildMembers`, `paginateGuildBans`, `paginateAuditLog`, `paginateReactions`, `paginateArchivedThreads`), permission calculators (`computeBasePermissions`, `computeOverwrites`, `computeChannelPermissions`), Markdown formatting, CDN URL builders, OAuth2 `botInviteUrl`, `BitSet`, and `Num`.
 
+[0.2.2]: https://github.com/Darkiee12/effecord/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/Darkiee12/effecord/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Darkiee12/effecord/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Darkiee12/effecord/releases/tag/v0.1.0
