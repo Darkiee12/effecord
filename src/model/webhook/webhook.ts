@@ -1,25 +1,14 @@
 import { Schema } from "effect";
 import { GuildId } from "#model/guild/id";
 import { ChannelId } from "#model/channel/channel";
+import { safePathSegmentFilter } from "#model/path-segment";
 import { redactedFromValue } from "#model/redacted";
 import { UserId } from "#model/user/user";
 import { ApplicationId } from "#model/application/application";
 import { WebhookId } from "./id";
 
-const DisallowedWebhookTokenChars = /[/\\?#]/;
-
 export const WebhookToken = redactedFromValue(
-  Schema.String.check(
-    Schema.isMinLength(1),
-    Schema.makeFilter(
-      (token) =>
-        (token !== "." &&
-          token !== ".." &&
-          !DisallowedWebhookTokenChars.test(token) &&
-          token.isWellFormed()) ||
-        "Expected valid webhook token",
-    ),
-  ),
+  Schema.String.check(Schema.isMinLength(1), safePathSegmentFilter("Expected valid webhook token")),
   "WebhookToken",
 );
 

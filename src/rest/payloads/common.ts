@@ -1,19 +1,11 @@
 import { Array as Arr, Option, Schema } from "effect";
 
 import { AttachmentId } from "#model/message/attachment";
-
-const DisallowedReactionEmojiChars = /[/\\?#]/;
+import { safePathSegmentFilter } from "#model/path-segment";
 
 export const ReactionEmoji = Schema.String.check(
   Schema.isMinLength(1),
-  Schema.makeFilter(
-    (emoji) =>
-      (emoji !== "." &&
-        emoji !== ".." &&
-        !DisallowedReactionEmojiChars.test(emoji) &&
-        emoji.isWellFormed()) ||
-      "Expected valid reaction emoji",
-  ),
+  safePathSegmentFilter("Expected valid reaction emoji"),
 );
 
 export type ReactionEmoji = typeof ReactionEmoji.Type;
