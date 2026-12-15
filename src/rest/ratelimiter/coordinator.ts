@@ -212,6 +212,7 @@ const makeCoordinator = Effect.fnUntraced(function* (
     for (const [candidateKey, candidate] of buckets) {
       if (candidate.inFlight === 0 && candidate.waiting.length === 0) {
         buckets.delete(candidateKey);
+
         return;
       }
     }

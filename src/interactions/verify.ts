@@ -295,7 +295,8 @@ export const readBoundedRequestBody = (
               return Effect.succeed(result);
             }
 
-            totalBytes += value.byteLength;
+            const chunk = value instanceof Uint8Array ? value : new Uint8Array(0);
+            totalBytes += chunk.byteLength;
 
             if (totalBytes > maxBodyBytes) {
               return Effect.tryPromise({
@@ -308,7 +309,7 @@ export const readBoundedRequestBody = (
               );
             }
 
-            chunks.push(value);
+            chunks.push(chunk);
 
             return readLoop;
           }),

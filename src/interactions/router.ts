@@ -936,6 +936,7 @@ const checkAutocompleteScope = (
         }),
       );
     }
+
     if (!hasGuildInstall(interaction)) {
       return Option.some(
         new InteractionContextError({
@@ -945,10 +946,12 @@ const checkAutocompleteScope = (
         }),
       );
     }
+
     const guildId = Option.fromUndefinedOr(interaction.guildId);
     const member = Option.fromUndefinedOr(interaction.member);
     const user = interactionUser(interaction);
     const channel = Option.fromUndefinedOr(interaction.channel);
+
     if (
       Option.isNone(guildId) ||
       Option.isNone(member) ||
@@ -974,6 +977,7 @@ const checkAutocompleteScope = (
         }),
       );
     }
+
     if (Option.isSome(Option.fromUndefinedOr(interaction.guildId))) {
       return Option.some(
         new InteractionContextError({
@@ -983,8 +987,10 @@ const checkAutocompleteScope = (
         }),
       );
     }
+
     const user = interactionUser(interaction);
     const channel = Option.fromUndefinedOr(interaction.channel);
+
     if (Option.isNone(user) || Option.isNone(channel) || !Predicate.isTagged(channel.value, "DM")) {
       return Option.some(
         new InteractionContextError({
@@ -995,6 +1001,7 @@ const checkAutocompleteScope = (
       );
     }
   }
+
   return Option.none();
 };
 

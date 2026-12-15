@@ -943,10 +943,11 @@ test("shard emits lifecycle spans and records GatewayMetrics without per-dispatc
 });
 
 test("rejects untrusted stored resumeUrl, clears state, and falls back to initial URL with Identify", async () => {
+  const untrustedUrl = Schema.decodeSync(GatewayUrl)("wss://evil.example.com/");
+
   await run(
     Effect.gen(function* () {
       const store = yield* ShardStateStore;
-      const untrustedUrl = Schema.decodeSync(GatewayUrl)("wss://evil.example.com/");
 
       yield* store.set(0, {
         sessionId: Redacted.make("poisoned-session"),

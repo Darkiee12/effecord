@@ -461,6 +461,7 @@ describe("Redis cache drivers", () => {
 
   test("enforces finite maxEntries by pruning expired entries and evicting overflow on set", async () => {
     const redis = makeFakeRedis();
+
     const user1 = decodeUser({
       id: "700000000000000011",
       username: "u1",
@@ -468,6 +469,7 @@ describe("Redis cache drivers", () => {
       global_name: null,
       avatar: null,
     });
+
     const user2 = decodeUser({
       id: "700000000000000012",
       username: "u2",
@@ -475,6 +477,7 @@ describe("Redis cache drivers", () => {
       global_name: null,
       avatar: null,
     });
+
     const user3 = decodeUser({
       id: "700000000000000013",
       username: "u3",
@@ -488,6 +491,7 @@ describe("Redis cache drivers", () => {
         const settings = yield* resolveCacheSettings({
           users: { enabled: true, maxEntries: 2 },
         });
+
         const drivers = makeRedisCacheDrivers(redis, settings, { keyPrefix: "bounded:cache" });
 
         yield* drivers.users.set(user1.id, user1);

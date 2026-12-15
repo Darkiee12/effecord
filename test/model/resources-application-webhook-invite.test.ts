@@ -151,6 +151,7 @@ describe("webhook resource", () => {
 
   test("redacts webhook url while roundtripping wire value", () => {
     const rawUrl = "https://discord.com/api/webhooks/223704706495545344/secret-webhook-token";
+
     const wire: typeof Webhook.Encoded = {
       id: "223704706495545344",
       type: 1,

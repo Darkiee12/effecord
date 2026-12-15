@@ -336,6 +336,7 @@ export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
 
   const isDiscordGatewayHost = (hostname: string): boolean => {
     const host = hostname.toLowerCase();
+
     return (
       host === "discord.gg" ||
       host.endsWith(".discord.gg") ||
@@ -348,14 +349,19 @@ export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
     if (isDiscordGatewayHost(resumeUrl.hostname)) {
       return resumeUrl.port === "";
     }
+
     if (resumeUrl.host.toLowerCase() === baseUrl.host.toLowerCase()) {
       return true;
     }
+
     const baseLabels = baseUrl.hostname.toLowerCase().split(".");
+
     if (baseLabels.length >= 3 && resumeUrl.port === baseUrl.port) {
       const parentSuffix = `.${baseLabels.slice(1).join(".")}`;
+
       return resumeUrl.hostname.toLowerCase().endsWith(parentSuffix);
     }
+
     return false;
   };
 
@@ -365,9 +371,11 @@ export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
         const stored = Option.filter(rawStored, (current) =>
           isAllowedResumeUrl(current.resumeUrl, options.url),
         );
+
         if (Option.isSome(rawStored) && Option.isNone(stored)) {
           yield* store.clear(id);
         }
+
         const initialSequence = Option.map(stored, (current) => current.sequence);
         latestSequence = initialSequence;
 
@@ -527,6 +535,7 @@ export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
 
             if (Predicate.isTagged(event.value, "Ready")) {
               const candidateResumeUrl = event.value.data.resumeGatewayUrl;
+
               const nextSession: ShardSession = {
                 sessionId: event.value.data.sessionId,
                 resumeUrl: isAllowedResumeUrl(candidateResumeUrl, options.url)

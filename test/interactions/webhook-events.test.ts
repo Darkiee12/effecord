@@ -406,14 +406,17 @@ describe("Discord HTTP Webhook Events", () => {
 
   it("rejects malformed/stale/future headers with 401 before reading body and returns 413 on oversized bodies", async () => {
     const { publicKey, sign } = await makeSignedFixture();
+
     const handler = createWebhookEventHttpHandler({
       publicKey,
       maxBodyBytes: 64,
       maxTimestampAgeSeconds: 60,
     });
+
     const nowSeconds = Math.floor(Date.now() / 1000);
 
     let bodyRead = false;
+
     const makeSpyBody = () =>
       new ReadableStream<Uint8Array>(
         {
@@ -502,6 +505,7 @@ describe("Discord HTTP Webhook Events", () => {
     expect(bodyRead).toBe(false);
 
     let pulled = 0;
+
     const streamedRes = await Effect.runPromise(
       handler(
         new Request("https://bot.example.com/webhooks/discord", {
@@ -514,6 +518,7 @@ describe("Discord HTTP Webhook Events", () => {
             pull(controller) {
               pulled += 1;
               controller.enqueue(new Uint8Array(40));
+
               if (pulled >= 10) {
                 controller.close();
               }

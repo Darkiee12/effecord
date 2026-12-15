@@ -1771,6 +1771,7 @@ describe("Command context narrowing and router dispatch", () => {
         ),
       ),
     );
+
     expect(outOfScopeAuto._tag).toBe("InteractionContextError");
     expect(observed["user-global"]).toEqual({
       context: Option.some(InteractionContextType.enums.PrivateChannel),

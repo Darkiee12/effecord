@@ -777,8 +777,8 @@ test("renderPath percent-encodes dots and path parameter schemas reject traversa
 
   for (const invalid of [".", "..", "a/b", "a\\b", "a?b=1", "a#frag"]) {
     expect(() => Schema.decodeSync(ReactionEmoji)(invalid)).toThrow();
-    expect(() => Schema.decodeUnknownSync(Routes.Invite.params)({ code: invalid })).toThrow();
-    expect(() => Schema.decodeUnknownSync(Routes.Template.params)({ code: invalid })).toThrow();
+    expect(() => Schema.decodeSync(Routes.Invite.params)({ code: invalid })).toThrow();
+    expect(() => Schema.decodeSync(Routes.Template.params)({ code: invalid })).toThrow();
   }
 
   expect(Schema.decodeSync(ReactionEmoji)("🔥")).toBe("🔥");

@@ -201,11 +201,26 @@ const verifyAndDecodeRequest = (
   Effect.gen(function* () {
     const verifyOptions =
       maxTimestampAgeSeconds !== undefined ? { maxTimestampAgeSeconds } : undefined;
+
     const { signature, timestamp } = yield* validateSignatureHeaders(
       request.headers,
       verifyOptions,
     );
+
     const rawBody = yield* readBoundedRequestBody(request, maxBodyBytes);
+
+    const parseOptions: {
+      codec?: InteractionCodec;
+      maxTimestampAgeSeconds?: number;
+    } = {};
+
+    if (codec !== undefined) {
+      parseOptions.codec = codec;
+    }
+
+    if (maxTimestampAgeSeconds !== undefined) {
+      parseOptions.maxTimestampAgeSeconds = maxTimestampAgeSeconds;
+    }
 
     return yield* parseVerifiedInteraction(
       {
@@ -214,10 +229,7 @@ const verifyAndDecodeRequest = (
         timestamp,
         rawBody,
       },
-      {
-        ...(codec !== undefined ? { codec } : {}),
-        ...(maxTimestampAgeSeconds !== undefined ? { maxTimestampAgeSeconds } : {}),
-      },
+      parseOptions,
     );
   });
 

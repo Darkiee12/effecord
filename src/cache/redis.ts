@@ -177,11 +177,25 @@ const trySync = <A>(operation: () => A): Effect.Effect<A, CacheDriverError> =>
 const isExpired = (expiresAt: number | undefined, now: number): boolean =>
   Predicate.isNumber(expiresAt) && expiresAt <= now;
 
-const toRedisPolicy = (policy: ResolvedStorePolicy) => ({
-  enabled: policy.enabled,
-  ...(Option.isSome(policy.ttlMillis) ? { ttlMillis: policy.ttlMillis.value } : {}),
-  ...(Number.isFinite(policy.maxEntries) ? { maxEntries: policy.maxEntries } : {}),
-});
+const toRedisPolicy = (policy: ResolvedStorePolicy) => {
+  const result: {
+    enabled: boolean;
+    ttlMillis?: number;
+    maxEntries?: number;
+  } = {
+    enabled: policy.enabled,
+  };
+
+  if (Option.isSome(policy.ttlMillis)) {
+    result.ttlMillis = policy.ttlMillis.value;
+  }
+
+  if (Number.isFinite(policy.maxEntries)) {
+    result.maxEntries = policy.maxEntries;
+  }
+
+  return result;
+};
 
 const pruneRedisHash = (
   client: RedisClientLike,
@@ -194,6 +208,7 @@ const pruneRedisHash = (
     if (Option.isNone(maxEntries)) return;
 
     const rawMap = yield* runRedis(() => client.hgetall(hashKey));
+
     if (Predicate.isNull(rawMap)) return;
 
     const toDelete: Array<string> = [];
@@ -201,6 +216,7 @@ const pruneRedisHash = (
 
     for (const [field, raw] of Object.entries(rawMap)) {
       const envelope = yield* trySync(() => decodeEnvelope(raw));
+
       if (isExpired(envelope.e, now)) {
         toDelete.push(field);
       } else if (field !== keepField) {
@@ -209,11 +225,14 @@ const pruneRedisHash = (
     }
 
     const allowedOthers = Math.max(0, maxEntries.value - 1);
+
     if (active.length > allowedOthers) {
       active.sort((a, b) => a[1] - b[1]);
       const overflow = active.length - allowedOthers;
+
       for (let i = 0; i < overflow; i += 1) {
         const entry = active[i];
+
         if (entry !== undefined) toDelete.push(entry[0]);
       }
     }
@@ -280,9 +299,11 @@ export const redisDriver = <K, V>(
       );
 
       yield* runRedis(() => client.hset(options.key, field, envelope));
+
       const maxEntries = Option.flatMap(policy, (resolved) =>
         Option.fromUndefinedOr(resolved.maxEntries),
       );
+
       yield* pruneRedisHash(client, options.key, now, maxEntries, field);
     }),
 
@@ -394,6 +415,7 @@ export const redisParentDriver = <P, K, V>(
         const maxEntries = Option.flatMap(policy, (resolved) =>
           Option.fromUndefinedOr(resolved.maxEntries),
         );
+
         yield* pruneRedisHash(client, hashKey, now, maxEntries, field);
 
         if (Option.isSome(ttlMillis) && Option.isSome(pexpire)) {

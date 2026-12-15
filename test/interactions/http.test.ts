@@ -2398,6 +2398,7 @@ describe("HTTP interactions endpoint adapter", () => {
     const nowSeconds = Math.floor(Date.now() / 1000);
 
     let bodyReadCount = 0;
+
     const makeSpyStream = () =>
       new ReadableStream<Uint8Array>(
         {
@@ -2487,6 +2488,7 @@ describe("HTTP interactions endpoint adapter", () => {
     const nowSeconds = String(Math.floor(Date.now() / 1000));
 
     let contentLengthBodyRead = false;
+
     const contentLengthStream = new ReadableStream<Uint8Array>(
       {
         pull(controller) {
@@ -2517,10 +2519,12 @@ describe("HTTP interactions endpoint adapter", () => {
     expect(contentLengthBodyRead).toBe(false);
 
     let pulledChunks = 0;
+
     const oversizedStream = new ReadableStream<Uint8Array>({
       pull(controller) {
         pulledChunks += 1;
         controller.enqueue(new Uint8Array(40));
+
         if (pulledChunks >= 10) {
           controller.close();
         }

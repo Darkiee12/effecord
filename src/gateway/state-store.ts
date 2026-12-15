@@ -119,16 +119,17 @@ const makeRedisState = (
       }).pipe(
         Effect.flatMap((payload) => {
           const key = keyFor(shardId);
+          const ttlMillis = options.ttlMillis;
+          const pexpire = client.pexpire;
+
           return Effect.tryPromise({
             try: () => client.set(key, payload),
             catch: () => undefined,
           }).pipe(
             Effect.andThen(
-              options.ttlMillis !== undefined &&
-                options.ttlMillis > 0 &&
-                client.pexpire !== undefined
+              ttlMillis !== undefined && ttlMillis > 0 && pexpire !== undefined
                 ? Effect.tryPromise({
-                    try: () => client.pexpire!(key, Math.max(1, Math.ceil(options.ttlMillis!))),
+                    try: () => pexpire(key, Math.max(1, Math.ceil(ttlMillis))),
                     catch: () => undefined,
                   })
                 : Effect.void,

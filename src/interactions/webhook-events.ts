@@ -112,6 +112,7 @@ export const createWebhookEventHttpHandler = <E = never, R = never>(
   options: WebhookEventHttpHandlerOptions<E, R>,
 ): ((request: Request) => Effect.Effect<Response, never, R>) => {
   const onEvent = Option.fromUndefinedOr(options.onEvent);
+
   const verifyOptions =
     options.maxTimestampAgeSeconds !== undefined
       ? { maxTimestampAgeSeconds: options.maxTimestampAgeSeconds }
@@ -275,15 +276,28 @@ export const toWebhookEventWebFetchHandler = <E = never>(
         }
       });
 
-    const handlerOptions: WebhookEventHttpHandlerOptions<E, never> = {
+    const handlerOptions: {
+      publicKey: WebhookEventHttpHandlerOptions<E, never>["publicKey"];
+      onEvent: typeof wrappedOnEvent;
+      onError?: NonNullable<WebhookEventHttpHandlerOptions<E, never>["onError"]>;
+      maxBodyBytes?: number;
+      maxTimestampAgeSeconds?: number;
+    } = {
       publicKey: options.publicKey,
       onEvent: wrappedOnEvent,
-      ...(options.onError !== undefined ? { onError: options.onError } : {}),
-      ...(options.maxBodyBytes !== undefined ? { maxBodyBytes: options.maxBodyBytes } : {}),
-      ...(options.maxTimestampAgeSeconds !== undefined
-        ? { maxTimestampAgeSeconds: options.maxTimestampAgeSeconds }
-        : {}),
     };
+
+    if (options.onError !== undefined) {
+      handlerOptions.onError = options.onError;
+    }
+
+    if (options.maxBodyBytes !== undefined) {
+      handlerOptions.maxBodyBytes = options.maxBodyBytes;
+    }
+
+    if (options.maxTimestampAgeSeconds !== undefined) {
+      handlerOptions.maxTimestampAgeSeconds = options.maxTimestampAgeSeconds;
+    }
 
     const handler = createWebhookEventHttpHandler(handlerOptions);
 
