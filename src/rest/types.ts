@@ -123,8 +123,21 @@ const formatParameter = (value: RouteParameter | undefined): string =>
  * The parameter schema and path template are
  * checked when the route is defined.
  */
-const encodePathSegment = (value: string): string =>
-  encodeURIComponent(value).replace(/\./g, "%2E");
+const NonDotSegment = Schema.String.check(
+  Schema.makeFilter(
+    (value) => (value !== "." && value !== "..") || "Route parameter cannot be a dot-segment",
+  ),
+);
+
+const decodeNonDotSegment = Schema.decodeEffect(NonDotSegment);
+
+const encodePathSegment = (value: string): string => {
+  if (value === ".") return "%2E";
+
+  if (value === "..") return "%2E%2E";
+
+  return encodeURIComponent(value);
+};
 
 const renderPath = <T extends RouteParameters>(pattern: string, params: T): string =>
   pattern.replace(/\{([^{}]+)\}/g, (_, key: string) =>
@@ -208,9 +221,17 @@ const buildEffect = <const Name extends string, const D extends NamedRoute<Name>
   route: D,
   params: NoInfer<ParamsOf<D>>,
 ): Effect.Effect<Route<Name>, Schema.SchemaError> =>
-  Schema.encodeEffect(route.params)(params).pipe(
-    Effect.map((encoded) => buildRoute(route.name, route, encoded)),
-  );
+  Effect.gen(function* () {
+    const encoded = yield* Schema.encodeEffect(route.params)(params);
+
+    for (const value of Object.values(encoded)) {
+      if (typeof value === "string") {
+        yield* decodeNonDotSegment(value);
+      }
+    }
+
+    return buildRoute(route.name, route, encoded);
+  });
 
 export const Route = {
   define,

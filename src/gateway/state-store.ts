@@ -127,7 +127,10 @@ const makeRedisState = (
             catch: () => undefined,
           }).pipe(
             Effect.andThen(
-              ttlMillis !== undefined && ttlMillis > 0 && pexpire !== undefined
+              ttlMillis !== undefined &&
+                Number.isFinite(ttlMillis) &&
+                ttlMillis > 0 &&
+                pexpire !== undefined
                 ? Effect.tryPromise({
                     try: () => pexpire(key, Math.max(1, Math.ceil(ttlMillis))),
                     catch: () => undefined,

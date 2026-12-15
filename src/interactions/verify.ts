@@ -15,8 +15,8 @@ import { Clock, Data, Effect, Option, Predicate, Schema } from "effect";
 import { Interaction } from "#model/interaction";
 import type { InteractionCodec } from "./codec";
 
-export const DEFAULT_MAX_BODY_BYTES = 1024 * 1024;
-export const DEFAULT_MAX_TIMESTAMP_AGE_SECONDS = 300;
+const DEFAULT_MAX_BODY_BYTES = 1024 * 1024;
+const DEFAULT_MAX_TIMESTAMP_AGE_SECONDS = 300;
 
 const ED25519_PUBLIC_KEY_BYTES = 32;
 const ED25519_SIGNATURE_BYTES = 64;
@@ -24,7 +24,7 @@ const ED25519_KEY_CACHE_MAX_SIZE = 64;
 const SIGNATURE_HEADER = "x-signature-ed25519";
 const TIMESTAMP_HEADER = "x-signature-timestamp";
 const HEX_PATTERN = /^[0-9a-fA-F]+$/u;
-const TIMESTAMP_PATTERN = /^\d+$/u;
+const UNSIGNED_INTEGER_PATTERN = /^\d+$/u;
 
 const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
@@ -117,11 +117,11 @@ const getKeyCache = (subtle: SubtleCrypto): Map<string, Promise<CryptoKey>> => {
   return created;
 };
 
-const parseHexBytes = (
+const validateHexString = (
   hex: string,
   expectedByteLength: number,
   label: string,
-): Effect.Effect<Uint8Array<ArrayBuffer>, InteractionVerificationError> => {
+): Effect.Effect<void, InteractionVerificationError> => {
   const expectedHexLength = expectedByteLength * 2;
 
   if (hex.length !== expectedHexLength || !HEX_PATTERN.test(hex)) {
@@ -132,14 +132,25 @@ const parseHexBytes = (
     );
   }
 
-  const bytes = new Uint8Array(expectedByteLength);
-
-  for (let index = 0; index < expectedByteLength; index++) {
-    bytes[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16);
-  }
-
-  return Effect.succeed(bytes);
+  return Effect.void;
 };
+
+const parseHexBytes = (
+  hex: string,
+  expectedByteLength: number,
+  label: string,
+): Effect.Effect<Uint8Array<ArrayBuffer>, InteractionVerificationError> =>
+  Effect.gen(function* () {
+    yield* validateHexString(hex, expectedByteLength, label);
+
+    const bytes = new Uint8Array(expectedByteLength);
+
+    for (let index = 0; index < expectedByteLength; index++) {
+      bytes[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16);
+    }
+
+    return bytes;
+  });
 
 const requireNonEmptyHeader = (
   headers: Headers,
@@ -158,7 +169,7 @@ const validateTimestampFreshness = (
   maxTimestampAgeSeconds = DEFAULT_MAX_TIMESTAMP_AGE_SECONDS,
 ): Effect.Effect<number, InteractionVerificationError> =>
   Effect.gen(function* () {
-    if (!TIMESTAMP_PATTERN.test(timestamp)) {
+    if (!UNSIGNED_INTEGER_PATTERN.test(timestamp)) {
       return yield* new InteractionVerificationError({
         reason: "Invalid X-Signature-Timestamp: expected Unix timestamp in seconds",
       });
@@ -205,18 +216,89 @@ export const validateSignatureHeaders = (
 > =>
   Effect.gen(function* () {
     const signature = yield* requireNonEmptyHeader(headers, SIGNATURE_HEADER);
-    const expectedSignatureHexLength = ED25519_SIGNATURE_BYTES * 2;
-
-    if (signature.length !== expectedSignatureHexLength || !HEX_PATTERN.test(signature)) {
-      return yield* new InteractionVerificationError({
-        reason: `Invalid signature: expected ${expectedSignatureHexLength} hexadecimal characters`,
-      });
-    }
+    yield* validateHexString(signature, ED25519_SIGNATURE_BYTES, "signature");
 
     const timestamp = yield* requireNonEmptyHeader(headers, TIMESTAMP_HEADER);
     yield* validateTimestampFreshness(timestamp, options?.maxTimestampAgeSeconds);
 
     return { signature, timestamp };
+  });
+
+const toUint8Array = (value: unknown): Uint8Array =>
+  ArrayBuffer.isView(value)
+    ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+    : new Uint8Array(0);
+
+const concatChunks = (chunks: ReadonlyArray<Uint8Array>, totalBytes: number): Uint8Array => {
+  if (chunks.length === 0) return new Uint8Array(0);
+
+  const first = chunks[0];
+
+  if (chunks.length === 1 && first !== undefined) return first;
+
+  const result = new Uint8Array(totalBytes);
+  let offset = 0;
+
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  return result;
+};
+
+interface BodyStreamReader {
+  read(): Promise<{ readonly done: boolean; readonly value?: unknown }>;
+  cancel(): Promise<void>;
+  releaseLock(): void;
+}
+
+const readNextChunk = (reader: BodyStreamReader) =>
+  Effect.tryPromise({
+    try: () => reader.read(),
+    catch: () =>
+      new InteractionBodyReadError({
+        reason: "Failed to read interaction request body",
+      }),
+  });
+
+const readStreamBounded = (
+  reader: BodyStreamReader,
+  maxBodyBytes: number,
+): Effect.Effect<Uint8Array, InteractionBodyReadError | InteractionPayloadTooLargeError> =>
+  Effect.gen(function* () {
+    const chunks: Array<Uint8Array> = [];
+    let totalBytes = 0;
+
+    while (true) {
+      const { done, value } = yield* readNextChunk(reader);
+
+      if (done) {
+        return concatChunks(chunks, totalBytes);
+      }
+
+      const chunk = toUint8Array(value);
+      totalBytes += chunk.byteLength;
+
+      if (totalBytes > maxBodyBytes) {
+        return yield* new InteractionPayloadTooLargeError({ maxBodyBytes });
+      }
+
+      chunks.push(chunk);
+    }
+  });
+
+const releaseReader = (reader: BodyStreamReader): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    yield* Effect.tryPromise({
+      try: () => reader.cancel(),
+      catch: () => undefined,
+    }).pipe(Effect.ignore);
+
+    yield* Effect.try({
+      try: () => reader.releaseLock(),
+      catch: () => undefined,
+    }).pipe(Effect.ignore);
   });
 
 /**
@@ -226,112 +308,42 @@ export const validateSignatureHeaders = (
 export const readBoundedRequestBody = (
   request: Request,
   maxBodyBytes = DEFAULT_MAX_BODY_BYTES,
-): Effect.Effect<Uint8Array, InteractionBodyReadError | InteractionPayloadTooLargeError> => {
-  if (Number.isNaN(maxBodyBytes) || maxBodyBytes < 0) {
-    return Effect.fail(
-      new InteractionBodyReadError({
+): Effect.Effect<Uint8Array, InteractionBodyReadError | InteractionPayloadTooLargeError> =>
+  Effect.gen(function* () {
+    if (Number.isNaN(maxBodyBytes) || maxBodyBytes < 0) {
+      return yield* new InteractionBodyReadError({
         reason: "Invalid maxBodyBytes configuration",
-      }),
-    );
-  }
-
-  const contentLength = request.headers.get("content-length");
-
-  if (contentLength !== null) {
-    const trimmed = contentLength.trim();
-
-    if (TIMESTAMP_PATTERN.test(trimmed) && Number(trimmed) > maxBodyBytes) {
-      return Effect.fail(new InteractionPayloadTooLargeError({ maxBodyBytes }));
+      });
     }
-  }
 
-  const body = request.body;
+    const contentLength = request.headers.get("content-length");
 
-  if (body === null) {
-    return Effect.succeed(new Uint8Array(0));
-  }
+    if (contentLength !== null) {
+      const trimmed = contentLength.trim();
 
-  return Effect.acquireUseRelease(
-    Effect.try({
-      try: () => body.getReader(),
-      catch: () =>
-        new InteractionBodyReadError({
-          reason: "Failed to read interaction request body",
-        }),
-    }),
-    (reader) =>
-      Effect.gen(function* () {
-        const chunks: Array<Uint8Array> = [];
-        let totalBytes = 0;
+      if (UNSIGNED_INTEGER_PATTERN.test(trimmed) && Number(trimmed) > maxBodyBytes) {
+        return yield* new InteractionPayloadTooLargeError({ maxBodyBytes });
+      }
+    }
 
-        const readLoop: Effect.Effect<
-          Uint8Array,
-          InteractionBodyReadError | InteractionPayloadTooLargeError
-        > = Effect.tryPromise({
-          try: () => reader.read(),
-          catch: () =>
-            new InteractionBodyReadError({
-              reason: "Failed to read interaction request body",
-            }),
-        }).pipe(
-          Effect.flatMap(({ done, value }) => {
-            if (done) {
-              if (chunks.length === 0) {
-                return Effect.succeed(new Uint8Array(0));
-              }
+    const body = request.body;
 
-              if (chunks.length === 1 && chunks[0] !== undefined) {
-                return Effect.succeed(chunks[0]);
-              }
+    if (body === null) {
+      return new Uint8Array(0);
+    }
 
-              const result = new Uint8Array(totalBytes);
-              let offset = 0;
-
-              for (const chunk of chunks) {
-                result.set(chunk, offset);
-                offset += chunk.byteLength;
-              }
-
-              return Effect.succeed(result);
-            }
-
-            const chunk = value instanceof Uint8Array ? value : new Uint8Array(0);
-            totalBytes += chunk.byteLength;
-
-            if (totalBytes > maxBodyBytes) {
-              return Effect.tryPromise({
-                try: () => reader.cancel(),
-                catch: () => new InteractionPayloadTooLargeError({ maxBodyBytes }),
-              }).pipe(
-                Effect.flatMap(() =>
-                  Effect.fail(new InteractionPayloadTooLargeError({ maxBodyBytes })),
-                ),
-              );
-            }
-
-            chunks.push(chunk);
-
-            return readLoop;
+    return yield* Effect.acquireUseRelease(
+      Effect.try({
+        try: () => body.getReader(),
+        catch: () =>
+          new InteractionBodyReadError({
+            reason: "Failed to read interaction request body",
           }),
-        );
-
-        return yield* readLoop;
       }),
-    (reader) =>
-      Effect.tryPromise({
-        try: () => reader.cancel(),
-        catch: () => undefined,
-      }).pipe(
-        Effect.ignore,
-        Effect.andThen(
-          Effect.try({
-            try: () => reader.releaseLock(),
-            catch: () => undefined,
-          }).pipe(Effect.ignore),
-        ),
-      ),
-  );
-};
+      (reader) => readStreamBounded(reader, maxBodyBytes),
+      releaseReader,
+    );
+  });
 
 const importPublicKey = (
   subtle: SubtleCrypto,

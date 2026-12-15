@@ -16,7 +16,7 @@ export const gatewayReady = {
   user: gatewayUser,
   guilds: [],
   session_id: "gateway-session",
-  resume_gateway_url: "wss://resume.discord.test/",
+  resume_gateway_url: "wss://resume.discord.gg/",
   application: { id: "2", flags: 0 },
 };
 

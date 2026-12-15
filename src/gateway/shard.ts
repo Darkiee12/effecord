@@ -350,19 +350,7 @@ export const startShard = Effect.fnUntraced(function* (options: ShardOptions) {
       return resumeUrl.port === "";
     }
 
-    if (resumeUrl.host.toLowerCase() === baseUrl.host.toLowerCase()) {
-      return true;
-    }
-
-    const baseLabels = baseUrl.hostname.toLowerCase().split(".");
-
-    if (baseLabels.length >= 3 && resumeUrl.port === baseUrl.port) {
-      const parentSuffix = `.${baseLabels.slice(1).join(".")}`;
-
-      return resumeUrl.hostname.toLowerCase().endsWith(parentSuffix);
-    }
-
-    return false;
+    return resumeUrl.host.toLowerCase() === baseUrl.host.toLowerCase();
   };
 
   const connect = (rawStored: Option.Option<ShardSession>) =>

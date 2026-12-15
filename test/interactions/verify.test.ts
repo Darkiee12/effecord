@@ -3,11 +3,13 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { Effect, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
+import * as InteractionsBarrel from "#interactions";
 import {
   InteractionVerificationError,
   parseVerifiedInteraction,
   verifyInteractionSignature,
 } from "#interactions";
+import { readBoundedRequestBody } from "../../src/interactions/verify";
 import { ApplicationId } from "#model/application";
 import { InteractionId, InteractionType } from "#model/interaction";
 
@@ -589,5 +591,31 @@ describe("Ed25519 interaction signature verification", () => {
     );
 
     expect(allowedWithCustomWindow).toBe(true);
+  });
+
+  test("readBoundedRequestBody accepts cross-realm ArrayBufferView chunks and internal helpers do not leak from barrel", async () => {
+    const view = new Int8Array(new TextEncoder().encode("hello-world").buffer);
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(view);
+        controller.close();
+      },
+    });
+
+    const request = new Request("https://example.com/interactions", {
+      method: "POST",
+      body: stream,
+    });
+
+    const bytes = await Effect.runPromise(readBoundedRequestBody(request, 64));
+    expect(new TextDecoder().decode(bytes)).toBe("hello-world");
+
+    const barrelKeys = Object.keys(InteractionsBarrel);
+    expect(barrelKeys).not.toContain("DEFAULT_MAX_BODY_BYTES");
+    expect(barrelKeys).not.toContain("DEFAULT_MAX_TIMESTAMP_AGE_SECONDS");
+    expect(barrelKeys).not.toContain("InteractionBodyReadError");
+    expect(barrelKeys).not.toContain("InteractionPayloadTooLargeError");
+    expect(barrelKeys).not.toContain("validateSignatureHeaders");
+    expect(barrelKeys).not.toContain("readBoundedRequestBody");
   });
 });

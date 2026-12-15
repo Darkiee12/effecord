@@ -42,7 +42,14 @@
  * @see https://darkiee12.github.io/effecord/getting-started/quickstart-worker/
  * @module
  */
-export * from "./verify";
+export {
+  InteractionVerificationError,
+  type ParseVerifiedInteractionOptions,
+  parseVerifiedInteraction,
+  type VerifyInteractionInput,
+  type VerifyInteractionOptions,
+  verifyInteractionSignature,
+} from "./verify";
 
 export * from "./router";
 

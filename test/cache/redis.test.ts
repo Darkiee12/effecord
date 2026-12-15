@@ -504,5 +504,21 @@ describe("Redis cache drivers", () => {
 
     expect(remaining.length).toBe(2);
     expect(remaining.some(([id]) => id === user3.id)).toBe(true);
+
+    const zeroRemaining = await Effect.runPromise(
+      Effect.gen(function* () {
+        const settings = yield* resolveCacheSettings({
+          users: { enabled: true, maxEntries: 0 },
+        });
+
+        const drivers = makeRedisCacheDrivers(redis, settings, { keyPrefix: "zero:cache" });
+
+        yield* drivers.users.set(user1.id, user1);
+
+        return yield* drivers.users.entries;
+      }),
+    );
+
+    expect(zeroRemaining).toEqual([]);
   });
 });

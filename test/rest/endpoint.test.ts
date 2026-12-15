@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Effect, Option, Predicate, Redacted, Schema } from "effect";
+import { Effect, Exit, Option, Predicate, Redacted, Schema } from "effect";
 import { HttpBody, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { ChannelId } from "#model/channel";
@@ -767,13 +767,31 @@ test("Shared payload schemas validate DataUri, GatewayInfo, and Pagination.befor
   expect(directSecond.rateLimit.major).toEqual(Option.some(["wh-1", "secret-beta"]));
 });
 
-test("renderPath percent-encodes dots and path parameter schemas reject traversal characters", () => {
+test("renderPath percent-encodes exact dot-segments and Route.buildEffect rejects them", async () => {
   const dotted = Route.make("GuildMember", TestRoutes.GuildMember, {
     guildId: "..",
     userId: "user.name",
   });
 
-  expect(dotted.path).toBe("/guilds/%2E%2E/members/user%2Ename");
+  expect(dotted.path).toBe("/guilds/%2E%2E/members/user.name");
+
+  const singleDot = Route.make("GuildMember", TestRoutes.GuildMember, {
+    guildId: ".",
+    userId: "123",
+  });
+
+  expect(singleDot.path).toBe("/guilds/%2E/members/123");
+
+  for (const dotSegment of [".", ".."]) {
+    const exit = await Effect.runPromiseExit(
+      Route.buildEffect(Route.named("GuildMember", TestRoutes.GuildMember), {
+        guildId: dotSegment,
+        userId: "123",
+      }),
+    );
+
+    expect(Exit.isFailure(exit)).toBe(true);
+  }
 
   for (const invalid of [".", "..", "a/b", "a\\b", "a?b=1", "a#frag"]) {
     expect(() => Schema.decodeSync(ReactionEmoji)(invalid)).toThrow();
