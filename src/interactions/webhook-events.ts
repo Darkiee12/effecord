@@ -8,7 +8,7 @@
  * @see https://discord.com/developers/docs/events/webhook-events
  * @module
  */
-import { Cause, Effect, Match, Option, Predicate, Schema } from "effect";
+import { Cause, Effect, Match, Option, Predicate, Result, Schema } from "effect";
 
 import {
   WebhookEventEnvelope,
@@ -17,6 +17,8 @@ import {
 } from "#model/webhook";
 import type { WebFetchExecutionContext } from "./http";
 import {
+  type InteractionBodyReadError,
+  type InteractionPayloadTooLargeError,
   InteractionVerificationError,
   readBoundedRequestBody,
   validateSignatureHeaders,
@@ -108,6 +110,53 @@ const textResponse = (status: number, body: string, headers?: Record<string, str
  *
  * @see https://discord.com/developers/docs/events/webhook-events#receiving-events
  */
+type WebhookBodyVerificationError =
+  | InteractionVerificationError
+  | InteractionBodyReadError
+  | InteractionPayloadTooLargeError;
+
+const readAndVerifyWebhookBody = (
+  request: Request,
+  publicKey: string,
+  maxBodyBytes: number | undefined,
+  verifyOptions: VerifyInteractionOptions | undefined,
+): Effect.Effect<Uint8Array, WebhookBodyVerificationError> =>
+  Effect.gen(function* () {
+    const { signature, timestamp } = yield* validateSignatureHeaders(
+      request.headers,
+      verifyOptions,
+    );
+
+    const rawBytes = yield* readBoundedRequestBody(request, maxBodyBytes);
+
+    const verified = yield* verifyInteractionSignature(
+      {
+        publicKey,
+        signature,
+        timestamp,
+        rawBody: rawBytes,
+      },
+      verifyOptions,
+    );
+
+    if (!verified) {
+      return yield* new InteractionVerificationError({
+        reason: "Invalid Ed25519 webhook event signature",
+      });
+    }
+
+    return rawBytes;
+  });
+
+const verificationErrorResponse = (error: WebhookBodyVerificationError): Response =>
+  Match.value(error).pipe(
+    Match.tagsExhaustive({
+      InteractionVerificationError: () => textResponse(401, "Invalid request signature"),
+      InteractionPayloadTooLargeError: () => textResponse(413, "Payload Too Large"),
+      InteractionBodyReadError: () => textResponse(400, "Failed to read request body"),
+    }),
+  );
+
 export const createWebhookEventHttpHandler = <E = never, R = never>(
   options: WebhookEventHttpHandlerOptions<E, R>,
 ): ((request: Request) => Effect.Effect<Response, never, R>) => {
@@ -134,62 +183,18 @@ export const createWebhookEventHttpHandler = <E = never, R = never>(
         return textResponse(405, "Method Not Allowed", { Allow: "POST" });
       }
 
-      const verifiedBody = yield* validateSignatureHeaders(request.headers, verifyOptions).pipe(
-        Effect.flatMap(({ signature, timestamp }) =>
-          readBoundedRequestBody(request, options.maxBodyBytes).pipe(
-            Effect.flatMap((rawBytes) =>
-              verifyInteractionSignature(
-                {
-                  publicKey: options.publicKey,
-                  signature,
-                  timestamp,
-                  rawBody: rawBytes,
-                },
-                verifyOptions,
-              ).pipe(
-                Effect.flatMap((verified) =>
-                  verified
-                    ? Effect.succeed(rawBytes)
-                    : Effect.fail(
-                        new InteractionVerificationError({
-                          reason: "Invalid Ed25519 webhook event signature",
-                        }),
-                      ),
-                ),
-              ),
-            ),
-          ),
-        ),
-        Effect.matchEffect({
-          onFailure: (error) =>
-            Match.value(error).pipe(
-              Match.tagsExhaustive({
-                InteractionVerificationError: () =>
-                  Effect.succeed({
-                    ok: false as const,
-                    response: textResponse(401, "Invalid request signature"),
-                  }),
-                InteractionPayloadTooLargeError: () =>
-                  Effect.succeed({
-                    ok: false as const,
-                    response: textResponse(413, "Payload Too Large"),
-                  }),
-                InteractionBodyReadError: () =>
-                  Effect.succeed({
-                    ok: false as const,
-                    response: textResponse(400, "Failed to read request body"),
-                  }),
-              }),
-            ),
-          onSuccess: (rawBytes) => Effect.succeed({ ok: true as const, rawBytes }),
-        }),
-      );
+      const verifiedBody = yield* readAndVerifyWebhookBody(
+        request,
+        options.publicKey,
+        options.maxBodyBytes,
+        verifyOptions,
+      ).pipe(Effect.result);
 
-      if (!verifiedBody.ok) {
-        return verifiedBody.response;
+      if (Result.isFailure(verifiedBody)) {
+        return verificationErrorResponse(verifiedBody.failure);
       }
 
-      const bodyTextResult = yield* decodeUtf8Body(verifiedBody.rawBytes).pipe(Effect.option);
+      const bodyTextResult = yield* decodeUtf8Body(verifiedBody.success).pipe(Effect.option);
 
       if (Option.isNone(bodyTextResult)) {
         return textResponse(400, "Invalid UTF-8 body");
