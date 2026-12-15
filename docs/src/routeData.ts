@@ -1,4 +1,5 @@
 import { defineRouteMiddleware } from "@astrojs/starlight/route-data";
+import packageJson from "../../package.json";
 import { API_INDEX_IDS as API_INDEX_ID_LIST } from "./api-index-routes.mjs";
 
 const SITE_URL = "https://darkiee12.github.io";
@@ -43,7 +44,7 @@ export const onRequest = defineRouteMiddleware((context) => {
             codeRepository: "https://github.com/Darkiee12/effecord",
             programmingLanguage: "TypeScript",
             runtimePlatform: ["Cloudflare Workers", "Bun", "Deno", "Node.js"],
-            version: "0.2.1",
+            version: packageJson.version,
             license: "https://opensource.org/licenses/MIT",
             author: {
               "@type": "Person",
