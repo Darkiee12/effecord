@@ -218,12 +218,12 @@ test("listGuilds returns empty, populated, and post-GuildDelete entries", async 
     Effect.gen(function* () {
       const { cache, emit } = yield* launch();
 
-      expect(yield* cache.listGuilds()).toEqual([]);
+      expect(yield* cache.listGuilds).toEqual([]);
 
       yield* emit("GUILD_CREATE", makeGuild(guildId, "Alpha", [channel]));
       yield* emit("GUILD_CREATE", makeGuild(otherGuildId, "Beta", [otherGuildChannel]));
 
-      const populated = yield* cache.listGuilds();
+      const populated = yield* cache.listGuilds;
       expect(populated).toHaveLength(2);
       expect(populated.map(([id, entry]) => [id, entry.guild?.name])).toEqual([
         [guildId, "Alpha"],
@@ -232,7 +232,7 @@ test("listGuilds returns empty, populated, and post-GuildDelete entries", async 
 
       yield* emit("GUILD_DELETE", { id: guildId.toString() });
 
-      const afterDelete = yield* cache.listGuilds();
+      const afterDelete = yield* cache.listGuilds;
       expect(afterDelete).toHaveLength(1);
       expect(afterDelete[0]?.[0]).toBe(otherGuildId);
       expect(afterDelete[0]?.[1].guild?.name).toBe("Beta");

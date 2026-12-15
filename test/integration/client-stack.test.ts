@@ -446,7 +446,7 @@ const toHex = (bytes: Uint8Array): string =>
 const signHttpInteraction = async (
   privateKey: CryptoKey,
   body: string,
-  timestamp = "1733011200",
+  timestamp = String(Math.floor(Date.now() / 1000)),
 ): Promise<Request> => {
   const timestampBytes = new TextEncoder().encode(timestamp);
   const bodyBytes = new TextEncoder().encode(body);

@@ -937,3 +937,51 @@ test("coordinator shutdown interrupts admissions paused by invalid responses", a
     }),
   );
 });
+
+test("eviction coalescing keeps idle eviction bounded and preserves active 429 buckets", async () => {
+  await run(
+    Effect.gen(function* () {
+      const coordinator = yield* make;
+      const blockedRoute = route("/evict-keep-429");
+      const idleRoute = route("/evict-idle");
+
+      const first = permit(yield* coordinator.acquire("GET", blockedRoute));
+      yield* coordinator.observe(
+        first,
+        headers({
+          "x-ratelimit-bucket": "keep-429",
+          "x-ratelimit-limit": "1",
+          "x-ratelimit-remaining": "0",
+          "x-ratelimit-reset-after": "30",
+          "retry-after": "30",
+        }),
+        429,
+      );
+
+      const second = permit(yield* coordinator.acquire("GET", idleRoute));
+      yield* coordinator.observe(
+        second,
+        headers({
+          "x-ratelimit-bucket": "idle-bucket",
+          "x-ratelimit-limit": "5",
+          "x-ratelimit-remaining": "4",
+          "x-ratelimit-reset-after": "1",
+        }),
+        200,
+      );
+
+      yield* TestClock.adjust("10 seconds");
+
+      const blockedAttempt = yield* coordinator.acquire("GET", blockedRoute).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+
+      expect(yield* Fiber.await(blockedAttempt).pipe(Effect.timeoutOption(0))).toEqual(
+        Option.none(),
+      );
+
+      yield* TestClock.adjust("20 seconds");
+      const admitted = permit(yield* Fiber.join(blockedAttempt));
+      yield* coordinator.release(admitted);
+    }),
+  );
+});

@@ -1,10 +1,11 @@
 import { Array as Arr, Option, Schema } from "effect";
 
 import { AttachmentId } from "#model/message/attachment";
+import { safePathSegmentFilter } from "#model/path-segment";
 
 export const ReactionEmoji = Schema.String.check(
   Schema.isMinLength(1),
-  Schema.makeFilter((emoji) => emoji.isWellFormed() || "Expected valid Unicode"),
+  safePathSegmentFilter("Expected valid reaction emoji"),
 );
 
 export type ReactionEmoji = typeof ReactionEmoji.Type;

@@ -205,27 +205,67 @@ const makeCoordinator = Effect.fnUntraced(function* (
 
   const countsTowardGlobal = (route: Route): boolean => route.rateLimit.global;
 
-  const getBucket = (key: string): Bucket => {
-    const existing = buckets.get(key);
+  const MAX_BUCKETS = 10_000;
+  const MIN_EVICT_INTERVAL_MILLIS = 10_000;
 
-    if (existing !== undefined) return existing;
+  const isBucketInactive = (bucket: Bucket, now: number): boolean =>
+    bucket.inFlight === 0 &&
+    bucket.waiting.length === 0 &&
+    now >= bucket.resetAt &&
+    now >= bucket.blockedUntil;
 
-    const bucket: Bucket = {
-      waiting: [],
-      activePermits: new Set(),
-      inFlight: 0,
-      limit: Option.none(),
-      remaining: Option.none(),
-      resetAt: 0,
-      serverResetAt: Option.none(),
-      blockedUntil: 0,
-      lastUsedAt: 0,
-    };
+  const evictOneIdleBucket = (now: number): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      let fallbackKey: string | undefined;
 
-    buckets.set(key, bucket);
+      for (const [candidateKey, candidate] of buckets) {
+        if (!isBucketInactive(candidate, now)) continue;
 
-    return bucket;
-  };
+        if (now >= bucketExpiresAt(candidate)) {
+          buckets.delete(candidateKey);
+          yield* cancelWake(WakeKey.Bucket({ key: candidateKey }));
+
+          return;
+        }
+
+        if (fallbackKey === undefined) {
+          fallbackKey = candidateKey;
+        }
+      }
+
+      if (fallbackKey !== undefined) {
+        buckets.delete(fallbackKey);
+        yield* cancelWake(WakeKey.Bucket({ key: fallbackKey }));
+      }
+    });
+
+  const getBucket = (key: string): Effect.Effect<Bucket> =>
+    Effect.gen(function* () {
+      const existing = buckets.get(key);
+
+      if (existing !== undefined) return existing;
+
+      if (buckets.size >= MAX_BUCKETS) {
+        const now = yield* Clock.currentTimeMillis;
+        yield* evictOneIdleBucket(now);
+      }
+
+      const bucket: Bucket = {
+        waiting: [],
+        activePermits: new Set(),
+        inFlight: 0,
+        limit: Option.none(),
+        remaining: Option.none(),
+        resetAt: 0,
+        serverResetAt: Option.none(),
+        blockedUntil: 0,
+        lastUsedAt: 0,
+      };
+
+      buckets.set(key, bucket);
+
+      return bucket;
+    });
 
   const scheduleWake = (key: WakeKey, deadline: number, now: number) =>
     Effect.gen(function* () {
@@ -291,8 +331,9 @@ const makeCoordinator = Effect.fnUntraced(function* (
         nextEvictDeadline = 0;
         yield* cancelWake(WakeKey.Evict());
       } else {
-        nextEvictDeadline = nextEviction;
-        yield* scheduleWake(WakeKey.Evict(), nextEviction, now);
+        const coalesced = Math.max(nextEviction, now + MIN_EVICT_INTERVAL_MILLIS);
+        nextEvictDeadline = coalesced;
+        yield* scheduleWake(WakeKey.Evict(), coalesced, now);
       }
     });
 
@@ -623,7 +664,7 @@ const makeCoordinator = Effect.fnUntraced(function* (
 
   const mergeBucketInto = (sourceKey: string, source: Bucket, targetKey: string) =>
     Effect.gen(function* () {
-      const target = getBucket(targetKey);
+      const target = yield* getBucket(targetKey);
 
       if (source.waiting.length > 0) {
         target.waiting.push(...source.waiting);
@@ -658,7 +699,7 @@ const makeCoordinator = Effect.fnUntraced(function* (
 
   const resolveObservedBucket = (initialKey: string, permit: Permit, headers: RateLimitHeaders) =>
     Effect.gen(function* () {
-      const bucket = getBucket(initialKey);
+      const bucket = yield* getBucket(initialKey);
 
       if (Option.isNone(headers.bucket)) {
         return { key: initialKey, bucket };
@@ -788,7 +829,7 @@ const makeCoordinator = Effect.fnUntraced(function* (
               ? discoveredKey(waiter.route, knownHash)
               : Option.getOrElse(provisionalKey(waiter.method, waiter.route), () => "");
 
-          const bucket = getBucket(key);
+          const bucket = yield* getBucket(key);
           bucket.waiting.push(waiter);
           waitingBuckets.add(key);
           yield* drainTarget(now, Option.some(key));

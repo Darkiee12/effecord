@@ -46,6 +46,10 @@ export interface ShardStateRedisClient {
   readonly get: (key: string) => Promise<string | null | undefined>;
   readonly set: (key: string, value: string) => Promise<string | null | undefined | void>;
   readonly del: (key: string) => Promise<number | null | undefined | void>;
+  readonly pexpire?: (
+    key: string,
+    milliseconds: number,
+  ) => Promise<number | boolean | null | undefined | void>;
 }
 
 /**
@@ -54,6 +58,7 @@ export interface ShardStateRedisClient {
 export interface RedisShardStateOptions {
   /** Key prefix for stored shard sessions (default: `"effecord:shard:"`). */
   readonly keyPrefix?: string;
+  readonly ttlMillis?: number;
 }
 
 const PersistedShardSession = Schema.fromJsonString(
@@ -112,12 +117,28 @@ const makeRedisState = (
         resumeUrl: session.resumeUrl,
         sequence: session.sequence,
       }).pipe(
-        Effect.flatMap((payload) =>
-          Effect.tryPromise({
-            try: () => client.set(keyFor(shardId), payload),
+        Effect.flatMap((payload) => {
+          const key = keyFor(shardId);
+          const ttlMillis = options.ttlMillis;
+          const pexpire = client.pexpire;
+
+          return Effect.tryPromise({
+            try: () => client.set(key, payload),
             catch: () => undefined,
-          }),
-        ),
+          }).pipe(
+            Effect.andThen(
+              ttlMillis !== undefined &&
+                Number.isFinite(ttlMillis) &&
+                ttlMillis > 0 &&
+                pexpire !== undefined
+                ? Effect.tryPromise({
+                    try: () => pexpire(key, Math.max(1, Math.ceil(ttlMillis))),
+                    catch: () => undefined,
+                  })
+                : Effect.void,
+            ),
+          );
+        }),
         Effect.ignore,
       ),
     clear: (shardId) =>

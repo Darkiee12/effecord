@@ -412,6 +412,9 @@ const makeCache = Effect.gen(function* () {
         GuildMemberRemove: ({ data }) => {
           memberReads.invalidate(new MemberKey({ guild: data.guildId, user: data.user.id }));
         },
+        GuildBanAdd: ({ data }) => {
+          memberReads.invalidate(new MemberKey({ guild: data.guildId, user: data.user.id }));
+        },
         GuildMembersChunk: ({ data }) => {
           for (const member of data.members) {
             const user = Option.fromUndefinedOr(member.user);
@@ -475,7 +478,7 @@ const makeCache = Effect.gen(function* () {
 
   return {
     getGuild: (id: GuildId) => read(drivers.guilds.get(id)),
-    listGuilds: () => read(drivers.guilds.entries),
+    listGuilds: read(drivers.guilds.entries),
     getChannel: (id: ChannelId) => read(channelData(id)),
     getChannels: (guild: GuildId) => read(guildChannels(guild)),
     getUser: (id: UserId) => read(drivers.users.get(id)),

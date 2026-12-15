@@ -23,9 +23,17 @@ import {
 } from "./payloads";
 import { RateLimit, Route } from "./types";
 
-const NonEmptyInviteCode = InviteCode.check(Schema.isMinLength(1));
+const SafeCodePattern = /^[A-Za-z0-9_-]+$/;
 
-const NonEmptyTemplateCode = Schema.String.check(Schema.isMinLength(1));
+const NonEmptyInviteCode = InviteCode.check(
+  Schema.isMinLength(1),
+  Schema.isPattern(SafeCodePattern),
+);
+
+const NonEmptyTemplateCode = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isPattern(SafeCodePattern),
+);
 
 export const Routes = {
   Gateway: Route.named("Gateway", {

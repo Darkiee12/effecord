@@ -1,18 +1,23 @@
 import { Schema } from "effect";
 import { GuildId } from "#model/guild/id";
 import { ChannelId } from "#model/channel/channel";
+import { safePathSegmentFilter } from "#model/path-segment";
 import { redactedFromValue } from "#model/redacted";
 import { UserId } from "#model/user/user";
 import { ApplicationId } from "#model/application/application";
 import { WebhookId } from "./id";
 
 export const WebhookToken = redactedFromValue(
-  Schema.String.check(
-    Schema.isMinLength(1),
-    Schema.makeFilter((token) => token.isWellFormed() || "Expected valid Unicode"),
-  ),
+  Schema.String.check(Schema.isMinLength(1), safePathSegmentFilter("Expected valid webhook token")),
   "WebhookToken",
 );
+
+export const WebhookUrl = redactedFromValue(
+  Schema.String.check(Schema.isMinLength(1)),
+  "WebhookUrl",
+);
+
+export type WebhookUrl = typeof WebhookUrl.Type;
 
 export type WebhookToken = typeof WebhookToken.Type;
 
@@ -66,7 +71,7 @@ export const Webhook = Schema.Struct({
   applicationId: Schema.NullOr(ApplicationId),
   sourceGuild: Schema.optionalKey(WebhookSourceGuild),
   sourceChannel: Schema.optionalKey(WebhookSourceChannel),
-  url: Schema.optionalKey(Schema.String),
+  url: Schema.optionalKey(WebhookUrl),
 }).pipe(
   Schema.encodeKeys({
     guildId: "guild_id",

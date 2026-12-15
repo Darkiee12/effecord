@@ -512,12 +512,14 @@ const failCommandContext = (
     }),
   );
 
-const hasGuildInstall = (interaction: ApplicationCommandInteraction): boolean =>
+const hasGuildInstall = (
+  interaction: ApplicationCommandInteraction | ApplicationCommandAutocompleteInteraction,
+): boolean =>
   Option.isNone(Option.fromUndefinedOr(interaction.authorizingIntegrationOwners)) ||
   Option.exists(interactionOwners(interaction).guildInstall, Option.isSome);
 
 const hasExpectedContext = (
-  interaction: ApplicationCommandInteraction,
+  interaction: ApplicationCommandInteraction | ApplicationCommandAutocompleteInteraction,
   expected: InteractionContextType,
 ): boolean =>
   Option.match(Option.fromUndefinedOr(interaction.context), {
@@ -914,10 +916,94 @@ const findCommandAutocomplete = <E, R>(
 ) =>
   Arr.findFirst(commands, (command) =>
     command.definition.name === interaction.data.name &&
-    expectedCommandType(command.definition) === ApplicationCommandType.enums.ChatInput
-      ? Option.fromUndefinedOr(command.autocomplete)
+    expectedCommandType(command.definition) === ApplicationCommandType.enums.ChatInput &&
+    command.autocomplete !== undefined
+      ? Option.some({ scope: command.scope, handle: command.autocomplete })
       : Option.none(),
   );
+
+const checkAutocompleteScope = (
+  interaction: ApplicationCommandAutocompleteInteraction,
+  scope: CommandScope,
+): Option.Option<InteractionContextError> => {
+  if (scope === "guild") {
+    if (!hasExpectedContext(interaction, InteractionContextType.enums.Guild)) {
+      return Option.some(
+        new InteractionContextError({
+          commandName: interaction.data.name,
+          scope: "guild",
+          reason: "Expected Guild interaction context",
+        }),
+      );
+    }
+
+    if (!hasGuildInstall(interaction)) {
+      return Option.some(
+        new InteractionContextError({
+          commandName: interaction.data.name,
+          scope: "guild",
+          reason: "Expected guild-installed authorizing integration owner",
+        }),
+      );
+    }
+
+    const guildId = Option.fromUndefinedOr(interaction.guildId);
+    const member = Option.fromUndefinedOr(interaction.member);
+    const user = interactionUser(interaction);
+    const channel = Option.fromUndefinedOr(interaction.channel);
+
+    if (
+      Option.isNone(guildId) ||
+      Option.isNone(member) ||
+      Option.isNone(user) ||
+      Option.isNone(channel) ||
+      !isGuildMessageChannel(channel.value)
+    ) {
+      return Option.some(
+        new InteractionContextError({
+          commandName: interaction.data.name,
+          scope: "guild",
+          reason: "Guild command requires guildId, member, user, and a GuildMessageChannel",
+        }),
+      );
+    }
+  } else if (scope === "dm") {
+    if (!hasExpectedContext(interaction, InteractionContextType.enums.BotDm)) {
+      return Option.some(
+        new InteractionContextError({
+          commandName: interaction.data.name,
+          scope: "dm",
+          reason: "Expected BotDm interaction context",
+        }),
+      );
+    }
+
+    if (Option.isSome(Option.fromUndefinedOr(interaction.guildId))) {
+      return Option.some(
+        new InteractionContextError({
+          commandName: interaction.data.name,
+          scope: "dm",
+          reason: "DM command cannot execute inside a guild",
+        }),
+      );
+    }
+
+    const user = interactionUser(interaction);
+    const channel = Option.fromUndefinedOr(interaction.channel);
+
+    if (Option.isNone(user) || Option.isNone(channel) || !Predicate.isTagged(channel.value, "DM")) {
+      return Option.some(
+        new InteractionContextError({
+          commandName: interaction.data.name,
+          scope: "dm",
+          reason: "DM command requires user and a DMChannel",
+        }),
+      );
+    }
+  }
+
+  return Option.none();
+};
 
 const dispatchAutocomplete = <CmdE, CmdR, AutoE, AutoR>(
   interaction: ApplicationCommandAutocompleteInteraction,
@@ -925,7 +1011,7 @@ const dispatchAutocomplete = <CmdE, CmdR, AutoE, AutoR>(
   commands: ReadonlyArray<CommandRoute<CmdE, CmdR>>,
 ): Effect.Effect<
   CreateInteractionResponseBody,
-  InteractionNotFoundError | CmdE | AutoE,
+  InteractionContextError | InteractionNotFoundError | CmdE | AutoE,
   CmdR | AutoR
 > =>
   Option.match(
@@ -934,7 +1020,11 @@ const dispatchAutocomplete = <CmdE, CmdR, AutoE, AutoR>(
       onSome: (autocomplete) => autocomplete.handle(interaction),
       onNone: () =>
         Option.match(findCommandAutocomplete(commands, interaction), {
-          onSome: (handleAutocomplete) => handleAutocomplete(interaction),
+          onSome: ({ scope, handle }) =>
+            Option.match(checkAutocompleteScope(interaction, scope), {
+              onSome: (error) => Effect.fail(error),
+              onNone: () => handle(interaction),
+            }),
           onNone: () =>
             Effect.fail(
               new InteractionNotFoundError({

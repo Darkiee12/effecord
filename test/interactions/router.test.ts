@@ -1660,7 +1660,13 @@ describe("Command context narrowing and router dispatch", () => {
             ...autocompleteWire("slash-access", [
               { type: 3, name: "query", value: "hi", focused: true },
             ]),
-            context: InteractionContextType.enums.PrivateChannel,
+            guild_id: "100000000000000001",
+            channel_id: guildTextChannelWire.id,
+            channel: guildTextChannelWire,
+            member: memberWire,
+            context: InteractionContextType.enums.Guild,
+            authorizing_integration_owners: { "0": "100000000000000001" },
+            app_permissions: guildPerms.toString(),
           }),
         ),
         router.dispatch(
@@ -1751,7 +1757,23 @@ describe("Command context narrowing and router dispatch", () => {
       canSendAndManage: true,
     });
     expect(observed["slash-guild"]).toEqual(observed["cmd-guild"]);
-    expect(observed["slash-inline-auto"]).toEqual({
+    expect(observed["slash-inline-auto"]).toEqual(observed["cmd-guild"]);
+
+    const outOfScopeAuto = await Effect.runPromise(
+      Effect.flip(
+        router.dispatch(
+          decodeInteraction({
+            ...autocompleteWire("slash-access", [
+              { type: 3, name: "query", value: "hi", focused: true },
+            ]),
+            context: InteractionContextType.enums.PrivateChannel,
+          }),
+        ),
+      ),
+    );
+
+    expect(outOfScopeAuto._tag).toBe("InteractionContextError");
+    expect(observed["user-global"]).toEqual({
       context: Option.some(InteractionContextType.enums.PrivateChannel),
       appPermissions: Option.none(),
       isPrivate: true,
@@ -1760,10 +1782,9 @@ describe("Command context narrowing and router dispatch", () => {
       canSendAndEmbed: true,
       canSendAndManage: true,
     });
-    expect(observed["user-global"]).toEqual(observed["slash-inline-auto"]);
     expect(observed["message-dm"]).toEqual(observed["cmd-dm"]);
     expect(observed["button"]).toEqual(observed["cmd-guild"]);
-    expect(observed["select"]).toEqual(observed["slash-inline-auto"]);
+    expect(observed["select"]).toEqual(observed["user-global"]);
     expect(observed["modal"]).toEqual({
       context: Option.some(InteractionContextType.enums.BotDm),
       appPermissions: Option.some(Permission.of("SendMessages")),

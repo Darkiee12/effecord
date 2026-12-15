@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Effect, Option, Predicate, Redacted, Schema } from "effect";
+import { Effect, Exit, Option, Predicate, Redacted, Schema } from "effect";
 import { HttpBody, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { ChannelId } from "#model/channel";
@@ -21,6 +21,7 @@ import {
   DiscordRateLimitCoordinator,
 } from "#rest";
 import { CreateMessageMultipartBody, ReactionEmoji } from "#rest/payloads";
+import { Routes } from "#rest/router";
 import { RateLimit, Route } from "#rest/types";
 
 const TestRoutes = {
@@ -764,4 +765,49 @@ test("Shared payload schemas validate DataUri, GatewayInfo, and Pagination.befor
   expect(directSecond.path).toBe("/webhooks/wh-1/secret-beta");
   expect(directFirst.rateLimit.major).toEqual(Option.some(["wh-1", "secret-alpha"]));
   expect(directSecond.rateLimit.major).toEqual(Option.some(["wh-1", "secret-beta"]));
+});
+
+test("renderPath percent-encodes exact dot-segments and Route.buildEffect rejects them", async () => {
+  const dotted = Route.make("GuildMember", TestRoutes.GuildMember, {
+    guildId: "..",
+    userId: "user.name",
+  });
+
+  expect(dotted.path).toBe("/guilds/%2E%2E/members/user.name");
+
+  const singleDot = Route.make("GuildMember", TestRoutes.GuildMember, {
+    guildId: ".",
+    userId: "123",
+  });
+
+  expect(singleDot.path).toBe("/guilds/%2E/members/123");
+
+  const dotExits = await Promise.all(
+    [".", ".."].map((dotSegment) =>
+      Effect.runPromiseExit(
+        Route.buildEffect(Route.named("GuildMember", TestRoutes.GuildMember), {
+          guildId: dotSegment,
+          userId: "123",
+        }),
+      ),
+    ),
+  );
+
+  for (const exit of dotExits) {
+    expect(Exit.isFailure(exit)).toBe(true);
+  }
+
+  for (const invalid of [".", "..", "a/b", "a\\b", "a?b=1", "a#frag"]) {
+    expect(() => Schema.decodeSync(ReactionEmoji)(invalid)).toThrow();
+    expect(() => Schema.decodeSync(Routes.Invite.params)({ code: invalid })).toThrow();
+    expect(() => Schema.decodeSync(Routes.Template.params)({ code: invalid })).toThrow();
+  }
+
+  expect(Schema.decodeSync(ReactionEmoji)("🔥")).toBe("🔥");
+  expect(Schema.decodeSync(ReactionEmoji)("custom_emoji:123456789012345678")).toBe(
+    "custom_emoji:123456789012345678",
+  );
+  expect(Route.make("Template", Routes.Template, { code: "abc_DEF-123" }).path).toBe(
+    "/guilds/templates/abc_DEF-123",
+  );
 });

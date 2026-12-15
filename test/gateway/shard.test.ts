@@ -941,3 +941,105 @@ test("shard emits lifecycle spans and records GatewayMetrics without per-dispatc
     ),
   );
 });
+
+test("rejects untrusted stored resumeUrl, clears state, and falls back to initial URL with Identify", async () => {
+  const untrustedUrl = Schema.decodeSync(GatewayUrl)("wss://evil.example.com/");
+
+  await run(
+    Effect.gen(function* () {
+      const store = yield* ShardStateStore;
+
+      yield* store.set(0, {
+        sessionId: Redacted.make("poisoned-session"),
+        resumeUrl: untrustedUrl,
+        sequence: 99,
+      });
+
+      const { connections } = yield* launch;
+
+      const first = yield* Queue.take(connections);
+      expect(first.url).toBe(`${initialUrl}${gatewayQuery}`);
+      expect(Option.isNone(yield* store.get(0))).toBe(true);
+
+      yield* first.receive(hello);
+      expect(yield* Queue.take(first.sent)).toEqual(identify);
+    }),
+  );
+});
+
+test("ignores untrusted resume_gateway_url from READY and reconnects to initial URL", async () => {
+  await run(
+    Effect.gen(function* () {
+      const { connections, events } = yield* launch;
+
+      const first = yield* Queue.take(connections);
+      expect(first.url).toBe(`${initialUrl}${gatewayQuery}`);
+      yield* first.receive(hello);
+      expect(yield* Queue.take(first.sent)).toEqual(identify);
+
+      yield* first.receive({
+        op: Op.Dispatch,
+        t: "READY",
+        s: 1,
+        d: {
+          ...gatewayReady,
+          resume_gateway_url: "wss://attacker.invalid/",
+        },
+      });
+      expect((yield* Queue.take(events))._tag).toBe("Ready");
+
+      yield* first.close(1012);
+      yield* first.closed;
+      yield* TestClock.adjust("5 seconds");
+
+      const second = yield* Queue.take(connections);
+      expect(second.url).toBe(`${initialUrl}${gatewayQuery}`);
+      yield* second.receive(hello);
+      expect(yield* Queue.take(second.sent)).toEqual(resume(1));
+    }),
+  );
+});
+
+test("rejects sibling public-suffix and IPv4 resumeUrl values for custom gateway origins", async () => {
+  await Promise.all(
+    (
+      [
+        ["wss://mybot.fly.dev/", "wss://evil.fly.dev/"],
+        ["wss://127.0.0.1:8443/", "wss://192.0.0.1:8443/"],
+      ] as const
+    ).map(([baseUrl, siblingUrl]) =>
+      run(
+        Effect.gen(function* () {
+          const store = yield* ShardStateStore;
+          const gateway = yield* makeMockGateway;
+          const parsedSiblingUrl = yield* Schema.decodeEffect(GatewayUrl)(siblingUrl);
+          const parsedBaseUrl = yield* Schema.decodeEffect(GatewayUrl)(baseUrl);
+
+          yield* store.set(0, {
+            sessionId: Redacted.make("stale-session"),
+            resumeUrl: parsedSiblingUrl,
+            sequence: 12,
+          });
+
+          yield* startShard({
+            id: 0,
+            count: 2,
+            url: parsedBaseUrl,
+            token: Redacted.make("shard-test-token"),
+            intents: GatewayIntentBitSet.of("Guilds", "GuildMessages"),
+            compression: "none",
+            identify: (write) => write,
+            onEvent: () => Effect.void,
+            onDecodeError: () => Effect.void,
+          }).pipe(Effect.provide(gateway.layer));
+
+          const first = yield* Queue.take(gateway.connections);
+          expect(first.url).toBe(`${baseUrl}${gatewayQuery}`);
+          yield* first.receive(hello);
+          expect(yield* Queue.take(first.sent)).toEqual(identify);
+          expect(yield* store.get(0)).toEqual(Option.none());
+        }),
+      ),
+    ),
+  );
+});

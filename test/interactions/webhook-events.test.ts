@@ -26,7 +26,7 @@ const makeSignedFixture = async () => {
 
   const publicKey = bytesToHex(rawPublicKey);
 
-  const sign = async (body: string, timestamp = "1700000000") => {
+  const sign = async (body: string, timestamp = String(Math.floor(Date.now() / 1000))) => {
     const encoder = new TextEncoder();
     const message = encoder.encode(`${timestamp}${body}`);
 
@@ -77,7 +77,7 @@ describe("Discord HTTP Webhook Events", () => {
           method: "POST",
           headers: {
             "x-signature-ed25519": "00".repeat(64),
-            "x-signature-timestamp": "1700000000",
+            "x-signature-timestamp": String(Math.floor(Date.now() / 1000)),
           },
           body: "{}",
         }),
@@ -238,13 +238,13 @@ describe("Discord HTTP Webhook Events", () => {
       method: "POST",
       headers: {
         "x-signature-ed25519": "00".repeat(64),
-        "x-signature-timestamp": "1700000000",
+        "x-signature-timestamp": String(Math.floor(Date.now() / 1000)),
       },
-      body: "{}",
-    });
-
-    Object.defineProperty(unreadableRequest, "arrayBuffer", {
-      value: () => Promise.reject(new Error("body stream failed")),
+      body: new ReadableStream<Uint8Array>({
+        pull() {
+          return Promise.reject(new Error("body stream failed"));
+        },
+      }),
     });
 
     const unreadableRes = await Effect.runPromise(handler(unreadableRequest));
@@ -402,5 +402,133 @@ describe("Discord HTTP Webhook Events", () => {
       "APPLICATION_DEAUTHORIZED",
       "fetch:APPLICATION_DEAUTHORIZED",
     ]);
+  });
+
+  it("rejects malformed/stale/future headers with 401 before reading body and returns 413 on oversized bodies", async () => {
+    const { publicKey, sign } = await makeSignedFixture();
+
+    const handler = createWebhookEventHttpHandler({
+      publicKey,
+      maxBodyBytes: 64,
+      maxTimestampAgeSeconds: 60,
+    });
+
+    const nowSeconds = Math.floor(Date.now() / 1000);
+
+    let bodyRead = false;
+
+    const makeSpyBody = () =>
+      new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            bodyRead = true;
+            controller.enqueue(new TextEncoder().encode("{}"));
+            controller.close();
+          },
+        },
+        { highWaterMark: 0 },
+      );
+
+    const badHexRes = await Effect.runPromise(
+      handler(
+        new Request("https://bot.example.com/webhooks/discord", {
+          method: "POST",
+          headers: {
+            "x-signature-ed25519": "not-hex",
+            "x-signature-timestamp": String(nowSeconds),
+          },
+          body: makeSpyBody(),
+        }),
+      ),
+    );
+
+    expect(badHexRes.status).toBe(401);
+    expect(bodyRead).toBe(false);
+
+    const stalePing = await sign(
+      JSON.stringify({ version: 1, application_id: "123456789012345678", type: 0 }),
+      String(nowSeconds - 120),
+    );
+
+    const staleRes = await Effect.runPromise(
+      handler(
+        new Request("https://bot.example.com/webhooks/discord", {
+          method: "POST",
+          headers: {
+            "x-signature-ed25519": stalePing.signature,
+            "x-signature-timestamp": stalePing.timestamp,
+          },
+          body: makeSpyBody(),
+        }),
+      ),
+    );
+
+    expect(staleRes.status).toBe(401);
+    expect(bodyRead).toBe(false);
+
+    const futurePing = await sign(
+      JSON.stringify({ version: 1, application_id: "123456789012345678", type: 0 }),
+      String(nowSeconds + 120),
+    );
+
+    const futureRes = await Effect.runPromise(
+      handler(
+        new Request("https://bot.example.com/webhooks/discord", {
+          method: "POST",
+          headers: {
+            "x-signature-ed25519": futurePing.signature,
+            "x-signature-timestamp": futurePing.timestamp,
+          },
+          body: makeSpyBody(),
+        }),
+      ),
+    );
+
+    expect(futureRes.status).toBe(401);
+    expect(bodyRead).toBe(false);
+
+    const contentLengthRes = await Effect.runPromise(
+      handler(
+        new Request("https://bot.example.com/webhooks/discord", {
+          method: "POST",
+          headers: {
+            "content-length": "256",
+            "x-signature-ed25519": "00".repeat(64),
+            "x-signature-timestamp": String(nowSeconds),
+          },
+          body: makeSpyBody(),
+        }),
+      ),
+    );
+
+    expect(contentLengthRes.status).toBe(413);
+    expect(bodyRead).toBe(false);
+
+    let pulled = 0;
+
+    const streamedRes = await Effect.runPromise(
+      handler(
+        new Request("https://bot.example.com/webhooks/discord", {
+          method: "POST",
+          headers: {
+            "x-signature-ed25519": "00".repeat(64),
+            "x-signature-timestamp": String(nowSeconds),
+          },
+          body: new ReadableStream<Uint8Array>({
+            pull(controller) {
+              pulled += 1;
+              controller.enqueue(new Uint8Array(40));
+
+              if (pulled >= 10) {
+                controller.close();
+              }
+            },
+          }),
+        }),
+      ),
+    );
+
+    expect(streamedRes.status).toBe(413);
+    expect(pulled).toBeLessThan(10);
   });
 });

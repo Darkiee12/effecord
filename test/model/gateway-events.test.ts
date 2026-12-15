@@ -1055,7 +1055,7 @@ describe("gateway extra event payloads", () => {
 
     const decodedSub = Schema.decodeSync(SubscriptionCreate)(canceledSubWire);
     expectTypeOf<Subscription["id"]>().toEqualTypeOf<SubscriptionId>();
-    expect(decodedSub.status).toBe(SubscriptionStatus.enums.Ending);
+    expect(decodedSub.status).toBe(SubscriptionStatus.enums.Inactive);
     expect(decodedSub.country).toBe("US");
     expect(Schema.encodeSync(SubscriptionCreate)(decodedSub)).toEqual(canceledSubWire);
     expect(
