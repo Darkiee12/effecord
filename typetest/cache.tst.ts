@@ -13,7 +13,7 @@ type CacheService = Effect.Success<typeof DiscordCache>;
 describe("DiscordCache enumeration and readThrough types", () => {
   test("listGuilds and getChannels parameter and return types", () => {
     const check = (cache: CacheService, guildId: GuildId, userId: UserId) => {
-      const guilds = cache.listGuilds();
+      const guilds = cache.listGuilds;
       const channels = cache.getChannels(guildId);
 
       expect(guilds).type.toBe<
@@ -23,9 +23,6 @@ describe("DiscordCache enumeration and readThrough types", () => {
       expect(channels).type.toBe<
         Effect.Effect<ReadonlyArray<readonly [ChannelId, GatewayChannel]>, CacheDriverError>
       >();
-
-      expect(cache.listGuilds).type.toBeCallableWith();
-      expect(cache.listGuilds).type.not.toBeCallableWith(guildId);
       expect(cache.getChannels).type.toBeCallableWith(guildId);
       expect(cache.getChannels).type.not.toBeCallableWith(userId);
       expect(cache.getChannels).type.not.toBeCallableWith();

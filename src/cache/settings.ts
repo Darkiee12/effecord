@@ -137,18 +137,13 @@ const DEFAULT_GUILD_POLICY: GuildCachePolicy = {
   presences: DEFAULT_DISABLED_STORE,
 };
 
-const isMaxEntries = Schema.is(
-  Schema.Union([
-    Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-    Schema.Number.check(Schema.makeFilter((value) => value === Infinity)),
-  ]),
-);
+const isNonNegativeInt = Schema.is(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)));
 
 const validateMaxEntries = (
   field: string,
   value: number,
 ): Result.Result<number, InvalidCacheOptionsError> =>
-  isMaxEntries(value)
+  value === Number.POSITIVE_INFINITY || isNonNegativeInt(value)
     ? Result.succeed(value)
     : Result.fail(
         new InvalidCacheOptionsError({

@@ -478,7 +478,7 @@ const makeCache = Effect.gen(function* () {
 
   return {
     getGuild: (id: GuildId) => read(drivers.guilds.get(id)),
-    listGuilds: () => read(drivers.guilds.entries),
+    listGuilds: read(drivers.guilds.entries),
     getChannel: (id: ChannelId) => read(channelData(id)),
     getChannels: (guild: GuildId) => read(guildChannels(guild)),
     getUser: (id: UserId) => read(drivers.users.get(id)),
