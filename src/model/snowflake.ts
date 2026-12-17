@@ -118,8 +118,6 @@ export const fromString = Schema.String.pipe(
   Schema.decodeTo(Snowflake, SchemaTransformation.bigintFromString),
 );
 
-const isValidSnowflakeBigInt = Schema.is(Snowflake);
-
 /**
  * Create a branded Snowflake `Schema` codec (JSON decimal string ↔ branded `bigint`)
  * with companion `from`, `fromOption`, `fromResult`, `fromUnsafe`, and `is` helpers.
@@ -137,43 +135,44 @@ const isValidSnowflakeBigInt = Schema.is(Snowflake);
 export type BrandedSnowflakeSchema<B extends string> = Schema.brand<typeof fromString, B> &
   SnowflakeIdHelpers<Snowflake & Brand.Brand<B>>;
 
-const decodeBaseStringEffect = Schema.decodeEffect(fromString);
-const decodeBaseBigIntEffect = Schema.decodeEffect(Snowflake);
-const decodeBaseStringOption = Schema.decodeOption(fromString);
-const decodeBaseBigIntOption = Schema.decodeOption(Snowflake);
-const decodeBaseStringResult = Schema.decodeResult(fromString);
-const decodeBaseBigIntResult = Schema.decodeResult(Snowflake);
-const decodeBaseStringSync = Schema.decodeSync(fromString);
-const decodeBaseBigIntSync = Schema.decodeSync(Snowflake);
+const makeHelpers = <Id extends Snowflake>(
+  stringSchema: Schema.Codec<Id, string>,
+  bigIntSchema: Schema.Codec<Id, bigint>,
+): SnowflakeIdHelpers<Id> => {
+  const decodeStringEffect = Schema.decodeEffect(stringSchema);
+  const decodeBigIntEffect = Schema.decodeEffect(bigIntSchema);
+  const decodeStringOption = Schema.decodeOption(stringSchema);
+  const decodeBigIntOption = Schema.decodeOption(bigIntSchema);
+  const decodeStringResult = Schema.decodeResult(stringSchema);
+  const decodeBigIntResult = Schema.decodeResult(bigIntSchema);
+  const decodeStringSync = Schema.decodeSync(stringSchema);
+  const decodeBigIntSync = Schema.decodeSync(bigIntSchema);
+  const isId = Schema.is(bigIntSchema);
 
-export const from: SnowflakeIdHelpers<Snowflake>["from"] = (input) =>
-  Predicate.isBigInt(input) ? decodeBaseBigIntEffect(input) : decodeBaseStringEffect(input);
-
-export const fromOption: SnowflakeIdHelpers<Snowflake>["fromOption"] = (input) =>
-  Predicate.isBigInt(input) ? decodeBaseBigIntOption(input) : decodeBaseStringOption(input);
-
-export const fromResult: SnowflakeIdHelpers<Snowflake>["fromResult"] = (input) =>
-  Predicate.isBigInt(input) ? decodeBaseBigIntResult(input) : decodeBaseStringResult(input);
-
-export const fromUnsafe: SnowflakeIdHelpers<Snowflake>["fromUnsafe"] = (input) =>
-  Predicate.isBigInt(input) ? decodeBaseBigIntSync(input) : decodeBaseStringSync(input);
-
-export const is = (value: unknown): value is Snowflake => isValidSnowflakeBigInt(value);
-
-const baseHelpers: SnowflakeIdHelpers<Snowflake> = {
-  from,
-  fromOption,
-  fromResult,
-  fromUnsafe,
-  is,
+  return {
+    from: (input) =>
+      Predicate.isBigInt(input) ? decodeBigIntEffect(input) : decodeStringEffect(input),
+    fromOption: (input) =>
+      Predicate.isBigInt(input) ? decodeBigIntOption(input) : decodeStringOption(input),
+    fromResult: (input) =>
+      Predicate.isBigInt(input) ? decodeBigIntResult(input) : decodeStringResult(input),
+    fromUnsafe: (input) =>
+      Predicate.isBigInt(input) ? decodeBigIntSync(input) : decodeStringSync(input),
+    is: (value): value is Id => isId(value),
+  };
 };
 
-export const branded = <const B extends string>(brandName: B): BrandedSnowflakeSchema<B> => {
-  const brandedSchema = Schema.make(fromString.ast, {
-    schema: fromString,
-    identifier: brandName,
-  });
-  return Object.assign(brandedSchema, baseHelpers) as unknown as BrandedSnowflakeSchema<B>;
+const baseHelpers = makeHelpers(fromString, Snowflake);
+
+export const { from, fromOption, fromResult, fromUnsafe, is } = baseHelpers;
+
+export const branded = <const B extends string>(
+  brandName: B & Parameters<typeof Schema.brand<B>>[0],
+): BrandedSnowflakeSchema<B> => {
+  const brandedString = fromString.pipe(Schema.brand<B>(brandName));
+  const brandedBigInt = Snowflake.pipe(Schema.brand<B>(brandName));
+
+  return Object.assign(brandedString, makeHelpers(brandedString, brandedBigInt));
 };
 
 /**
