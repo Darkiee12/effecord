@@ -9,19 +9,28 @@ Every Discord v10 entity in effecord is defined with **Effect Schema**, decoding
 
 ## Snowflakes (`effecord/model/snowflake`)
 
-Discord IDs are 64-bit unsigned integers transmitted as decimal strings. effecord decodes them into branded `bigint`s (`Snowflake`, plus entity-branded IDs like `GuildId`, `ChannelId`, `UserId`, `RoleId`, `MessageId`, `InteractionId`, `CommandId`, `ApplicationId`):
+Discord IDs are 64-bit unsigned integers transmitted as canonical decimal strings (`1n <= id <= 2n**64n - 1n`). effecord decodes them into branded `bigint`s (`Snowflake`, plus entity-branded IDs like `GuildId`, `ChannelId`, `UserId`, `RoleId`, `MessageId`, `InteractionId`, `CommandId`, `ApplicationId`).
 
-Every branded Snowflake schema (`GuildId`, `ChannelId`, `UserId`, `RoleId`, `MessageId`, etc., created with `Snowflake.branded(...)`) exposes companion helpers accepting `string | bigint`: `from` (`Effect`), `fromOption` (`Option`), `fromResult` (`Result`), `fromUnsafe` (sync throwing), and `is` (type guard).
+Every branded Snowflake schema created with `Snowflake.branded(...)` exposes companion helpers accepting `string | bigint`: `from` (`Effect`), `fromOption` (`Option`), `fromResult` (`Result`), `fromUnsafe` (sync throwing), and `is` (type guard).
 
 ```ts
+import { Effect } from "effect";
+import { ChannelId, GuildId, UserId } from "effecord/model";
 import * as Snowflake from "effecord/model/snowflake";
-import { GuildId } from "effecord/model/guild";
 
-const id = Snowflake.fromUnsafe("175928847299117063");
-const guildId = GuildId.fromUnsafe("175928847299117063"); // entity-branded ID
-const maybeGuildId = GuildId.fromOption("175928847299117063"); // Option<GuildId>
-const createdAt = Snowflake.getTimestamp(id); // DateTime.Utc
-const nativeDate = Snowflake.getNativeDate(id); // Date
+const guildId = GuildId.fromUnsafe("175928847299117063"); // throws SchemaError on invalid input
+const maybeChannelId = ChannelId.fromOption(175928847299117063n); // Option<ChannelId>
+const userIdResult = UserId.fromResult("175928847299117063"); // Result<UserId, SchemaError>
+const parseUser = UserId.from("175928847299117063"); // Effect<UserId, SchemaError>
+
+if (GuildId.is(guildId)) {
+  const createdAt = Snowflake.getTimestamp(guildId); // DateTime.Utc
+  const nativeDate = Snowflake.getNativeDate(guildId); // Date
+}
+
+// Define your own branded Snowflake schema with the same helpers:
+const CustomId = Snowflake.branded("CustomId");
+type CustomId = typeof CustomId.Type;
 ```
 
 ## Typed BitSets (`effecord/util` `BitSet`)
