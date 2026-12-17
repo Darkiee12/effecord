@@ -5,7 +5,7 @@ import { UserId, SkuId } from "#model/user/user";
 import { ApplicationFlags, ApplicationFlagsNew } from "./flags";
 import { Team } from "./team";
 
-export const ApplicationId = Snowflake.fromString.pipe(Schema.brand("ApplicationId"));
+export const ApplicationId = Snowflake.branded("ApplicationId");
 
 export type ApplicationId = typeof ApplicationId.Type;
 

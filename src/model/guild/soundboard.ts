@@ -4,7 +4,7 @@ import { GuildId } from "./id";
 import { UserId } from "#model/user/user";
 import { EmojiId } from "#model/emoji/id";
 
-export const SoundboardSoundId = Snowflake.fromString.pipe(Schema.brand("SoundboardSoundId"));
+export const SoundboardSoundId = Snowflake.branded("SoundboardSoundId");
 
 export type SoundboardSoundId = typeof SoundboardSoundId.Type;
 

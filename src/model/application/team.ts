@@ -3,7 +3,7 @@ import * as Snowflake from "#model/snowflake";
 import { UserId } from "#model/user";
 
 // https://docs.discord.com/developers/topics/teams#data-models-team-object
-export const TeamId = Snowflake.fromString.pipe(Schema.brand("TeamId"));
+export const TeamId = Snowflake.branded("TeamId");
 
 export type TeamId = typeof TeamId.Type;
 

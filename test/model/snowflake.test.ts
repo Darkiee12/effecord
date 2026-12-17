@@ -1,11 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { DateTime, Effect, Schema } from "effect";
+import { DateTime, Effect, Option, Result, Schema } from "effect";
 
+import { ChannelId, RoleId, UserId } from "#model";
 import {
   DISCORD_GENESIS_EPOCH,
+  from,
+  fromOption,
+  fromResult,
   fromString,
+  fromUnsafe,
   getNativeDate,
   getTimestamp,
+  is,
   Snowflake,
 } from "#model/snowflake";
 
@@ -69,5 +75,46 @@ describe("Snowflake", () => {
     const maxExpectedMillis = Number(MAX_SNOWFLAKE >> 22n) + DISCORD_GENESIS_EPOCH;
     expect(DateTime.toEpochMillis(getTimestamp(maxSnowflake))).toBe(maxExpectedMillis);
     expect(getNativeDate(maxSnowflake).getTime()).toBe(maxExpectedMillis);
+  });
+
+  test("supports from, fromOption, fromResult, fromUnsafe, and is on Snowflake and branded IDs", async () => {
+    const rawString = "175928847299117063";
+    const rawBigInt = 175928847299117063n;
+
+    expect(fromUnsafe(rawString)).toBe(rawBigInt);
+    expect(fromUnsafe(rawBigInt)).toBe(rawBigInt);
+    expect(await Effect.runPromise(from(rawString))).toBe(rawBigInt);
+    expect(await Effect.runPromise(from(rawBigInt))).toBe(rawBigInt);
+    expect(Option.getOrNull(fromOption(rawString))).toBe(rawBigInt);
+    expect(Option.getOrNull(fromOption(rawBigInt))).toBe(rawBigInt);
+    expect(Result.getOrNull(fromResult(rawString))).toBe(rawBigInt);
+    expect(Result.getOrNull(fromResult(rawBigInt))).toBe(rawBigInt);
+
+    expect(is(rawBigInt)).toBe(true);
+    expect(is(0n)).toBe(false);
+    expect(is(2n ** 64n)).toBe(false);
+    expect(is(rawString)).toBe(false);
+
+    const channelId = ChannelId.fromUnsafe(rawString);
+    const roleId = await Effect.runPromise(RoleId.from(rawBigInt));
+    const userId = Option.getOrThrow(UserId.fromOption(rawString));
+    const userIdFromResult = Result.getOrThrow(UserId.fromResult(rawBigInt));
+
+    expect(channelId).toBe(rawBigInt);
+    expect(roleId).toBe(rawBigInt);
+    expect(userId).toBe(rawBigInt);
+    expect(userIdFromResult).toBe(rawBigInt);
+    expect(ChannelId.is(channelId)).toBe(true);
+    expect(ChannelId.is(0n)).toBe(false);
+    expect(Schema.decodeSync(ChannelId)(rawString)).toBe(rawBigInt);
+    expect(Schema.encodeSync(ChannelId)(channelId)).toBe(rawString);
+
+    for (const invalid of ["", "0", "-1", "abc", (2n ** 64n).toString(), 0n, -5n, 2n ** 64n]) {
+      expect(() => ChannelId.fromUnsafe(invalid)).toThrow(Schema.SchemaError);
+      expect(Option.isNone(ChannelId.fromOption(invalid))).toBe(true);
+      expect(Result.isFailure(ChannelId.fromResult(invalid))).toBe(true);
+      const err = await Effect.runPromise(ChannelId.from(invalid).pipe(Effect.flip));
+      expect(err).toBeInstanceOf(Schema.SchemaError);
+    }
   });
 });

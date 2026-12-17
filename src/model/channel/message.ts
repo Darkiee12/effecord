@@ -1,6 +1,4 @@
 import * as Snowflake from "#model/snowflake";
-import { Schema } from "effect";
-
-export const MessageId = Snowflake.fromString.pipe(Schema.brand("MessageId"));
+export const MessageId = Snowflake.branded("MessageId");
 
 export type MessageId = typeof MessageId.Type;
