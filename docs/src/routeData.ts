@@ -7,6 +7,35 @@ const BASE_PATH = "/effecord";
 
 const API_INDEX_IDS = new Set(API_INDEX_ID_LIST);
 
+const API_INDEX_DESCRIPTIONS: Record<string, string> = {
+  api: "Complete TypeScript API reference for effecord—browse modules for REST, Gateway, Interactions, Builders, Cache, Models, Config, and Utilities.",
+  "api/builders": "API reference for effecord/builders—compile-time bounded EmbedBuilder, Discord Components V2, MessageBuilder, and ModalBuilder types.",
+  "api/cache": "API reference for effecord/cache—DiscordCache, bounded stores, per-guild retention policies, read-through REST, and Redis cache drivers.",
+  "api/client": "API reference for effecord/client—DiscordClient.layer, DiscordClient.run, DiscordClient.runWithCache, and supervised bot lifecycles.",
+  "api/config": "API reference for effecord/config—DiscordConfig service, DiscordConfig.layer, DiscordConfig.fromEnv, and runtime gateway/REST options.",
+  "api/gateway": "API reference for effecord/gateway—DiscordGateway, GatewaySharder, ShardStateStore, collectors, chunkGuild, and event stream helpers.",
+  "api/interactions": "API reference for effecord/interactions—SlashCommand, UserCommand, MessageCommand, InteractionRouter, WebFetchHandler, and sync helpers.",
+  "api/interactions/fast": "API reference for effecord/interactions/fast—zero-Schema fastInteractionCodec for low-CPU Cloudflare Workers Discord HTTP interactions.",
+  "api/model": "API reference for effecord/model—Effect v4 Schema-validated Discord API v10 models, enums, gateway payloads, and typed BigInt BitSets.",
+  "api/model/snowflake": "API reference for effecord/model/snowflake—branded Discord Snowflake ID types, timestamps, and Effect Schema validation utilities.",
+  "api/rest": "API reference for effecord/rest—DiscordRest, 22 typed Discord v10 endpoint groups, DiscordRateLimitCoordinator, and Multipart uploads.",
+  "api/util": "API reference for effecord/util—Stream cursor paginators, Discord permission calculators, Markdown formatting, CDN URLs, and OAuth2 helpers.",
+};
+
+const upsertHeadMeta = (
+  head: Array<{ tag: string; attrs?: Record<string, string | boolean | undefined>; content?: string }>,
+  attrKey: "name" | "property",
+  attrValue: string,
+  content: string,
+) => {
+  const existing = head.find((item) => item.tag === "meta" && item.attrs?.[attrKey] === attrValue);
+  if (existing && existing.attrs) {
+    existing.attrs.content = content;
+    return;
+  }
+  head.push({ tag: "meta", attrs: { [attrKey]: attrValue, content } });
+};
+
 export const onRequest = defineRouteMiddleware((context) => {
   const { starlightRoute } = context.locals;
   const id = starlightRoute.id.replace(/\/index$/, "");
@@ -16,6 +45,21 @@ export const onRequest = defineRouteMiddleware((context) => {
       tag: "meta",
       attrs: { name: "robots", content: "noindex, follow" },
     });
+  }
+
+  const apiDescription = API_INDEX_DESCRIPTIONS[id];
+  if (apiDescription) {
+    upsertHeadMeta(starlightRoute.head, "name", "description", apiDescription);
+    upsertHeadMeta(starlightRoute.head, "property", "og:description", apiDescription);
+    upsertHeadMeta(starlightRoute.head, "name", "twitter:description", apiDescription);
+  }
+
+  if (id === "api") {
+    const titleTag = starlightRoute.head.find((item) => item.tag === "title");
+    if (titleTag) {
+      titleTag.content = "API Reference | effecord";
+    }
+    upsertHeadMeta(starlightRoute.head, "property", "og:title", "API Reference | effecord");
   }
 
   const canonical = new URL(context.url.pathname, SITE_URL).href;

@@ -11,7 +11,7 @@ const SITE_URL = "https://darkiee12.github.io";
 const BASE_PATH = "/effecord";
 const OG_IMAGE_URL = `${SITE_URL}${BASE_PATH}/og-image.png`;
 const SITE_DESCRIPTION =
-  "Type-safe TypeScript Discord API v10 library built on Effect v4. Build serverless HTTP interaction bots on Cloudflare Workers or multi-shard Gateway bots on Bun, Deno, and Node.";
+  "Type-safe TypeScript Discord API v10 library on Effect v4—build serverless Cloudflare Workers interaction bots or multi-shard Gateway bots anywhere.";
 
 const API_INDEX_ALLOWLIST = new Set(API_INDEX_IDS.map((id) => `${BASE_PATH}/${id}/`));
 
