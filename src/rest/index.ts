@@ -73,7 +73,7 @@ export { DISCORD_USER_AGENT, RestExecutor, RestMetrics } from "./executor";
 
 export { Multipart, UploadAttachment, UploadFile } from "./multipart";
 
-export { DiscordApiError, DiscordErrorBody } from "./error";
+export { DiscordApiError, DiscordErrorBody, DiscordJsonErrorCode } from "./error";
 
 export { DiscordRateLimitCoordinator } from "#rest/ratelimiter";
 

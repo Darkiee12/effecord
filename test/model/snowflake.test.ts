@@ -43,7 +43,18 @@ describe("Snowflake", () => {
       expect(error).toBeInstanceOf(Schema.SchemaError);
     }
 
-    const invalidStrings = ["", "0", "-1", (2n ** 64n).toString(), "abc", "12.34"];
+    const invalidStrings = [
+      "",
+      "0",
+      "-1",
+      " 12345 ",
+      "0x10",
+      "012345",
+      "+12345",
+      (2n ** 64n).toString(),
+      "abc",
+      "12.34",
+    ];
 
     const stringErrors = await Promise.all(
       invalidStrings.map((value) =>
@@ -109,7 +120,20 @@ describe("Snowflake", () => {
     expect<bigint>(Schema.decodeSync(ChannelId)(rawString)).toBe(rawBigInt);
     expect(Schema.encodeSync(ChannelId)(channelId)).toBe(rawString);
 
-    const invalidInputs = ["", "0", "-1", "abc", (2n ** 64n).toString(), 0n, -5n, 2n ** 64n];
+    const invalidInputs = [
+      "",
+      "0",
+      "-1",
+      " 175928847299117063 ",
+      "0x10",
+      "012345",
+      "+12345",
+      "abc",
+      (2n ** 64n).toString(),
+      0n,
+      -5n,
+      2n ** 64n,
+    ];
 
     for (const invalid of invalidInputs) {
       expect(() => ChannelId.fromUnsafe(invalid)).toThrow(Schema.SchemaError);

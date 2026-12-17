@@ -114,7 +114,9 @@ type Snowflake = typeof Snowflake.Type;
  *
  * @see https://discord.com/developers/docs/reference#snowflakes
  */
-export const fromString = Schema.String.pipe(
+const CANONICAL_SNOWFLAKE_PATTERN = /^[1-9]\d*$/;
+
+export const fromString = Schema.String.check(Schema.isPattern(CANONICAL_SNOWFLAKE_PATTERN)).pipe(
   Schema.decodeTo(Snowflake, SchemaTransformation.bigintFromString),
 );
 

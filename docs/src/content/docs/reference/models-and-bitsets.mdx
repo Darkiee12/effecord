@@ -11,14 +11,15 @@ Every Discord v10 entity in effecord is defined with **Effect Schema**, decoding
 
 Discord IDs are 64-bit unsigned integers transmitted as decimal strings. effecord decodes them into branded `bigint`s (`Snowflake`, plus entity-branded IDs like `GuildId`, `ChannelId`, `UserId`, `RoleId`, `MessageId`, `InteractionId`, `CommandId`, `ApplicationId`):
 
-```ts
-import { Schema } from "effect";
-import * as Snowflake from "effecord/model/snowflake";
+Every branded Snowflake schema (`GuildId`, `ChannelId`, `UserId`, `RoleId`, `MessageId`, etc., created with `Snowflake.branded(...)`) exposes companion helpers accepting `string | bigint`: `from` (`Effect`), `fromOption` (`Option`), `fromResult` (`Result`), `fromUnsafe` (sync throwing), and `is` (type guard).
 
+```ts
+import * as Snowflake from "effecord/model/snowflake";
 import { GuildId } from "effecord/model/guild";
 
-const id = Schema.decodeUnknownSync(Snowflake.fromString)("175928847299117063");
-const guildId = Schema.decodeUnknownSync(GuildId)("175928847299117063"); // entity-branded ID
+const id = Snowflake.fromUnsafe("175928847299117063");
+const guildId = GuildId.fromUnsafe("175928847299117063"); // entity-branded ID
+const maybeGuildId = GuildId.fromOption("175928847299117063"); // Option<GuildId>
 const createdAt = Snowflake.getTimestamp(id); // DateTime.Utc
 const nativeDate = Snowflake.getNativeDate(id); // Date
 ```
