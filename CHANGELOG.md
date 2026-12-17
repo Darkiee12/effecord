@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-18
+
+### Added
+
+- **Branded Snowflake Helpers (`effecord/model/snowflake`, `effecord/model/*`)**:
+  - Added `Snowflake.branded(brandName)` factory built directly on `Schema.brand` and migrated all 26 branded Snowflake IDs (`GuildId`, `ChannelId`, `UserId`, `RoleId`, `MessageId`, etc.) to expose companion `from`, `fromOption`, `fromResult`, `fromUnsafe`, and `is` helpers accepting `SnowflakeInput = string | bigint`.
+- **REST Error Predicates & JSON Error Codes (`effecord/rest`)**:
+  - Added `DiscordJsonErrorCode` with core stable Discord JSON error codes (`UnknownChannel`, `UnknownGuild`, `UnknownMember`, `UnknownMessage`, `UnknownRole`, `UnknownUser`, `MissingAccess`, `MissingPermissions`).
+  - Added static type-guard predicates on `DiscordApiError` (`is`, `hasStatus`, `hasCode`, `isUnauthorized`, `isForbidden`, `isNotFound`, `isRateLimited`) for direct `Effect.catchIf` and `Predicate` composition.
+- **Current User Guilds Pagination (`effecord/util`)**:
+  - Added `paginateCurrentUserGuilds` over `rest.users.listGuilds` supporting `before`, `after`, `limit` (default `200`), `withCounts`, `maxPages`, and `maxItems`, using `min`/`max` BigInt cursor selection and empty-page termination.
+
+### Fixed
+
+- **Strict Snowflake String Decoding (`effecord/model/snowflake`)**:
+  - Tightened `Snowflake.fromString` with `/^[1-9]\d*$/` so non-canonical strings with surrounding whitespace, leading zeros, hex prefixes (`0x...`), or `+` signs are rejected instead of accepted by `BigInt(...)`.
+
 ## [0.2.2] - 2026-12-15
 
 ### Security
@@ -124,6 +141,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Utilities (`effecord/util`)**:
   - `Stream`-based cursor pagination (`paginateChannelMessages`, `paginateGuildMembers`, `paginateGuildBans`, `paginateAuditLog`, `paginateReactions`, `paginateArchivedThreads`), permission calculators (`computeBasePermissions`, `computeOverwrites`, `computeChannelPermissions`), Markdown formatting, CDN URL builders, OAuth2 `botInviteUrl`, `BitSet`, and `Num`.
 
+[0.3.0]: https://github.com/Darkiee12/effecord/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/Darkiee12/effecord/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/Darkiee12/effecord/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Darkiee12/effecord/compare/v0.1.0...v0.2.0

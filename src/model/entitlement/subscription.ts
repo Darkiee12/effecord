@@ -4,7 +4,7 @@ import * as Snowflake from "#model/snowflake";
 import { SkuId, UserId } from "#model/user/user";
 import { EntitlementId } from "./id";
 
-export const SubscriptionId = Snowflake.fromString.pipe(Schema.brand("SubscriptionId"));
+export const SubscriptionId = Snowflake.branded("SubscriptionId");
 
 export type SubscriptionId = typeof SubscriptionId.Type;
 

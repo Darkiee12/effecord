@@ -13,6 +13,7 @@ import {
   paginateArchivedThreads,
   paginateAuditLog,
   paginateChannelMessages,
+  paginateCurrentUserGuilds,
   paginateGuildBans,
   paginateGuildMembers,
   paginateReactions,
@@ -585,4 +586,83 @@ test("pagination propagates validation and Discord API errors through the Stream
   );
 
   expect(apiFailure).toBeInstanceOf(DiscordApiError);
+});
+
+test("paginateCurrentUserGuilds continues past short pages until empty and supports after/before/withCounts", async () => {
+  const makeCurrentGuildWire = (id: string) => ({
+    id,
+    name: `guild-${id}`,
+    icon: null,
+    owner: false,
+    permissions: "0",
+    features: [],
+  });
+
+  const afterUrls: Array<string> = [];
+
+  const afterHttp = HttpClient.make((request) =>
+    Effect.sync(() => {
+      const url = Option.getOrThrow(HttpClientRequest.toUrl(request)).toString();
+      afterUrls.push(url);
+
+      if (afterUrls.length === 1) {
+        return jsonResponse(request, 200, [
+          makeCurrentGuildWire("100"),
+          makeCurrentGuildWire("200"),
+        ]);
+      }
+
+      if (afterUrls.length === 2) {
+        return jsonResponse(request, 200, [makeCurrentGuildWire("300")]);
+      }
+
+      return jsonResponse(request, 200, []);
+    }),
+  );
+
+  const afterGuilds = await runWithRest(
+    afterHttp,
+    Stream.runCollect(paginateCurrentUserGuilds({ limit: 3, withCounts: true })),
+  );
+
+  expect(Array.from(afterGuilds, (guild) => String(guild.id))).toEqual(["100", "200", "300"]);
+  expect(afterUrls).toEqual([
+    `${DISCORD_API_URL}/users/@me/guilds?limit=3&with_counts=true`,
+    `${DISCORD_API_URL}/users/@me/guilds?after=200&limit=3&with_counts=true`,
+    `${DISCORD_API_URL}/users/@me/guilds?after=300&limit=3&with_counts=true`,
+  ]);
+
+  const beforeUrls: Array<string> = [];
+
+  const beforeHttp = HttpClient.make((request) =>
+    Effect.sync(() => {
+      const url = Option.getOrThrow(HttpClientRequest.toUrl(request)).toString();
+      beforeUrls.push(url);
+
+      if (beforeUrls.length === 1) {
+        return jsonResponse(request, 200, [
+          makeCurrentGuildWire("500"),
+          makeCurrentGuildWire("400"),
+        ]);
+      }
+
+      return jsonResponse(request, 200, []);
+    }),
+  );
+
+  const beforeGuilds = await runWithRest(
+    beforeHttp,
+    Stream.runCollect(
+      paginateCurrentUserGuilds({
+        before: GuildId.fromUnsafe("600"),
+        limit: 2,
+      }),
+    ),
+  );
+
+  expect(Array.from(beforeGuilds, (guild) => String(guild.id))).toEqual(["500", "400"]);
+  expect(beforeUrls).toEqual([
+    `${DISCORD_API_URL}/users/@me/guilds?before=600&limit=2`,
+    `${DISCORD_API_URL}/users/@me/guilds?before=400&limit=2`,
+  ]);
 });

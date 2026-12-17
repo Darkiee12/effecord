@@ -5,13 +5,11 @@ import { RoleId } from "#model/role/id";
 import { EmojiId } from "#model/emoji/id";
 import * as Snowflake from "#model/snowflake";
 
-export const OnboardingPromptId = Snowflake.fromString.pipe(Schema.brand("OnboardingPromptId"));
+export const OnboardingPromptId = Snowflake.branded("OnboardingPromptId");
 
 export type OnboardingPromptId = typeof OnboardingPromptId.Type;
 
-export const OnboardingPromptOptionId = Snowflake.fromString.pipe(
-  Schema.brand("OnboardingPromptOptionId"),
-);
+export const OnboardingPromptOptionId = Snowflake.branded("OnboardingPromptOptionId");
 
 export type OnboardingPromptOptionId = typeof OnboardingPromptOptionId.Type;
 

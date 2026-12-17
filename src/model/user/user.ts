@@ -4,7 +4,7 @@ import * as Snowflake from "#model/snowflake";
 import { UserFlags } from "./flags";
 import { PremiumType } from "./premium-type";
 
-export const UserId = Snowflake.fromString.pipe(Schema.brand("UserId"));
+export const UserId = Snowflake.branded("UserId");
 
 export type UserId = typeof UserId.Type;
 
@@ -12,7 +12,7 @@ export const UserEmail = redactedFromValue(Schema.String, "UserEmail");
 
 export type UserEmail = typeof UserEmail.Type;
 
-export const SkuId = Snowflake.fromString.pipe(Schema.brand("SkuId"));
+export const SkuId = Snowflake.branded("SkuId");
 
 export type SkuId = typeof SkuId.Type;
 

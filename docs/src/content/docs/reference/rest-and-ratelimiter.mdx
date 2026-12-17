@@ -143,12 +143,39 @@ const file = {
 };
 ```
 
+## Cursor-Paginated Streams (`effecord/util`)
+
+Don't hand-roll `Stream.paginate` over single-page REST endpoints—`effecord/util` provides lazy Effect `Stream` paginators backed by `DiscordRest` that handle Discord's `before`/`after` cursor ordering and empty-page termination automatically:
+
+- `paginateCurrentUserGuilds` (`rest.users.listGuilds`)
+- `paginateChannelMessages` (`rest.messages.list`)
+- `paginateGuildMembers` (`rest.members.list`)
+- `paginateGuildBans` (`rest.bans.list`)
+- `paginateAuditLog` (`rest.guilds.getAuditLog`)
+- `paginateReactions` (`rest.messages.listReactions`)
+- `paginateArchivedThreads` (`rest.channels.listArchived*Threads`)
+
+See [Cursor-Paginated REST Streams](/effecord/reference/utilities-and-observability/#cursor-paginated-rest-streams) for full options and examples.
+
 ## Errors & Metrics
 
-- **`DiscordApiError`**: `Schema.TaggedError` carrying `status`, `method`, `route`, and decoded `body: DiscordErrorBody`.
+- **`DiscordApiError`**: `Schema.TaggedError` carrying `status`, `method`, `route`, and decoded `body: DiscordErrorBody`, plus static type-guard predicates (`DiscordApiError.is`, `hasStatus(status)`, `hasCode(code)`, `isUnauthorized`, `isForbidden`, `isNotFound`, `isRateLimited`).
+- **`DiscordJsonErrorCode`**: High-frequency core Discord JSON error codes (`UnknownChannel`, `UnknownGuild`, `UnknownMember`, `UnknownMessage`, `UnknownRole`, `UnknownUser`, `MissingAccess`, `MissingPermissions`) for use with `DiscordApiError.hasCode(...)` (which also accepts any raw `number`).
 - **`RestMetrics`**: `requestsTotal`, `rateLimitedTotal`, and `requestDurationMs` (paired with the `effecord.rest.request` span).
+
+```ts
+import { Effect } from "effect";
+import type { GuildId } from "effecord/model";
+import { DiscordApiError, DiscordJsonErrorCode, DiscordRest } from "effecord/rest";
+
+const leaveGuildSafely = (guildId: GuildId) =>
+  Effect.flatMap(DiscordRest, (rest) => rest.users.leaveGuild({ guildId })).pipe(
+    Effect.catchIf(DiscordApiError.hasCode(DiscordJsonErrorCode.UnknownGuild), () => Effect.void),
+  );
+```
 
 ## Related Guides
 
+- Paginate guilds, members, messages, bans, and audit logs with [Cursor-Paginated REST Streams](/effecord/reference/utilities-and-observability/#cursor-paginated-rest-streams).
 - Send files and followups in [Deferred Responses, 3-Second Timeouts & File Uploads](/effecord/guides/deferred-followups-and-files/).
 - Sync commands without redundant writes in [Register & Sync Discord Slash Commands](/effecord/guides/command-sync-and-diffing/).

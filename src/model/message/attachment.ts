@@ -5,7 +5,7 @@ import { User } from "#model/user/user";
 
 import { MessageApplication } from "./application";
 
-export const AttachmentId = Snowflake.fromString.pipe(Schema.brand("AttachmentId"));
+export const AttachmentId = Snowflake.branded("AttachmentId");
 
 export type AttachmentId = typeof AttachmentId.Type;
 

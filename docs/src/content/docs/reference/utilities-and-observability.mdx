@@ -9,6 +9,7 @@ description: Module reference for effecord/util (Stream paginators, permissions,
 
 effecord turns Discord's cursor-paginated endpoints into lazy Effect `Stream`s backed by `DiscordRest`:
 
+- `paginateCurrentUserGuilds({ limit?, before?, after?, withCounts?, maxPages?, maxItems? })`
 - `paginateChannelMessages({ channelId, limit?, before?, after?, maxPages?, maxItems? })`
 - `paginateGuildMembers({ guildId, limit?, after?, maxPages?, maxItems? })`
 - `paginateGuildBans({ guildId, limit?, before?, after?, maxPages?, maxItems? })`
@@ -17,7 +18,7 @@ effecord turns Discord's cursor-paginated endpoints into lazy Effect `Stream`s b
 - `paginateArchivedThreads({ channelId, type?, limit?, before?, maxPages?, maxItems? })` (`type`: `"public" | "private" | "joinedPrivate"`)
 
 ```ts
-import { Effect, Redacted, Schema, Stream } from "effect";
+import { Effect, Redacted, Stream } from "effect";
 import type { ChannelId } from "effecord/model/channel";
 import { GuildId } from "effecord/model/guild";
 import { DiscordRest } from "effecord/rest";
@@ -31,7 +32,7 @@ const latest500 = (channelId: ChannelId) =>
 
 // Standalone edge-safe execution with DiscordRest.layerFetch + Effect.provide:
 const recentAuditEntries = (rawGuildId: string, token: string) => {
-  const guildId = Schema.decodeUnknownSync(GuildId)(rawGuildId);
+  const guildId = GuildId.fromUnsafe(rawGuildId);
   return paginateAuditLog({ guildId, limit: 50 }).pipe(
     Stream.take(100),
     Stream.runCollect,

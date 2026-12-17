@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import * as Snowflake from "#model/snowflake";
 import { EmojiId } from "#model/emoji";
 
-export const ForumTagId = Snowflake.fromString.pipe(Schema.brand("ForumTagId"));
+export const ForumTagId = Snowflake.branded("ForumTagId");
 
 export type ForumTagId = typeof ForumTagId.Type;
 

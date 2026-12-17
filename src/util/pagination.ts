@@ -18,10 +18,12 @@ import type { GuildBan, GuildId, GuildMember } from "#model/guild";
 import type { Message, MessageId } from "#model/message";
 import type { User, UserId } from "#model/user";
 import {
+  type CurrentUserGuild,
   DiscordRest,
   type GetGuildAuditLogQuery,
   type ListArchivedThreadsQuery,
   type ListChannelMessagesQuery,
+  type ListCurrentUserGuildsQuery,
   type ListGuildBansQuery,
   type ListGuildMembersQuery,
   type ListJoinedPrivateThreadsQuery,
@@ -36,6 +38,7 @@ const DEFAULT_MEMBERS_LIMIT = 1_000;
 const DEFAULT_BANS_LIMIT = 1_000;
 const DEFAULT_AUDIT_LOG_LIMIT = 100;
 const DEFAULT_REACTIONS_LIMIT = 100;
+const DEFAULT_CURRENT_USER_GUILDS_LIMIT = 200;
 
 /**
  * Common pagination controls shared across Discord REST stream paginators.
@@ -571,6 +574,78 @@ export const paginateArchivedThreads = (
       );
 
       return { items: response.threads, nextCursor };
+    });
+  });
+};
+
+/**
+ * Options for {@link paginateCurrentUserGuilds}.
+ */
+export type PaginateCurrentUserGuildsOptions = PaginationControls &
+  CursorDirectionOptions<GuildId> & {
+    readonly withCounts?: boolean;
+  };
+
+interface MutableCurrentUserGuildsQuery {
+  limit: number;
+  before?: GuildId;
+  after?: GuildId;
+  withCounts?: boolean;
+}
+
+/**
+ * Stream guilds the current user belongs to via cursor pagination over
+ * `rest.users.listGuilds`, defaulting to forward (`after`) pagination and
+ * page size `200`. Terminates only on an empty page since Discord may return
+ * fewer than `limit` guilds on non-final pages.
+ */
+export const paginateCurrentUserGuilds = (
+  options: PaginateCurrentUserGuildsOptions = {},
+): Stream.Stream<
+  CurrentUserGuild,
+  Effect.Error<ReturnType<DiscordRest["Service"]["users"]["listGuilds"]>>,
+  DiscordRest
+> => {
+  const pageLimit = Option.getOrElse(
+    Option.fromUndefinedOr(options.limit),
+    () => DEFAULT_CURRENT_USER_GUILDS_LIMIT,
+  );
+
+  const beforeCursor = Option.fromUndefinedOr(options.before);
+  const afterCursor = Option.fromUndefinedOr(options.after);
+  const withCounts = Option.fromUndefinedOr(options.withCounts);
+  const direction = Option.isSome(beforeCursor) ? ("before" as const) : ("after" as const);
+  const initialCursor = Option.isSome(beforeCursor) ? beforeCursor : afterCursor;
+
+  return paginateCursor(options, initialCursor, (rest, cursor) => {
+    const draft: MutableCurrentUserGuildsQuery = { limit: pageLimit };
+
+    if (Option.isSome(withCounts)) {
+      draft.withCounts = withCounts.value;
+    }
+
+    if (Option.isSome(cursor)) {
+      if (direction === "before") {
+        draft.before = cursor.value;
+      } else {
+        draft.after = cursor.value;
+      }
+    }
+
+    const query: ListCurrentUserGuildsQuery = draft;
+
+    return Effect.map(rest.users.listGuilds({ query }), (guilds) => {
+      if (guilds.length === 0) {
+        return stopPage(guilds);
+      }
+
+      const nextCursor = boundaryId(
+        guilds,
+        (guild) => Option.some(guild.id),
+        direction === "before" ? pickMinId : pickMaxId,
+      );
+
+      return { items: guilds, nextCursor };
     });
   });
 };
