@@ -19,6 +19,7 @@ import {
   addSelectOptions,
   addSelectOptionsOf,
   attachmentMedia,
+  ButtonConstructorOptions,
   button,
   channelDefaultValue,
   channelSelect,
@@ -45,6 +46,7 @@ import {
   largeSeparator,
   linkButton,
   linkMenuActionItem,
+  MenuActionItemConstructorOptions,
   menuActionItem,
   mediaGallery,
   mediaGalleryItem,
@@ -96,7 +98,6 @@ import {
   MessageComponent,
   ModalComponent,
   type SectionComponent,
-  MenuActionItemStyle,
   SeparatorSpacing,
   ThumbnailSize,
   type StringSelectComponent,
@@ -169,20 +170,22 @@ describe("Components V1 constructors", () => {
     });
     expect(roundTripMessage(row)).toEqual(row);
 
-    const unifiedInteractive = button({
-      style: ButtonStyle.enums.Primary,
-      customId: "u1",
-      label: "Unified",
-    });
+    const unifiedInteractive = button(
+      ButtonConstructorOptions.Primary({
+        customId: "u1",
+        label: "Unified",
+      }),
+    );
 
-    const unifiedLink = button({
-      style: ButtonStyle.enums.Link,
-      url: "https://discord.com",
-      label: "Discord",
-    });
+    const unifiedLink = button(
+      ButtonConstructorOptions.Link({
+        url: "https://discord.com",
+        label: "Discord",
+      }),
+    );
 
     const premium = premiumButton({ skuId, disabled: false, id: 7 });
-    const unifiedPremium = button({ style: ButtonStyle.enums.Premium, skuId });
+    const unifiedPremium = button(ButtonConstructorOptions.Premium({ skuId }));
 
     expect(
       roundTripMessage(
@@ -948,7 +951,7 @@ describe("Components V2 constructors", () => {
       ComponentValidationError,
     );
     expect(() =>
-      button({ style: ButtonStyle.enums.Link, url: "https://example.com", label: label81 }),
+      button(ButtonConstructorOptions.Link({ url: "https://example.com", label: label81 })),
     ).toThrow(ComponentValidationError);
 
     expect(() => primaryButton({ customId: "", label: "OK" })).toThrow(ComponentValidationError);
@@ -1046,11 +1049,12 @@ describe("Dec 2026 component builders", () => {
       label: "View History",
     });
 
-    const unified = menuActionItem({
-      style: MenuActionItemStyle.enums.Default,
-      customId: "warn",
-      label: "Warn",
-    });
+    const unified = menuActionItem(
+      MenuActionItemConstructorOptions.Default({
+        customId: "warn",
+        label: "Warn",
+      }),
+    );
 
     const menu = overflowMenu({
       id: 10,

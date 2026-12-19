@@ -53,6 +53,7 @@
 import {
   Array as Arr,
   Cause,
+  Data,
   Effect,
   Exit,
   Option,
@@ -330,16 +331,16 @@ export interface PremiumButtonOptions {
 /**
  * Discriminated options accepted by {@link button}.
  */
-export type ButtonConstructorOptions =
-  | ({
-      readonly style: InteractiveButtonComponent["style"];
-    } & InteractiveButtonOptions)
-  | ({
-      readonly style: typeof ButtonStyle.enums.Link;
-    } & LinkButtonOptions)
-  | ({
-      readonly style: typeof ButtonStyle.enums.Premium;
-    } & PremiumButtonOptions);
+export type ButtonConstructorOptions = Data.TaggedEnum<{
+  readonly Primary: InteractiveButtonOptions;
+  readonly Secondary: InteractiveButtonOptions;
+  readonly Success: InteractiveButtonOptions;
+  readonly Danger: InteractiveButtonOptions;
+  readonly Link: LinkButtonOptions;
+  readonly Premium: PremiumButtonOptions;
+}>;
+
+export const ButtonConstructorOptions = Data.taggedEnum<ButtonConstructorOptions>();
 
 interface NormalizedButtonOptions {
   readonly label?: string;
@@ -391,36 +392,15 @@ const makeInteractiveButton = (
   );
 };
 
-export const button = (options: ButtonConstructorOptions): ButtonComponent => {
-  if (options.style === ButtonStyle.enums.Link) {
-    const { style: _style, url, ...rest } = options;
-
-    return unwrapValidation(
-      runComponentValidation(
-        LinkButtonComponent.makeEffect({
-          type: ComponentType.enums.Button,
-          style: ButtonStyle.enums.Link,
-          url,
-          ...normalizeButtonOptions(rest),
-        }),
-      ),
-    );
-  }
-
-  if (options.style === ButtonStyle.enums.Premium) {
-    const { style: _style, ...rest } = options;
-
-    return {
-      type: ComponentType.enums.Button,
-      style: ButtonStyle.enums.Premium,
-      ...rest,
-    };
-  }
-
-  const { style, ...rest } = options;
-
-  return makeInteractiveButton(style, rest);
-};
+export const button = (options: ButtonConstructorOptions): ButtonComponent =>
+  ButtonConstructorOptions.$match(options, {
+    Primary: ({ _tag: _t, ...rest }) => makeInteractiveButton(ButtonStyle.enums.Primary, rest),
+    Secondary: ({ _tag: _t, ...rest }) => makeInteractiveButton(ButtonStyle.enums.Secondary, rest),
+    Success: ({ _tag: _t, ...rest }) => makeInteractiveButton(ButtonStyle.enums.Success, rest),
+    Danger: ({ _tag: _t, ...rest }) => makeInteractiveButton(ButtonStyle.enums.Danger, rest),
+    Link: ({ _tag: _t, ...rest }) => linkButton(rest),
+    Premium: ({ _tag: _t, ...rest }) => premiumButton(rest),
+  });
 
 /**
  * Build a blurple `Primary` button.
@@ -501,13 +481,13 @@ export interface LinkMenuActionItemOptions extends MenuActionItemOptions {
 /**
  * Discriminated options accepted by {@link menuActionItem}.
  */
-export type MenuActionItemConstructorOptions =
-  | ({
-      readonly style?: InteractiveMenuActionItemComponent["style"];
-    } & InteractiveMenuActionItemOptions)
-  | ({
-      readonly style: typeof MenuActionItemStyle.enums.Link;
-    } & LinkMenuActionItemOptions);
+export type MenuActionItemConstructorOptions = Data.TaggedEnum<{
+  readonly Default: InteractiveMenuActionItemOptions;
+  readonly Danger: InteractiveMenuActionItemOptions;
+  readonly Link: LinkMenuActionItemOptions;
+}>;
+
+export const MenuActionItemConstructorOptions = Data.taggedEnum<MenuActionItemConstructorOptions>();
 
 interface NormalizedMenuActionItemOptions {
   readonly label: string;
@@ -557,26 +537,12 @@ const makeInteractiveMenuActionItem = (
  */
 export const menuActionItem = (
   options: MenuActionItemConstructorOptions,
-): MenuActionItemComponent => {
-  if (options.style === MenuActionItemStyle.enums.Link) {
-    const { style: _style, url, ...rest } = options;
-
-    return unwrapValidation(
-      runComponentValidation(
-        LinkMenuActionItemComponent.makeEffect({
-          type: ComponentType.enums.MenuActionItem,
-          style: MenuActionItemStyle.enums.Link,
-          url,
-          ...normalizeMenuActionItemOptions(rest),
-        }),
-      ),
-    );
-  }
-
-  const { style, ...rest } = options;
-
-  return makeInteractiveMenuActionItem(style, rest);
-};
+): MenuActionItemComponent =>
+  MenuActionItemConstructorOptions.$match(options, {
+    Default: ({ _tag: _t, ...rest }) => defaultMenuActionItem(rest),
+    Danger: ({ _tag: _t, ...rest }) => dangerMenuActionItem(rest),
+    Link: ({ _tag: _t, ...rest }) => linkMenuActionItem(rest),
+  });
 
 /**
  * Build a `Default`-style interactive Menu Action Item.
@@ -2297,6 +2263,7 @@ export const descriptionOf = (item: ThumbnailComponent | MediaGalleryItem): Opti
 export const Components = {
   actionRow,
   actionRowOf,
+  ButtonConstructorOptions,
   button,
   primaryButton,
   secondaryButton,
@@ -2304,6 +2271,7 @@ export const Components = {
   dangerButton,
   linkButton,
   premiumButton,
+  MenuActionItemConstructorOptions,
   menuActionItem,
   defaultMenuActionItem,
   dangerMenuActionItem,
