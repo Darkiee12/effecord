@@ -27,6 +27,10 @@ export const ComponentType = Schema.Enum({
   RadioGroup: 21,
   CheckboxGroup: 22,
   Checkbox: 23,
+  Collapsible: 24,
+  OverflowMenu: 25,
+  MenuActionItem: 26,
+  ColorPicker: 28,
 });
 
 export type ComponentType = typeof ComponentType.Type;
@@ -58,6 +62,24 @@ export const SeparatorSpacing = Schema.Enum({
 });
 
 export type SeparatorSpacing = typeof SeparatorSpacing.Type;
+
+export const ThumbnailSize = Schema.Enum({
+  LargeResponsive: 0,
+  Large: 1,
+  MediumResponsive: 2,
+  Medium: 3,
+  Small: 4,
+});
+
+export type ThumbnailSize = typeof ThumbnailSize.Type;
+
+export const MenuActionItemStyle = Schema.Enum({
+  Default: 1,
+  Danger: 2,
+  Link: 3,
+});
+
+export type MenuActionItemStyle = typeof MenuActionItemStyle.Type;
 
 // Partial emoji as it appears on components: every field optional.
 export const PartialComponentEmoji = Schema.Struct({
@@ -161,6 +183,86 @@ export const ButtonComponent = Schema.Union([
 ]);
 
 export type ButtonComponent = typeof ButtonComponent.Type;
+
+const MenuActionItemLabel = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80));
+
+const MenuActionItemDescription = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(100),
+);
+
+const MenuActionItemUrl = Schema.String.check(Schema.isMaxLength(512));
+
+const menuActionItemBaseFields = {
+  id: Schema.optionalKey(Schema.Int),
+  label: MenuActionItemLabel,
+  description: Schema.optionalKey(MenuActionItemDescription),
+  emoji: Schema.optionalKey(PartialComponentEmoji),
+  disabled: Schema.optionalKey(Schema.Boolean),
+};
+
+export const InteractiveMenuActionItemComponent = Schema.Struct({
+  ...menuActionItemBaseFields,
+  type: Schema.Literal(26),
+  style: Schema.optionalKey(Schema.Literals([1, 2])),
+  customId: ComponentCustomId,
+}).pipe(
+  Schema.encodeKeys({
+    customId: "custom_id",
+  }),
+);
+
+export type InteractiveMenuActionItemComponent = typeof InteractiveMenuActionItemComponent.Type;
+
+export const LinkMenuActionItemComponent = Schema.Struct({
+  ...menuActionItemBaseFields,
+  type: Schema.Literal(26),
+  style: Schema.Literal(3),
+  url: MenuActionItemUrl,
+});
+
+export type LinkMenuActionItemComponent = typeof LinkMenuActionItemComponent.Type;
+
+export const MenuActionItemComponent = Schema.Union([
+  InteractiveMenuActionItemComponent,
+  LinkMenuActionItemComponent,
+]);
+
+export type MenuActionItemComponent = typeof MenuActionItemComponent.Type;
+
+export const OverflowMenuGroup = Schema.Struct({
+  label: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80))),
+  components: Schema.Array(MenuActionItemComponent).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(8),
+  ),
+});
+
+export type OverflowMenuGroup = typeof OverflowMenuGroup.Type;
+
+const isValidOverflowMenuGroups = (groups: ReadonlyArray<OverflowMenuGroup>): boolean | string => {
+  let totalItems = 0;
+
+  for (const group of groups) {
+    totalItems += group.components.length;
+  }
+
+  return totalItems <= 8
+    ? true
+    : `Overflow menu may contain at most 8 Menu Action Items across all groups (got ${totalItems})`;
+};
+
+export const OverflowMenuComponent = Schema.Struct({
+  type: Schema.Literal(25),
+  id: Schema.optionalKey(Schema.Int),
+  groups: Schema.Array(OverflowMenuGroup).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(8),
+    Schema.makeFilter(isValidOverflowMenuGroups),
+  ),
+});
+
+export type OverflowMenuComponent = typeof OverflowMenuComponent.Type;
 
 // https://docs.discord.com/developers/components/reference#string-select-structure
 export const StringSelectComponent = Schema.Struct({
@@ -329,6 +431,22 @@ export const CheckboxComponent = Schema.Struct({
 
 export type CheckboxComponent = typeof CheckboxComponent.Type;
 
+export const ColorPickerComponent = Schema.Struct({
+  type: Schema.Literal(28),
+  id: Schema.optionalKey(Schema.Int),
+  customId: ComponentCustomId,
+  required: Schema.optionalKey(Schema.Boolean),
+  default: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 0xffffff })),
+  ),
+}).pipe(
+  Schema.encodeKeys({
+    customId: "custom_id",
+  }),
+);
+
+export type ColorPickerComponent = typeof ColorPickerComponent.Type;
+
 // Label wraps exactly one modal child component.
 // https://docs.discord.com/developers/components/reference#label-structure
 export const LabelChildComponent = Schema.Union([
@@ -342,6 +460,7 @@ export const LabelChildComponent = Schema.Union([
   RadioGroupComponent,
   CheckboxGroupComponent,
   CheckboxComponent,
+  ColorPickerComponent,
 ]);
 
 export type LabelChildComponent = typeof LabelChildComponent.Type;

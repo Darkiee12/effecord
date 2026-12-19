@@ -7,6 +7,8 @@ import {
   CheckboxGroupComponent,
   CheckpointCardComponent,
   ChannelSelectComponent,
+  CollapsibleComponent,
+  ColorPickerComponent,
   ComponentType,
   ContainerComponent,
   FileComponent,
@@ -17,8 +19,11 @@ import {
   LinkButtonComponent,
   MediaGalleryComponent,
   MentionableSelectComponent,
+  MenuActionItemComponent,
+  MenuActionItemStyle,
   MessageComponent,
   ModalComponent,
+  OverflowMenuComponent,
   PremiumButtonComponent,
   RadioGroupComponent,
   ReceivedMessageComponent,
@@ -30,6 +35,7 @@ import {
   TextDisplayComponent,
   TextInputComponent,
   ThumbnailComponent,
+  ThumbnailSize,
   UnknownComponent,
   UserSelectComponent,
 } from "#model/message";
@@ -46,8 +52,12 @@ describe("component types", () => {
     expect(ComponentType.enums.RadioGroup).toBe(21);
     expect(ComponentType.enums.CheckboxGroup).toBe(22);
     expect(ComponentType.enums.Checkbox).toBe(23);
+    expect(ComponentType.enums.Collapsible).toBe(24);
+    expect(ComponentType.enums.OverflowMenu).toBe(25);
+    expect(ComponentType.enums.MenuActionItem).toBe(26);
+    expect(ComponentType.enums.ColorPicker).toBe(28);
 
-    for (const wire of [0, 15, 16, 24, -1, 1.5, "1", null]) {
+    for (const wire of [0, 15, 16, 27, 29, -1, 1.5, "1", null]) {
       expect(() => Schema.decodeUnknownSync(ComponentType)(wire)).toThrow();
     }
   });
@@ -351,14 +361,14 @@ describe("message component unions", () => {
 
     expect(Schema.encodeSync(ReceivedMessageComponent)(checkpoint)).toEqual(checkpointWire);
 
-    const futureWire = { type: 24, id: 7, future_payload: { nested: true } };
+    const futureWire = { type: 99, id: 7, future_payload: { nested: true } };
     const decodedFuture = Schema.decodeSync(ReceivedMessageComponent)(futureWire);
 
     expect(Predicate.isTagged(decodedFuture, "Unknown")).toBe(true);
 
     if (decodedFuture.type === "unknown") {
       expectTypeOf(decodedFuture).toEqualTypeOf<UnknownComponent>();
-      expect(Number(decodedFuture.rawType)).toBe(24);
+      expect(Number(decodedFuture.rawType)).toBe(99);
       expect(decodedFuture.id).toBe(7);
       expect(decodedFuture.raw["future_payload"]).toEqual({ nested: true });
     } else {
@@ -388,13 +398,11 @@ describe("message component unions", () => {
     const decodedOverflowSection =
       Schema.decodeSync(ReceivedMessageComponent)(overflowMenuSectionWire);
 
-    if (decodedOverflowSection.type === 9 && decodedOverflowSection.accessory.type === "unknown") {
-      expect(Number(decodedOverflowSection.accessory.rawType)).toBe(25);
-      expect(decodedOverflowSection.accessory.raw["groups"]).toEqual(
-        overflowMenuSectionWire.accessory.groups,
-      );
+    if (decodedOverflowSection.type === 9 && decodedOverflowSection.accessory.type === 25) {
+      expect(decodedOverflowSection.accessory.groups).toHaveLength(1);
+      expect(decodedOverflowSection.accessory.groups[0]?.components).toHaveLength(2);
     } else {
-      throw new Error("Expected Section with UnknownComponent overflow menu accessory");
+      throw new Error("Expected Section with typed OverflowMenuComponent accessory");
     }
 
     expect(Schema.encodeSync(ReceivedMessageComponent)(decodedOverflowSection)).toEqual(
@@ -441,5 +449,202 @@ describe("message component unions", () => {
     expect(() =>
       Schema.decodeUnknownSync(ReceivedMessageComponent)({ type: 20, id: "not-int" }),
     ).toThrow();
+  });
+});
+
+describe("Dec 2026 components: ThumbnailSize, OverflowMenu, MenuActionItem, Collapsible, ColorPicker", () => {
+  test("roundtrips ThumbnailComponent with every ThumbnailSize value and rejects invalid sizes", () => {
+    expect(ThumbnailSize.enums.LargeResponsive).toBe(0);
+    expect(ThumbnailSize.enums.Large).toBe(1);
+    expect(ThumbnailSize.enums.MediumResponsive).toBe(2);
+    expect(ThumbnailSize.enums.Medium).toBe(3);
+    expect(ThumbnailSize.enums.Small).toBe(4);
+
+    const wire = {
+      type: 11,
+      media: { url: "https://cdn.discordapp.com/attachments/1/2/thumb.webp" },
+      size: 2,
+    } as const;
+
+    const decoded = Schema.decodeSync(ThumbnailComponent)(wire);
+    expect(decoded.size).toBe(2);
+    expect(Schema.encodeSync(ThumbnailComponent)(decoded)).toEqual(wire);
+
+    expect(() => Schema.decodeUnknownSync(ThumbnailComponent)({ ...wire, size: 5 })).toThrow();
+  });
+
+  test("roundtrips MenuActionItem and OverflowMenu in ActionRow and Section and enforces 8-item cap", () => {
+    expect(MenuActionItemStyle.enums.Default).toBe(1);
+    expect(MenuActionItemStyle.enums.Danger).toBe(2);
+    expect(MenuActionItemStyle.enums.Link).toBe(3);
+
+    const defaultNoStyle = { type: 26, custom_id: "kick", label: "Kick" } as const;
+    expect(
+      Schema.encodeSync(MenuActionItemComponent)(
+        Schema.decodeSync(MenuActionItemComponent)(defaultNoStyle),
+      ),
+    ).toEqual(defaultNoStyle);
+
+    const dangerItem = {
+      type: 26,
+      id: 2,
+      custom_id: "ban",
+      label: "Ban",
+      style: 2,
+      description: "Permanently remove user",
+      disabled: false,
+    } as const;
+
+    expect(
+      Schema.encodeSync(MenuActionItemComponent)(
+        Schema.decodeSync(MenuActionItemComponent)(dangerItem),
+      ),
+    ).toEqual(dangerItem);
+
+    const linkItem = {
+      type: 26,
+      label: "View History",
+      style: 3,
+      url: "https://docs.discord.com/developers/components/reference",
+    } as const;
+
+    expect(
+      Schema.encodeSync(MenuActionItemComponent)(
+        Schema.decodeSync(MenuActionItemComponent)(linkItem),
+      ),
+    ).toEqual(linkItem);
+
+    expect(() =>
+      Schema.decodeUnknownSync(MenuActionItemComponent)({
+        type: 26,
+        style: 3,
+        label: "Bad link",
+        custom_id: "nope",
+      }),
+    ).toThrow();
+
+    const overflowWire = {
+      type: 25,
+      id: 10,
+      groups: [
+        {
+          label: "Moderation",
+          components: [defaultNoStyle, dangerItem],
+        },
+        {
+          components: [linkItem],
+        },
+      ],
+    } as const;
+
+    const decodedOverflow = Schema.decodeSync(OverflowMenuComponent)(overflowWire);
+    expect(Schema.encodeSync(OverflowMenuComponent)(decodedOverflow)).toEqual(overflowWire);
+
+    const rowWithButtonAndOverflow = {
+      type: 1,
+      components: [{ type: 2, style: 1, custom_id: "mute", label: "Mute" }, overflowWire],
+    } as const;
+
+    expect(
+      Schema.encodeSync(ActionRowComponent)(
+        Schema.decodeSync(ActionRowComponent)(rowWithButtonAndOverflow),
+      ),
+    ).toEqual(rowWithButtonAndOverflow);
+
+    expect(() =>
+      Schema.decodeSync(ActionRowComponent)({
+        type: 1,
+        components: [
+          { type: 3, custom_id: "sel", options: [{ label: "A", value: "a" }] },
+          overflowWire,
+        ],
+      }),
+    ).toThrow();
+
+    const fiveItems = Array.from({ length: 5 }, (_, i) => ({
+      type: 26 as const,
+      custom_id: `a${i}`,
+      label: `Item ${i}`,
+    }));
+
+    const fourItems = Array.from({ length: 4 }, (_, i) => ({
+      type: 26 as const,
+      custom_id: `b${i}`,
+      label: `Item B${i}`,
+    }));
+
+    expect(() =>
+      Schema.decodeSync(OverflowMenuComponent)({
+        type: 25,
+        groups: [{ components: fiveItems }, { components: fourItems }],
+      }),
+    ).toThrow();
+  });
+
+  test("roundtrips Collapsible top-level and inside Container, and rejects nested Collapsible", () => {
+    const collapsibleWire = {
+      type: 24,
+      id: 42,
+      items: [
+        {
+          label: "New Content",
+          description: "Highlights from v3.5",
+          expanded: true,
+          components: [{ type: 10, content: "Two new heroes and one new stage." }],
+        },
+        {
+          label: "Fixes",
+          components: [{ type: 10, content: "- Fixed archer speed bug" }],
+        },
+      ],
+    } as const;
+
+    const decoded = Schema.decodeSync(CollapsibleComponent)(collapsibleWire);
+    expect(Schema.encodeSync(CollapsibleComponent)(decoded)).toEqual(collapsibleWire);
+
+    const containerWire = {
+      type: 17,
+      components: [collapsibleWire],
+    } as const;
+
+    expect(
+      Schema.encodeSync(ContainerComponent)(Schema.decodeSync(ContainerComponent)(containerWire)),
+    ).toEqual(containerWire);
+
+    expect(() =>
+      Schema.decodeUnknownSync(CollapsibleComponent)({
+        type: 24,
+        items: [{ label: "Nested", components: [collapsibleWire] }],
+      }),
+    ).toThrow();
+  });
+
+  test("roundtrips ColorPickerComponent inside LabelComponent and enforces 24-bit RGB bounds", () => {
+    const labelWire = {
+      type: 18,
+      id: 1,
+      label: "Accent color",
+      description: "Used on your team's cards.",
+      component: {
+        type: 28,
+        id: 2,
+        custom_id: "accent_color",
+        required: true,
+        default: 0x5865f2,
+      },
+    } as const;
+
+    const decoded = Schema.decodeSync(LabelComponent)(labelWire);
+    expect(Schema.encodeSync(LabelComponent)(decoded)).toEqual(labelWire);
+
+    expect(() =>
+      Schema.decodeSync(ColorPickerComponent)({
+        type: 28,
+        custom_id: "bad_color",
+        default: 0x1000000,
+      }),
+    ).toThrow();
+
+    expect(() => Schema.decodeUnknownSync(MessageComponent)(labelWire.component)).toThrow();
   });
 });

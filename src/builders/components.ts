@@ -10,16 +10,21 @@
  * components with `content`, `embeds`, `stickers`, or `poll`.
  *
  * **Throw vs non-throwing `Result` semantics:**
- * - Strict constructors and helpers (`stringSelect`, `actionRow`, `fileUpload`, `radioGroup`,
- *   `checkboxGroup`, `section`, `mediaGallery`, `container`, `withAccentColor`,
- *   `addRowComponents`, `addSectionTexts`, `addMediaItems`, `addSelectOptions`, `build`,
- *   `buildModalComponent`) **synchronously `@throws` {@link ComponentValidationError}**
- *   when runtime bounds or schema checks fail.
- * - Non-throwing `*Of` and `validate*` counterparts (`stringSelectOf`, `actionRowOf`,
- *   `fileUploadOf`, `radioGroupOf`, `checkboxGroupOf`, `sectionOf`, `mediaGalleryOf`,
- *   `containerOf`, `addRowComponentsOf`, `addSectionTextsOf`, `addMediaItemsOf`,
- *   `addSelectOptionsOf`, `validateMessageComponent`, `validateModalComponent`,
- *   `validateMessageComponents`) return `Result.Result<T, ComponentValidationError>` instead.
+ * - Strict constructors and helpers (`menuActionItem`, `defaultMenuActionItem`,
+ *   `dangerMenuActionItem`, `linkMenuActionItem`, `overflowMenuGroup`, `overflowMenu`,
+ *   `stringSelect`, `actionRow`, `fileUpload`, `radioGroup`, `checkboxGroup`, `colorPicker`,
+ *   `section`, `mediaGallery`, `container`, `collapsibleItem`, `collapsible`,
+ *   `withAccentColor`, `addRowComponents`, `addSectionTexts`, `addMediaItems`,
+ *   `addSelectOptions`, `build`, `buildModalComponent`) **synchronously `@throws`
+ *   {@link ComponentValidationError}** when runtime bounds or schema checks fail.
+ * - Non-throwing `*Of` and `validate*` counterparts (`menuActionItemOf`,
+ *   `defaultMenuActionItemOf`, `dangerMenuActionItemOf`, `linkMenuActionItemOf`,
+ *   `overflowMenuGroupOf`, `overflowMenuOf`, `stringSelectOf`, `actionRowOf`,
+ *   `fileUploadOf`, `radioGroupOf`, `checkboxGroupOf`, `colorPickerOf`, `sectionOf`,
+ *   `mediaGalleryOf`, `containerOf`, `collapsibleItemOf`, `collapsibleOf`,
+ *   `addRowComponentsOf`, `addSectionTextsOf`, `addMediaItemsOf`, `addSelectOptionsOf`,
+ *   `validateMessageComponent`, `validateModalComponent`, `validateMessageComponents`)
+ *   return `Result.Result<T, ComponentValidationError>` instead.
  *
  * @example
  * ```ts
@@ -53,6 +58,7 @@
 import {
   Array as Arr,
   Cause,
+  Data,
   Effect,
   Exit,
   Option,
@@ -60,6 +66,7 @@ import {
   Result,
   Schema,
   SchemaIssue,
+  Struct,
 } from "effect";
 
 import type { ChannelId } from "#model/channel";
@@ -74,6 +81,10 @@ import {
   CheckboxComponent,
   CheckboxGroupComponent,
   type CheckboxGroupOption,
+  CollapsibleComponent,
+  CollapsibleItem,
+  type CollapsibleItemChildComponent,
+  ColorPickerComponent,
   ComponentType,
   type ContainerChildComponent,
   ContainerComponent,
@@ -81,14 +92,20 @@ import {
   type FileComponent,
   FileUploadComponent,
   InteractiveButtonComponent,
+  InteractiveMenuActionItemComponent,
   type LabelChildComponent,
   type LabelComponent,
   LinkButtonComponent,
+  LinkMenuActionItemComponent,
   MediaGalleryComponent,
   type MediaGalleryItem,
   MentionableSelectComponent,
+  type MenuActionItemComponent,
+  MenuActionItemStyle,
   MessageComponent,
   ModalComponent,
+  OverflowMenuComponent,
+  OverflowMenuGroup,
   type PartialComponentEmoji,
   type PremiumButtonComponent,
   RadioGroupComponent,
@@ -104,6 +121,7 @@ import {
   TextInputComponent,
   TextInputStyle,
   type ThumbnailComponent,
+  type ThumbnailSize,
   type UnfurledMediaFlags,
   type UnfurledMediaItem,
   UserSelectComponent,
@@ -119,6 +137,7 @@ import type {
   ExceedsMax,
   TupleBoundsError,
   ValidAccentColor,
+  ValidColor24,
 } from "./bounds";
 
 /**
@@ -203,14 +222,6 @@ const runComponentValidation = <A>(
 
 const MessageComponentsSchema = Schema.Array(MessageComponent);
 
-const unwrapValidation = <A>(result: Result.Result<A, ComponentValidationError>): A => {
-  if (Result.isFailure(result)) {
-    throw result.failure;
-  }
-
-  return result.success;
-};
-
 const AccentColorSchema = Schema.NullOr(
   Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 0xffffff })),
 );
@@ -253,6 +264,17 @@ export type PartialComponentEmojiInput = string | PartialComponentEmoji;
 
 const normalizeEmoji = (emoji: PartialComponentEmojiInput): PartialComponentEmoji =>
   Predicate.isString(emoji) ? { name: emoji } : emoji;
+
+const withNormalizedEmoji = <T extends { readonly emoji?: PartialComponentEmojiInput }>(
+  options: T,
+): Omit<T, "emoji"> & { readonly emoji?: PartialComponentEmoji } => {
+  const { emoji, ...rest } = options;
+
+  return Option.match(Option.fromUndefinedOr(emoji), {
+    onNone: () => rest,
+    onSome: (resolvedEmoji) => ({ ...rest, emoji: normalizeEmoji(resolvedEmoji) }),
+  });
+};
 
 /**
  * Build a {@link PartialComponentEmoji}.
@@ -318,97 +340,67 @@ export interface PremiumButtonOptions {
 /**
  * Discriminated options accepted by {@link button}.
  */
-export type ButtonConstructorOptions =
-  | ({
-      readonly style: InteractiveButtonComponent["style"];
-    } & InteractiveButtonOptions)
-  | ({
-      readonly style: typeof ButtonStyle.enums.Link;
-    } & LinkButtonOptions)
-  | ({
-      readonly style: typeof ButtonStyle.enums.Premium;
-    } & PremiumButtonOptions);
+export type ButtonConstructorOptions = Data.TaggedEnum<{
+  readonly Primary: InteractiveButtonOptions;
+  readonly Secondary: InteractiveButtonOptions;
+  readonly Success: InteractiveButtonOptions;
+  readonly Danger: InteractiveButtonOptions;
+  readonly Link: LinkButtonOptions;
+  readonly Premium: PremiumButtonOptions;
+}>;
 
-interface NormalizedButtonOptions {
-  readonly label?: string;
-  readonly emoji?: PartialComponentEmoji;
-  readonly disabled?: boolean;
-  readonly id?: number;
-}
+export const ButtonConstructorOptions = Data.taggedEnum<ButtonConstructorOptions>();
 
-const normalizeButtonOptions = (options: ButtonOptions): NormalizedButtonOptions => {
-  const { emoji, ...rest } = options;
-
-  return Option.match(Option.fromUndefinedOr(emoji), {
-    onNone: () => rest,
-    onSome: (resolvedEmoji) => ({ ...rest, emoji: normalizeEmoji(resolvedEmoji) }),
-  });
-};
-
-/**
- * Build a Discord Button component from a unified options object.
- *
- * Interactive buttons (`Primary`, `Secondary`, `Success`, `Danger`) require `customId`,
- * `Link` buttons require `url`, and `Premium` buttons require `skuId`.
- *
- * @example
- * ```ts
- * import { primaryButton, linkButton } from "effecord/builders";
- *
- * const confirm = primaryButton({ customId: "ticket:close", label: "Close Ticket" });
- * const docs = linkButton({ url: "https://darkiee12.github.io/effecord/", label: "Docs" });
- * ```
- *
- * @see https://discord.com/developers/docs/components/reference#button
- */
 const makeInteractiveButton = (
   style: InteractiveButtonComponent["style"],
   options: InteractiveButtonOptions,
 ): InteractiveButtonComponent => {
   const { customId, ...rest } = options;
 
-  return unwrapValidation(
+  return Result.getOrThrow(
     runComponentValidation(
       InteractiveButtonComponent.makeEffect({
         type: ComponentType.enums.Button,
         style,
         customId,
-        ...normalizeButtonOptions(rest),
+        ...withNormalizedEmoji(rest),
       }),
     ),
   );
 };
 
-export const button = (options: ButtonConstructorOptions): ButtonComponent => {
-  if (options.style === ButtonStyle.enums.Link) {
-    const { style: _style, url, ...rest } = options;
-
-    return unwrapValidation(
-      runComponentValidation(
-        LinkButtonComponent.makeEffect({
-          type: ComponentType.enums.Button,
-          style: ButtonStyle.enums.Link,
-          url,
-          ...normalizeButtonOptions(rest),
-        }),
-      ),
-    );
-  }
-
-  if (options.style === ButtonStyle.enums.Premium) {
-    const { style: _style, ...rest } = options;
-
-    return {
-      type: ComponentType.enums.Button,
-      style: ButtonStyle.enums.Premium,
-      ...rest,
-    };
-  }
-
-  const { style, ...rest } = options;
-
-  return makeInteractiveButton(style, rest);
-};
+/**
+ * Build a Discord Button component from a {@link ButtonConstructorOptions} tagged enum variant.
+ *
+ * Interactive buttons (`Primary`, `Secondary`, `Success`, `Danger`) require `customId`,
+ * `Link` buttons require `url`, and `Premium` buttons require `skuId`.
+ *
+ * @example
+ * ```ts
+ * import { ButtonConstructorOptions, button } from "effecord/builders";
+ *
+ * const confirm = button(
+ *   ButtonConstructorOptions.Primary({ customId: "ticket:close", label: "Close Ticket" }),
+ * );
+ * const docs = button(
+ *   ButtonConstructorOptions.Link({ url: "https://darkiee12.github.io/effecord/", label: "Docs" }),
+ * );
+ * ```
+ *
+ * @see https://discord.com/developers/docs/components/reference#button
+ */
+export const button = (options: ButtonConstructorOptions): ButtonComponent =>
+  ButtonConstructorOptions.$match(options, {
+    Primary: (opts) =>
+      makeInteractiveButton(ButtonStyle.enums.Primary, Struct.omit(opts, ["_tag"])),
+    Secondary: (opts) =>
+      makeInteractiveButton(ButtonStyle.enums.Secondary, Struct.omit(opts, ["_tag"])),
+    Success: (opts) =>
+      makeInteractiveButton(ButtonStyle.enums.Success, Struct.omit(opts, ["_tag"])),
+    Danger: (opts) => makeInteractiveButton(ButtonStyle.enums.Danger, Struct.omit(opts, ["_tag"])),
+    Link: (opts) => linkButton(Struct.omit(opts, ["_tag"])),
+    Premium: (opts) => premiumButton(Struct.omit(opts, ["_tag"])),
+  });
 
 /**
  * Build a blurple `Primary` button.
@@ -440,13 +432,13 @@ export const dangerButton = (options: InteractiveButtonOptions): InteractiveButt
 export const linkButton = (options: LinkButtonOptions): LinkButtonComponent => {
   const { url, ...rest } = options;
 
-  return unwrapValidation(
+  return Result.getOrThrow(
     runComponentValidation(
       LinkButtonComponent.makeEffect({
         type: ComponentType.enums.Button,
         style: ButtonStyle.enums.Link,
         url,
-        ...normalizeButtonOptions(rest),
+        ...withNormalizedEmoji(rest),
       }),
     ),
   );
@@ -460,6 +452,240 @@ export const premiumButton = (options: PremiumButtonOptions): PremiumButtonCompo
   style: ButtonStyle.enums.Premium,
   ...options,
 });
+
+/**
+ * Optional fields shared by interactive and link Menu Action Items.
+ */
+export interface MenuActionItemOptions {
+  readonly label: string;
+  readonly description?: string;
+  readonly emoji?: PartialComponentEmojiInput;
+  readonly disabled?: boolean;
+  readonly id?: number;
+}
+
+/**
+ * Options for interactive Menu Action Items (`Default` or `Danger`).
+ */
+export interface InteractiveMenuActionItemOptions extends MenuActionItemOptions {
+  readonly customId: string;
+}
+
+/**
+ * Options for `Link` Menu Action Items that navigate to a URL.
+ */
+export interface LinkMenuActionItemOptions extends MenuActionItemOptions {
+  readonly url: string;
+}
+
+/**
+ * Discriminated options accepted by {@link menuActionItem}.
+ */
+export type MenuActionItemConstructorOptions = Data.TaggedEnum<{
+  readonly Default: InteractiveMenuActionItemOptions;
+  readonly Danger: InteractiveMenuActionItemOptions;
+  readonly Link: LinkMenuActionItemOptions;
+}>;
+
+export const MenuActionItemConstructorOptions = Data.taggedEnum<MenuActionItemConstructorOptions>();
+
+const makeInteractiveMenuActionItemOf = (
+  style: NonNullable<InteractiveMenuActionItemComponent["style"]>,
+  options: InteractiveMenuActionItemOptions,
+): Result.Result<InteractiveMenuActionItemComponent, ComponentValidationError> => {
+  const { customId, ...rest } = options;
+
+  return runComponentValidation(
+    InteractiveMenuActionItemComponent.makeEffect({
+      type: ComponentType.enums.MenuActionItem,
+      style,
+      customId,
+      ...withNormalizedEmoji(rest),
+    }),
+  );
+};
+
+/**
+ * Non-throwing counterpart to {@link defaultMenuActionItem}.
+ */
+export const defaultMenuActionItemOf = (
+  options: InteractiveMenuActionItemOptions,
+): Result.Result<InteractiveMenuActionItemComponent, ComponentValidationError> =>
+  makeInteractiveMenuActionItemOf(MenuActionItemStyle.enums.Default, options);
+
+/**
+ * Non-throwing counterpart to {@link dangerMenuActionItem}.
+ */
+export const dangerMenuActionItemOf = (
+  options: InteractiveMenuActionItemOptions,
+): Result.Result<InteractiveMenuActionItemComponent, ComponentValidationError> =>
+  makeInteractiveMenuActionItemOf(MenuActionItemStyle.enums.Danger, options);
+
+/**
+ * Non-throwing counterpart to {@link linkMenuActionItem}.
+ */
+export const linkMenuActionItemOf = (
+  options: LinkMenuActionItemOptions,
+): Result.Result<LinkMenuActionItemComponent, ComponentValidationError> => {
+  const { url, ...rest } = options;
+
+  return runComponentValidation(
+    LinkMenuActionItemComponent.makeEffect({
+      type: ComponentType.enums.MenuActionItem,
+      style: MenuActionItemStyle.enums.Link,
+      url,
+      ...withNormalizedEmoji(rest),
+    }),
+  );
+};
+
+/**
+ * Non-throwing counterpart to {@link menuActionItem}.
+ */
+export const menuActionItemOf = (
+  options: MenuActionItemConstructorOptions,
+): Result.Result<MenuActionItemComponent, ComponentValidationError> =>
+  MenuActionItemConstructorOptions.$match(options, {
+    Default: (item) => defaultMenuActionItemOf(Struct.omit(item, ["_tag"])),
+    Danger: (item) => dangerMenuActionItemOf(Struct.omit(item, ["_tag"])),
+    Link: (item) => linkMenuActionItemOf(Struct.omit(item, ["_tag"])),
+  });
+
+/**
+ * Build a Discord Menu Action Item (`ComponentType.MenuActionItem`, type `26`) for use inside
+ * an {@link overflowMenuGroup}.
+ *
+ * @throws {@link ComponentValidationError} synchronously if item constraints fail.
+ * @see https://docs.discord.com/developers/components/reference#menu-action-item
+ */
+export const menuActionItem = (
+  options: MenuActionItemConstructorOptions,
+): MenuActionItemComponent => Result.getOrThrow(menuActionItemOf(options));
+
+/**
+ * Build a `Default`-style interactive Menu Action Item.
+ *
+ * @throws {@link ComponentValidationError} synchronously if item constraints fail.
+ */
+export const defaultMenuActionItem = (
+  options: InteractiveMenuActionItemOptions,
+): InteractiveMenuActionItemComponent => Result.getOrThrow(defaultMenuActionItemOf(options));
+
+/**
+ * Build a `Danger`-style interactive Menu Action Item.
+ *
+ * @throws {@link ComponentValidationError} synchronously if item constraints fail.
+ */
+export const dangerMenuActionItem = (
+  options: InteractiveMenuActionItemOptions,
+): InteractiveMenuActionItemComponent => Result.getOrThrow(dangerMenuActionItemOf(options));
+
+/**
+ * Build a `Link`-style Menu Action Item that navigates to `url` instead of sending an interaction.
+ *
+ * @throws {@link ComponentValidationError} synchronously if item constraints fail.
+ */
+export const linkMenuActionItem = (
+  options: LinkMenuActionItemOptions,
+): LinkMenuActionItemComponent => Result.getOrThrow(linkMenuActionItemOf(options));
+
+/**
+ * Options for {@link overflowMenuGroupOf} and dynamic overflow menu groups.
+ */
+export interface OverflowMenuGroupOptions {
+  readonly label?: string;
+  readonly components: ReadonlyArray<MenuActionItemComponent>;
+}
+
+/**
+ * Compile-time bounded options for {@link overflowMenuGroup}.
+ */
+export interface BoundedOverflowMenuGroupOptions<
+  Items extends ReadonlyArray<MenuActionItemComponent>,
+> {
+  readonly label?: string;
+  readonly components: Items;
+}
+
+/**
+ * Non-throwing constructor for an {@link OverflowMenuGroup}, validating 1 to 8 Menu Action Items.
+ *
+ * @see https://docs.discord.com/developers/components/reference#overflow-menu
+ */
+export const overflowMenuGroupOf = (
+  options: OverflowMenuGroupOptions,
+): Result.Result<OverflowMenuGroup, ComponentValidationError> =>
+  runComponentValidation(OverflowMenuGroup.makeEffect(options));
+
+/**
+ * Build an {@link OverflowMenuGroup} with 1 to 8 Menu Action Items (enforced at compile time).
+ * Use {@link overflowMenuGroupOf} for dynamically sized arrays.
+ *
+ * @throws {@link ComponentValidationError} synchronously if group constraints fail.
+ * @see https://docs.discord.com/developers/components/reference#overflow-menu
+ */
+export const overflowMenuGroup = <const Items extends ReadonlyArray<MenuActionItemComponent>>(
+  options: BoundedOverflowMenuGroupOptions<Items> &
+    AssertTupleLengthBrand<
+      MenuActionItemComponent,
+      Items,
+      1,
+      8,
+      "overflowMenuGroup",
+      BoundedOverflowMenuGroupOptions<Items>
+    >,
+): OverflowMenuGroup => Result.getOrThrow(overflowMenuGroupOf(options));
+
+/**
+ * Options for {@link overflowMenuOf} and dynamic overflow menus.
+ */
+export interface OverflowMenuOptions {
+  readonly groups: ReadonlyArray<OverflowMenuGroup>;
+  readonly id?: number;
+}
+
+/**
+ * Compile-time bounded options for {@link overflowMenu}.
+ */
+export interface BoundedOverflowMenuOptions<Groups extends ReadonlyArray<OverflowMenuGroup>> {
+  readonly groups: Groups;
+  readonly id?: number;
+}
+
+/**
+ * Non-throwing constructor for a Components V2 `OverflowMenu` (`type: 25`), validating
+ * 1–8 groups and at most 8 total Menu Action Items across all groups.
+ *
+ * @see https://docs.discord.com/developers/components/reference#overflow-menu
+ */
+export const overflowMenuOf = (
+  options: OverflowMenuOptions,
+): Result.Result<OverflowMenuComponent, ComponentValidationError> =>
+  runComponentValidation(
+    OverflowMenuComponent.makeEffect({
+      type: ComponentType.enums.OverflowMenu,
+      ...options,
+    }),
+  );
+
+/**
+ * Build a Components V2 `OverflowMenu` (`type: 25`) with 1 to 8 groups and at most 8 total
+ * Menu Action Items across all groups. Requires `IS_COMPONENTS_V2`.
+ *
+ * @throws {@link ComponentValidationError} synchronously if group or total item limits fail.
+ * @see https://docs.discord.com/developers/components/reference#overflow-menu
+ */
+export const overflowMenu = <const Groups extends ReadonlyArray<OverflowMenuGroup>>(
+  options: BoundedOverflowMenuOptions<Groups> &
+    AssertTupleLengthBrand<
+      OverflowMenuGroup,
+      Groups,
+      1,
+      8,
+      "overflowMenu",
+      BoundedOverflowMenuOptions<Groups>
+    >,
+): OverflowMenuComponent => Result.getOrThrow(overflowMenuOf(options));
 
 /**
  * Optional fields of {@link selectOption}.
@@ -481,14 +707,8 @@ export interface SelectOptionInput extends SelectOptionExtras {
 /**
  * Build one string-select option.
  */
-export const selectOption = (options: SelectOptionInput): SelectOption => {
-  const { emoji, ...rest } = options;
-
-  return Option.match(Option.fromUndefinedOr(emoji), {
-    onNone: () => rest,
-    onSome: (resolvedEmoji) => ({ ...rest, emoji: normalizeEmoji(resolvedEmoji) }),
-  });
-};
+export const selectOption = (options: SelectOptionInput): SelectOption =>
+  withNormalizedEmoji(options);
 
 /**
  * Build a {@link SelectDefaultValue}.
@@ -627,7 +847,7 @@ export const stringSelect = <const Options extends ReadonlyArray<SelectOption>>(
       "stringSelect",
       BoundedStringSelectOptions<Options>
     >,
-): BoundedStringSelect<Options> => unwrapValidation(stringSelectOf(options));
+): BoundedStringSelect<Options> => Result.getOrThrow(stringSelectOf(options));
 
 /**
  * Build a Discord User Select menu (`ComponentType.UserSelect`).
@@ -635,7 +855,7 @@ export const stringSelect = <const Options extends ReadonlyArray<SelectOption>>(
  * @see https://discord.com/developers/docs/components/reference#user-select
  */
 export const userSelect = (options: EntitySelectOptions): UserSelectComponent =>
-  unwrapValidation(
+  Result.getOrThrow(
     runComponentValidation(
       UserSelectComponent.makeEffect({
         type: ComponentType.enums.UserSelect,
@@ -650,7 +870,7 @@ export const userSelect = (options: EntitySelectOptions): UserSelectComponent =>
  * @see https://discord.com/developers/docs/components/reference#role-select
  */
 export const roleSelect = (options: EntitySelectOptions): RoleSelectComponent =>
-  unwrapValidation(
+  Result.getOrThrow(
     runComponentValidation(
       RoleSelectComponent.makeEffect({
         type: ComponentType.enums.RoleSelect,
@@ -665,7 +885,7 @@ export const roleSelect = (options: EntitySelectOptions): RoleSelectComponent =>
  * @see https://discord.com/developers/docs/components/reference#mentionable-select
  */
 export const mentionableSelect = (options: EntitySelectOptions): MentionableSelectComponent =>
-  unwrapValidation(
+  Result.getOrThrow(
     runComponentValidation(
       MentionableSelectComponent.makeEffect({
         type: ComponentType.enums.MentionableSelect,
@@ -681,7 +901,7 @@ export const mentionableSelect = (options: EntitySelectOptions): MentionableSele
  * @see https://discord.com/developers/docs/components/reference#channel-select
  */
 export const channelSelect = (options: ChannelSelectOptions): ChannelSelectComponent =>
-  unwrapValidation(
+  Result.getOrThrow(
     runComponentValidation(
       ChannelSelectComponent.makeEffect({
         type: ComponentType.enums.ChannelSelect,
@@ -710,6 +930,8 @@ export interface ActionRowOptions {
   readonly id?: number;
 }
 
+type ActionRowButtonLikeChild = ButtonComponent | OverflowMenuComponent;
+
 type AssertActionRowChildrenBrand<
   Items extends ReadonlyArray<ActionRowChildComponent>,
   Target,
@@ -717,13 +939,13 @@ type AssertActionRowChildrenBrand<
   ? BoundsErrorBrand<"Dynamic arrays are not statically bounded for actionRow; use actionRowOf for runtime validation">
   : Items["length"] extends 0
     ? BoundsErrorBrand<"Expected at least 1 component for actionRow (got 0)">
-    : Items extends ReadonlyArray<ButtonComponent>
-      ? true extends ExceedsMax<ButtonComponent, Items, 5>
-        ? BoundsErrorBrand<`Expected at most 5 buttons for actionRow (got ${Items["length"]})`>
+    : Items extends ReadonlyArray<ActionRowButtonLikeChild>
+      ? true extends ExceedsMax<ActionRowButtonLikeChild, Items, 5>
+        ? BoundsErrorBrand<`Expected at most 5 buttons or overflow menus for actionRow (got ${Items["length"]})`>
         : Target
       : Items extends readonly [SelectComponent]
         ? Target
-        : BoundsErrorBrand<"Action row may contain 1..5 buttons or a single select menu (cannot mix selects and buttons)">;
+        : BoundsErrorBrand<"Action row may contain 1..5 buttons/overflow menus or a single select menu (cannot mix selects and buttons)">;
 
 /**
  * Compile-time bounded options accepted by {@link actionRow}.
@@ -767,7 +989,7 @@ const buildActionRowResult = (
 export const actionRow = <const Items extends ReadonlyArray<ActionRowChildComponent>>(
   options: BoundedActionRowOptions<Items> &
     AssertActionRowChildrenBrand<Items, BoundedActionRowOptions<Items>>,
-): BoundedActionRow<Items> => unwrapValidation(buildActionRowResult(options));
+): BoundedActionRow<Items> => Result.getOrThrow(buildActionRowResult(options));
 
 /**
  * Non-throwing constructor for an Action Row from a dynamically sized list, validating
@@ -829,7 +1051,7 @@ export interface FixedStyleTextInputOptions extends TextInputExtras {
 export const textInput = (options: TextInputOptions): TextInputComponent => {
   const { style, ...rest } = options;
 
-  return unwrapValidation(
+  return Result.getOrThrow(
     runComponentValidation(
       TextInputComponent.makeEffect({
         type: ComponentType.enums.TextInput,
@@ -908,7 +1130,7 @@ export const fileUpload = <const FileTypes extends ReadonlyArray<string> = reado
       "fileUpload",
       BoundedFileUploadOptions<FileTypes>
     >,
-): FileUploadComponent => unwrapValidation(fileUploadOf(options));
+): FileUploadComponent => Result.getOrThrow(fileUploadOf(options));
 
 /**
  * Optional fields of choice options ({@link radioOption}, {@link checkboxOption}).
@@ -996,7 +1218,7 @@ export const radioGroup = <const Options extends ReadonlyArray<RadioGroupOption>
       "radioGroup",
       BoundedRadioGroupOptions<Options>
     >,
-): RadioGroupComponent => unwrapValidation(radioGroupOf(options));
+): RadioGroupComponent => Result.getOrThrow(radioGroupOf(options));
 
 /**
  * Options for {@link checkboxGroupOf} and dynamic checkbox groups; Discord requires 1 to 10 options.
@@ -1052,7 +1274,7 @@ export const checkboxGroup = <const Options extends ReadonlyArray<CheckboxGroupO
       "checkboxGroup",
       BoundedCheckboxGroupOptions<Options>
     >,
-): CheckboxGroupComponent => unwrapValidation(checkboxGroupOf(options));
+): CheckboxGroupComponent => Result.getOrThrow(checkboxGroupOf(options));
 
 /**
  * Options for {@link checkbox}.
@@ -1069,7 +1291,7 @@ export interface CheckboxOptions {
  * @see https://discord.com/developers/docs/components/reference#checkbox
  */
 export const checkbox = (options: CheckboxOptions): CheckboxComponent =>
-  unwrapValidation(
+  Result.getOrThrow(
     runComponentValidation(
       CheckboxComponent.makeEffect({
         type: ComponentType.enums.Checkbox,
@@ -1077,6 +1299,53 @@ export const checkbox = (options: CheckboxOptions): CheckboxComponent =>
       }),
     ),
   );
+
+/**
+ * Options for {@link colorPickerOf} and dynamic color pickers.
+ */
+export interface ColorPickerOptions {
+  readonly customId: string;
+  readonly required?: boolean;
+  readonly default?: number;
+  readonly id?: number;
+}
+
+/**
+ * Compile-time bounded options for {@link colorPicker}.
+ */
+export interface BoundedColorPickerOptions<DefaultColor extends number> {
+  readonly customId: string;
+  readonly required?: boolean;
+  readonly default?: DefaultColor & ValidColor24<DefaultColor>;
+  readonly id?: number;
+}
+
+/**
+ * Non-throwing constructor for a modal Color Picker component (`ComponentType.ColorPicker`, type `28`),
+ * validating `customId` and optional 24-bit RGB `default` (`0..0xffffff`).
+ *
+ * @see https://docs.discord.com/developers/components/reference#color-picker
+ */
+export const colorPickerOf = (
+  options: ColorPickerOptions,
+): Result.Result<ColorPickerComponent, ComponentValidationError> =>
+  runComponentValidation(
+    ColorPickerComponent.makeEffect({
+      type: ComponentType.enums.ColorPicker,
+      ...options,
+    }),
+  );
+
+/**
+ * Build a modal Color Picker component (`ComponentType.ColorPicker`, type `28`) for use inside
+ * a {@link label}. Validates 24-bit RGB `default` literals (`0..0xffffff`) at compile time.
+ *
+ * @throws {@link ComponentValidationError} synchronously if validation fails.
+ * @see https://docs.discord.com/developers/components/reference#color-picker
+ */
+export const colorPicker = <DefaultColor extends number = number>(
+  options: BoundedColorPickerOptions<DefaultColor>,
+): ColorPickerComponent => Result.getOrThrow(colorPickerOf(options));
 
 /**
  * Optional fields of {@link label}.
@@ -1180,6 +1449,7 @@ export const textDisplay = (input: string | TextDisplayOptions): TextDisplayComp
 export interface ThumbnailOptions {
   readonly description?: string | null;
   readonly spoiler?: boolean;
+  readonly size?: ThumbnailSize;
   readonly id?: number;
 }
 
@@ -1231,9 +1501,14 @@ const toTextDisplay = (text: SectionText): TextDisplayComponent =>
 /**
  * Object options accepted by {@link sectionOf} and dynamic sections.
  */
+export type SectionAccessoryComponent =
+  | ButtonComponent
+  | ThumbnailComponent
+  | OverflowMenuComponent;
+
 export interface SectionOptions {
   readonly components: ReadonlyArray<SectionText>;
-  readonly accessory: ButtonComponent | ThumbnailComponent;
+  readonly accessory: SectionAccessoryComponent;
   readonly id?: number;
 }
 
@@ -1242,12 +1517,12 @@ export interface SectionOptions {
  */
 export interface BoundedSectionOptions<Texts extends ReadonlyArray<SectionText>> {
   readonly components: Texts;
-  readonly accessory: ButtonComponent | ThumbnailComponent;
+  readonly accessory: SectionAccessoryComponent;
   readonly id?: number;
 }
 
 const buildSectionResult = (
-  accessory: ButtonComponent | ThumbnailComponent,
+  accessory: SectionAccessoryComponent,
   texts: ReadonlyArray<SectionText>,
   options?: { readonly id?: number },
 ): Result.Result<SectionComponent, ComponentValidationError> => {
@@ -1295,7 +1570,7 @@ export const section = <const Texts extends ReadonlyArray<SectionText>>(
   options: BoundedSectionOptions<Texts> &
     AssertTupleLengthBrand<SectionText, Texts, 1, 3, "section", BoundedSectionOptions<Texts>>,
 ): BoundedSection<Texts> =>
-  unwrapValidation(buildSectionResult(options.accessory, options.components, options));
+  Result.getOrThrow(buildSectionResult(options.accessory, options.components, options));
 
 /**
  * Non-throwing constructor for a Components V2 `Section` from dynamically sized text blocks,
@@ -1422,7 +1697,7 @@ export const mediaGallery = <const Items extends ReadonlyArray<MediaGalleryItemI
       "mediaGallery",
       BoundedMediaGalleryOptions<Items>
     >,
-): BoundedMediaGallery<Items> => unwrapValidation(buildMediaGalleryResult(options));
+): BoundedMediaGallery<Items> => Result.getOrThrow(buildMediaGalleryResult(options));
 
 /**
  * Non-throwing constructor for a Components V2 `MediaGallery` from dynamically sized items,
@@ -1568,7 +1843,7 @@ const buildContainerResult = (
  */
 export const container = <AccentColor extends number | null = number>(
   options: BoundedContainerObjectOptions<AccentColor>,
-): ContainerComponent => unwrapValidation(buildContainerResult(options));
+): ContainerComponent => Result.getOrThrow(buildContainerResult(options));
 
 /**
  * Non-throwing constructor for a Components V2 `Container` from dynamic options, validating
@@ -1579,6 +1854,110 @@ export const container = <AccentColor extends number | null = number>(
 export const containerOf = (
   options: ContainerObjectOptions,
 ): Result.Result<ContainerComponent, ComponentValidationError> => buildContainerResult(options);
+
+/**
+ * Options for {@link collapsibleItemOf} and dynamic collapsible items.
+ */
+export interface CollapsibleItemOptions {
+  readonly label: string;
+  readonly description?: string;
+  readonly expanded?: boolean;
+  readonly components: ReadonlyArray<CollapsibleItemChildComponent>;
+}
+
+/**
+ * Compile-time bounded options for {@link collapsibleItem}.
+ */
+export interface BoundedCollapsibleItemOptions<
+  Items extends ReadonlyArray<CollapsibleItemChildComponent>,
+> {
+  readonly label: string;
+  readonly description?: string;
+  readonly expanded?: boolean;
+  readonly components: Items;
+}
+
+type AssertCollapsibleItemChildrenBrand<
+  Items extends ReadonlyArray<CollapsibleItemChildComponent>,
+  Target,
+> = number extends Items["length"]
+  ? BoundsErrorBrand<"Dynamic arrays are not statically bounded for collapsibleItem; use collapsibleItemOf for runtime validation">
+  : Items["length"] extends 0
+    ? BoundsErrorBrand<"Expected at least 1 component for collapsibleItem (got 0)">
+    : Target;
+
+/**
+ * Non-throwing constructor for a {@link CollapsibleItem}, validating label/description lengths
+ * and at least 1 child component.
+ *
+ * @see https://docs.discord.com/developers/components/reference#collapsible
+ */
+export const collapsibleItemOf = (
+  options: CollapsibleItemOptions,
+): Result.Result<CollapsibleItem, ComponentValidationError> =>
+  runComponentValidation(CollapsibleItem.makeEffect(options));
+
+/**
+ * Build a {@link CollapsibleItem} with a plain-text `label` (1–100 chars), optional
+ * `description` (1–100 chars), optional `expanded` state, and at least 1 child component.
+ *
+ * @throws {@link ComponentValidationError} synchronously if item validation fails.
+ * @see https://docs.discord.com/developers/components/reference#collapsible
+ */
+export const collapsibleItem = <const Items extends ReadonlyArray<CollapsibleItemChildComponent>>(
+  options: BoundedCollapsibleItemOptions<Items> &
+    AssertCollapsibleItemChildrenBrand<Items, BoundedCollapsibleItemOptions<Items>>,
+): CollapsibleItem => Result.getOrThrow(collapsibleItemOf(options));
+
+/**
+ * Options for {@link collapsibleOf} and dynamic collapsibles.
+ */
+export interface CollapsibleOptions {
+  readonly items: ReadonlyArray<CollapsibleItem>;
+  readonly id?: number;
+}
+
+/**
+ * Compile-time bounded options for {@link collapsible}.
+ */
+export interface BoundedCollapsibleOptions<Items extends ReadonlyArray<CollapsibleItem>> {
+  readonly items: Items;
+  readonly id?: number;
+}
+
+/**
+ * Non-throwing constructor for a Components V2 `Collapsible` (`type: 24`), validating 1 to 10 items.
+ *
+ * @see https://docs.discord.com/developers/components/reference#collapsible
+ */
+export const collapsibleOf = (
+  options: CollapsibleOptions,
+): Result.Result<CollapsibleComponent, ComponentValidationError> =>
+  runComponentValidation(
+    CollapsibleComponent.makeEffect({
+      type: ComponentType.enums.Collapsible,
+      ...options,
+    }),
+  );
+
+/**
+ * Build a Components V2 `Collapsible` (`type: 24`) with 1 to 10 expandable items (enforced at
+ * compile time). Requires `IS_COMPONENTS_V2`.
+ *
+ * @throws {@link ComponentValidationError} synchronously if item count is outside 1–10.
+ * @see https://docs.discord.com/developers/components/reference#collapsible
+ */
+export const collapsible = <const Items extends ReadonlyArray<CollapsibleItem>>(
+  options: BoundedCollapsibleOptions<Items> &
+    AssertTupleLengthBrand<
+      CollapsibleItem,
+      Items,
+      1,
+      10,
+      "collapsible",
+      BoundedCollapsibleOptions<Items>
+    >,
+): CollapsibleComponent => Result.getOrThrow(collapsibleOf(options));
 
 const setField =
   <K extends string, V>(key: K, value: V) =>
@@ -1610,7 +1989,7 @@ export const withSpoiler = (value = true) => setField("spoiler", value);
 export const withAccentColor =
   <AccentColor extends number | null>(color: AccentColor & ValidAccentColor<AccentColor>) =>
   <C extends { readonly accentColor?: number | null }>(component: C): C => {
-    unwrapValidation(runComponentValidation(AccentColorSchema.makeEffect(color)));
+    Result.getOrThrow(runComponentValidation(AccentColorSchema.makeEffect(color)));
 
     return setField<"accentColor", number | null>("accentColor", color)(component);
   };
@@ -1624,6 +2003,11 @@ export const withDivider = (divider = true) => setField("divider", divider);
  * Pipeable: return a copy of a separator with `spacing` set.
  */
 export const withSpacing = (spacing: SeparatorSpacing) => setField("spacing", spacing);
+
+/**
+ * Pipeable: return a copy of a thumbnail with `size` set.
+ */
+export const withThumbnailSize = (size: ThumbnailSize) => setField("size", size);
 
 /**
  * Pipeable: return a copy of a select or text input with a placeholder.
@@ -1644,12 +2028,12 @@ type AssertRowAddedChildren<Added extends ReadonlyArray<ActionRowChildComponent>
   number extends Added["length"]
     ? TupleBoundsError<"Dynamic arrays are not statically bounded for addRowComponents; use addRowComponentsOf for runtime validation">
     : Added["length"] extends 0
-      ? TupleBoundsError<"Expected at least 1 button for addRowComponents (got 0)">
-      : Added extends ReadonlyArray<ButtonComponent>
-        ? true extends ExceedsMax<ButtonComponent, Added, 5>
-          ? TupleBoundsError<`Expected at most 5 buttons for addRowComponents (got ${Added["length"]})`>
+      ? TupleBoundsError<"Expected at least 1 button or overflow menu for addRowComponents (got 0)">
+      : Added extends ReadonlyArray<ActionRowButtonLikeChild>
+        ? true extends ExceedsMax<ActionRowButtonLikeChild, Added, 5>
+          ? TupleBoundsError<`Expected at most 5 buttons or overflow menus for addRowComponents (got ${Added["length"]})`>
           : Added
-        : TupleBoundsError<"addRowComponents only accepts buttons (action rows with selects cannot hold additional components)">;
+        : TupleBoundsError<"addRowComponents only accepts buttons and overflow menus (action rows with selects cannot hold additional components)">;
 
 type AssertRowAppend<
   Existing extends ReadonlyArray<ActionRowChildComponent>,
@@ -1658,12 +2042,12 @@ type AssertRowAppend<
   ? BoundsErrorBrand<"Dynamic action rows are not statically bounded in addRowComponents; use addRowComponentsOf">
   : number extends Added["length"]
     ? BoundsErrorBrand<"Dynamic arrays are not statically bounded in addRowComponents; use addRowComponentsOf">
-    : Existing extends ReadonlyArray<ButtonComponent>
-      ? Added extends ReadonlyArray<ButtonComponent>
+    : Existing extends ReadonlyArray<ActionRowButtonLikeChild>
+      ? Added extends ReadonlyArray<ActionRowButtonLikeChild>
         ? true extends ExceedsMax<ActionRowChildComponent, readonly [...Existing, ...Added], 5>
-          ? BoundsErrorBrand<`Action row may contain at most 5 buttons (got ${(readonly [...Existing, ...Added])["length"] & number})`>
+          ? BoundsErrorBrand<`Action row may contain at most 5 buttons or overflow menus (got ${(readonly [...Existing, ...Added])["length"] & number})`>
           : BoundedActionRow<Existing>
-        : BoundsErrorBrand<"Cannot append non-button components to an action row">
+        : BoundsErrorBrand<"Cannot append select components to an action row">
       : BoundsErrorBrand<"Cannot append components to an action row that already contains a select menu">;
 
 const appendRowComponentsResult = (
@@ -1685,7 +2069,7 @@ export const addRowComponents =
   <Existing extends ReadonlyArray<ActionRowChildComponent>>(
     row: BoundedActionRow<Existing> & AssertRowAppend<Existing, Added>,
   ): BoundedActionRow<readonly [...Existing, ...Added]> =>
-    unwrapValidation(appendRowComponentsResult(row, children));
+    Result.getOrThrow(appendRowComponentsResult(row, children));
 
 /**
  * Pipeable: safely append dynamic child components to an {@link ActionRowComponent}.
@@ -1734,7 +2118,7 @@ export const addSectionTexts =
         BoundedSection<Existing>
       >,
   ): BoundedSection<readonly [...Existing, ...Added]> =>
-    unwrapValidation(appendSectionTextsResult(parent, texts));
+    Result.getOrThrow(appendSectionTextsResult(parent, texts));
 
 /**
  * Pipeable: safely append dynamic text blocks to a {@link SectionComponent}.
@@ -1773,7 +2157,7 @@ export const addMediaItems =
         BoundedMediaGallery<Existing>
       >,
   ): BoundedMediaGallery<readonly [...Existing, ...Added]> =>
-    unwrapValidation(appendMediaItemsResult(gallery, items));
+    Result.getOrThrow(appendMediaItemsResult(gallery, items));
 
 /**
  * Pipeable: safely append dynamic items to a {@link MediaGalleryComponent}.
@@ -1814,7 +2198,7 @@ export const addSelectOptions =
         BoundedStringSelect<Existing>
       >,
   ): BoundedStringSelect<readonly [...Existing, ...Added]> =>
-    unwrapValidation(appendSelectOptionsResult(select, options));
+    Result.getOrThrow(appendSelectOptionsResult(select, options));
 
 /**
  * Pipeable: safely append dynamic options to a {@link StringSelectComponent}.
@@ -1832,7 +2216,7 @@ export const addSelectOptionsOf =
  * @see https://discord.com/developers/docs/components/reference
  */
 export const build = (component: MessageComponent): MessageComponent =>
-  unwrapValidation(validateMessageComponent(component));
+  Result.getOrThrow(validateMessageComponent(component));
 
 /**
  * Validate and materialize a single {@link ModalComponent} tree via round-trip schema encode/decode.
@@ -1842,7 +2226,7 @@ export const build = (component: MessageComponent): MessageComponent =>
  * @see https://discord.com/developers/docs/components/reference
  */
 export const buildModalComponent = (component: ModalComponent): ModalComponent =>
-  unwrapValidation(validateModalComponent(component));
+  Result.getOrThrow(validateModalComponent(component));
 
 /**
  * Narrow helper: the optional description of a thumbnail or gallery item.
@@ -1882,6 +2266,7 @@ export const descriptionOf = (item: ThumbnailComponent | MediaGalleryItem): Opti
 export const Components = {
   actionRow,
   actionRowOf,
+  ButtonConstructorOptions,
   button,
   primaryButton,
   secondaryButton,
@@ -1889,6 +2274,19 @@ export const Components = {
   dangerButton,
   linkButton,
   premiumButton,
+  MenuActionItemConstructorOptions,
+  menuActionItem,
+  menuActionItemOf,
+  defaultMenuActionItem,
+  defaultMenuActionItemOf,
+  dangerMenuActionItem,
+  dangerMenuActionItemOf,
+  linkMenuActionItem,
+  linkMenuActionItemOf,
+  overflowMenuGroup,
+  overflowMenuGroupOf,
+  overflowMenu,
+  overflowMenuOf,
   componentEmoji,
   unicodeComponentEmoji,
   customComponentEmoji,
@@ -1917,6 +2315,8 @@ export const Components = {
   checkboxGroup,
   checkboxGroupOf,
   checkbox,
+  colorPicker,
+  colorPickerOf,
   label,
   unfurledMedia,
   attachmentMedia,
@@ -1933,6 +2333,10 @@ export const Components = {
   largeSeparator,
   container,
   containerOf,
+  collapsibleItem,
+  collapsibleItemOf,
+  collapsible,
+  collapsibleOf,
   withId,
   withDisabled,
   withRequired,
@@ -1940,6 +2344,7 @@ export const Components = {
   withAccentColor,
   withDivider,
   withSpacing,
+  withThumbnailSize,
   withPlaceholder,
   withMinValues,
   withMaxValues,

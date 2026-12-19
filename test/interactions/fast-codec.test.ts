@@ -1181,4 +1181,377 @@ describe("fast-codec negative equivalence and remaining encoder branches", () =>
       },
     });
   });
+
+  test("matches Schema decoding and encoding for Collapsible, OverflowMenu, MenuActionItem, Thumbnail size, and ColorPicker", async () => {
+    await assertDecodeEquivalent(
+      JSON.stringify({
+        id: "900000000000000026",
+        application_id: "920000000000000001",
+        type: 3,
+        token: "menu-action-token",
+        version: 1,
+        message: {
+          id: "500000000000000026",
+          channel_id: "400000000000000001",
+          author: sampleUserWire,
+          content: "",
+          timestamp: "2026-12-18T00:00:00.000Z",
+          edited_timestamp: null,
+          tts: false,
+          mention_everyone: false,
+          mentions: [],
+          mention_roles: [],
+          attachments: [],
+          embeds: [],
+          pinned: false,
+          type: 0,
+          flags: 32768,
+          components: [
+            {
+              type: 9,
+              components: [{ type: 10, content: "Preview" }],
+              accessory: {
+                type: 11,
+                size: 2,
+                media: { url: "https://cdn.discordapp.com/attachments/1/2/thumb.webp" },
+              },
+            },
+            {
+              type: 1,
+              components: [
+                { type: 2, style: 1, custom_id: "mute", label: "Mute" },
+                {
+                  type: 25,
+                  id: 10,
+                  groups: [
+                    {
+                      label: "Actions",
+                      components: [
+                        { type: 26, id: 11, custom_id: "kick", label: "Kick", style: 1 },
+                        {
+                          type: 26,
+                          id: 12,
+                          label: "Docs",
+                          style: 3,
+                          url: "https://docs.discord.com",
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              type: 24,
+              id: 20,
+              items: [
+                {
+                  label: "Details",
+                  description: "Extra info",
+                  expanded: true,
+                  components: [{ type: 10, content: "Expanded content" }],
+                },
+              ],
+            },
+          ],
+        },
+        data: {
+          custom_id: "kick",
+          component_type: 26,
+          id: 11,
+        },
+      }),
+    );
+
+    await assertDecodeEquivalent(
+      JSON.stringify({
+        id: "900000000000000028",
+        application_id: "920000000000000001",
+        type: 5,
+        token: "color-modal-token",
+        version: 1,
+        data: {
+          custom_id: "team_setup",
+          components: [
+            {
+              type: 18,
+              id: 1,
+              component: { type: 28, id: 2, custom_id: "accent", value: 0x57f287 },
+            },
+            {
+              type: 18,
+              id: 3,
+              component: { type: 28, id: 4, custom_id: "banner", value: null },
+            },
+          ],
+        },
+      }),
+    );
+
+    await assertEncodeEquivalent({
+      type: InteractionCallbackType.enums.ChannelMessageWithSource,
+      data: {
+        components: [
+          {
+            type: 9,
+            components: [{ type: 10, content: "Card" }],
+            accessory: {
+              type: 11,
+              size: 1,
+              media: { url: "https://cdn.discordapp.com/attachments/1/2/a.webp" },
+            },
+          },
+          {
+            type: 1,
+            components: [
+              {
+                type: 25,
+                groups: [
+                  {
+                    label: "More",
+                    components: [
+                      { type: 26, customId: "edit", label: "Edit", style: 1 },
+                      { type: 26, label: "Open", style: 3, url: "https://example.com" },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            type: 24,
+            items: [
+              {
+                label: "Changelog",
+                expanded: true,
+                components: [{ type: 10, content: "Notes" }],
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    await assertEncodeEquivalent({
+      type: InteractionCallbackType.enums.Modal,
+      data: {
+        customId: "team_setup",
+        title: "Team Setup",
+        components: [
+          {
+            type: 18,
+            id: 1,
+            label: "Accent color",
+            component: {
+              type: 28,
+              id: 2,
+              customId: "accent_color",
+              required: true,
+              default: 0x5865f2,
+            },
+          },
+        ],
+      },
+    });
+  });
+
+  test("rejects invalid Dec 2026 component bounds equivalently to Schema", async () => {
+    const makeComponentMsg = (components: ReadonlyArray<object>) =>
+      JSON.stringify({
+        id: "900000000000000029",
+        application_id: "920000000000000001",
+        type: 3,
+        token: "tok",
+        version: 1,
+        message: {
+          id: "930000000000000029",
+          channel_id: "940000000000000001",
+          author: { id: "950000000000000001", username: "bot", discriminator: "0000" },
+          content: "",
+          timestamp: "2026-12-18T00:00:00.000Z",
+          components,
+        },
+        data: { custom_id: "kick", component_type: 26 },
+      });
+
+    interface RawMenuActionItemFixture {
+      readonly type: number;
+      readonly style?: number;
+      readonly custom_id?: string;
+      readonly url?: string;
+      readonly label?: string;
+      readonly description?: string;
+    }
+
+    const wrapMenuActionItem = (item: RawMenuActionItemFixture) =>
+      makeComponentMsg([
+        {
+          type: 1,
+          components: [{ type: 25, groups: [{ components: [item] }] }],
+        },
+      ]);
+
+    const makeValidItem = (index: number) => ({
+      type: 26,
+      style: 1,
+      custom_id: `act_${index}`,
+      label: `Action ${index}`,
+    });
+
+    const makeColorModal = (value: number) =>
+      JSON.stringify({
+        id: "900000000000000030",
+        application_id: "920000000000000001",
+        type: 5,
+        token: "tok",
+        version: 1,
+        data: {
+          custom_id: "team_setup",
+          components: [
+            {
+              type: 18,
+              component: { type: 28, custom_id: "accent", value },
+            },
+          ],
+        },
+      });
+
+    const invalidPayloads: ReadonlyArray<string> = [
+      wrapMenuActionItem({ type: 26, style: 1, custom_id: "k", label: "" }),
+      wrapMenuActionItem({ type: 26, style: 1, custom_id: "k", label: "a".repeat(81) }),
+      wrapMenuActionItem({ type: 26, style: 1, custom_id: "k", label: "Kick", description: "" }),
+      wrapMenuActionItem({
+        type: 26,
+        style: 1,
+        custom_id: "k",
+        label: "Kick",
+        description: "a".repeat(101),
+      }),
+      wrapMenuActionItem({ type: 26, style: 1, custom_id: "", label: "Kick" }),
+      wrapMenuActionItem({ type: 26, style: 1, custom_id: "a".repeat(101), label: "Kick" }),
+      wrapMenuActionItem({
+        type: 26,
+        style: 3,
+        url: "https://example.com/" + "a".repeat(500),
+        label: "Docs",
+      }),
+      wrapMenuActionItem({ type: 26, style: 99, custom_id: "k", label: "Kick" }),
+      makeComponentMsg([
+        {
+          type: 1,
+          components: [{ type: 25, groups: [{ label: "", components: [makeValidItem(1)] }] }],
+        },
+      ]),
+      makeComponentMsg([
+        {
+          type: 1,
+          components: [
+            { type: 25, groups: [{ label: "a".repeat(81), components: [makeValidItem(1)] }] },
+          ],
+        },
+      ]),
+      makeComponentMsg([{ type: 1, components: [{ type: 25, groups: [{ components: [] }] }] }]),
+      makeComponentMsg([
+        {
+          type: 1,
+          components: [
+            {
+              type: 25,
+              groups: [{ components: Array.from({ length: 9 }, (_, i) => makeValidItem(i)) }],
+            },
+          ],
+        },
+      ]),
+      makeComponentMsg([{ type: 1, components: [{ type: 25, groups: [] }] }]),
+      makeComponentMsg([
+        {
+          type: 1,
+          components: [
+            {
+              type: 25,
+              groups: Array.from({ length: 9 }, (_, i) => ({ components: [makeValidItem(i)] })),
+            },
+          ],
+        },
+      ]),
+      makeComponentMsg([
+        {
+          type: 1,
+          components: [
+            {
+              type: 25,
+              groups: [
+                { components: Array.from({ length: 5 }, (_, i) => makeValidItem(i)) },
+                { components: Array.from({ length: 4 }, (_, i) => makeValidItem(i + 5)) },
+              ],
+            },
+          ],
+        },
+      ]),
+      makeComponentMsg([
+        { type: 24, items: [{ label: "", components: [{ type: 10, content: "Body" }] }] },
+      ]),
+      makeComponentMsg([
+        {
+          type: 24,
+          items: [{ label: "a".repeat(101), components: [{ type: 10, content: "Body" }] }],
+        },
+      ]),
+      makeComponentMsg([
+        {
+          type: 24,
+          items: [{ label: "Ok", description: "", components: [{ type: 10, content: "Body" }] }],
+        },
+      ]),
+      makeComponentMsg([
+        {
+          type: 24,
+          items: [
+            {
+              label: "Ok",
+              description: "a".repeat(101),
+              components: [{ type: 10, content: "Body" }],
+            },
+          ],
+        },
+      ]),
+      makeComponentMsg([{ type: 24, items: [{ label: "Empty", components: [] }] }]),
+      makeComponentMsg([{ type: 24, items: [] }]),
+      makeComponentMsg([
+        {
+          type: 24,
+          items: Array.from({ length: 11 }, (_, i) => ({
+            label: `Item ${i}`,
+            components: [{ type: 10, content: "Body" }],
+          })),
+        },
+      ]),
+      makeComponentMsg([
+        {
+          type: 9,
+          components: [{ type: 10, content: "Card" }],
+          accessory: {
+            type: 11,
+            size: 5,
+            media: { url: "https://cdn.discordapp.com/attachments/1/2/a.webp" },
+          },
+        },
+      ]),
+      makeComponentMsg([
+        {
+          type: 9,
+          components: [{ type: 10, content: "Card" }],
+          accessory: {
+            type: 11,
+            size: -1,
+            media: { url: "https://cdn.discordapp.com/attachments/1/2/a.webp" },
+          },
+        },
+      ]),
+      makeColorModal(-1),
+      makeColorModal(0x1000000),
+    ];
+
+    await Promise.all(invalidPayloads.map(assertDecodeRejectsEquivalently));
+  });
 });

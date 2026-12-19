@@ -3,6 +3,8 @@ title: Discord Embed, Modal & Components V2 Builders
 description: Module reference for effecord/builders — compile-time bounded EmbedBuilder, Discord Components V2, MessageBuilder, and ModalBuilder.
 ---
 
+import { Tabs, TabItem } from "@astrojs/starlight/components";
+
 **Subpath:** `effecord/builders`
 
 All effecord builders are **immutable** and enforce Discord's structural limits at **compile time** for static tuples and literals, while offering `Result` / `Effect` constructors for dynamic runtime inputs.
@@ -21,8 +23,8 @@ const embed = EmbedBuilder.make({
   description: "Worker rolled out across all edge regions.",
   color: "#57f287",
 })
-  .addField({ name: "Version", value: "v0.1.0", inline: true })
-  .addField({ name: "Region", value: "Global", inline: true })
+  .field({ name: "Version", value: "v0.4.0", inline: true })
+  .field({ name: "Region", value: "Global", inline: true })
   .timestamp(new Date());
 ```
 
@@ -30,20 +32,587 @@ const embed = EmbedBuilder.make({
 
 effecord supports both classic **V1 components** and **Discord Components V2** layout primitives, exported individually and under the `Components` namespace:
 
-- **Buttons:** `button`, `primaryButton`, `secondaryButton`, `successButton`, `dangerButton`, `linkButton`, `premiumButton`
+- **Buttons:** `primaryButton`, `secondaryButton`, `successButton`, `dangerButton`, `linkButton`, `premiumButton`, or `button(ButtonConstructorOptions.Primary({ ... }))` (`Data.TaggedEnum` variants: `Primary`, `Secondary`, `Success`, `Danger`, `Link`, `Premium`)
 - **Selects:** `stringSelect`, `userSelect`, `roleSelect`, `mentionableSelect`, `channelSelect`, `selectOption`, `userDefaultValue`, `roleDefaultValue`, `channelDefaultValue`
-- **Action Rows:** `actionRow({ components: [...], id? })` (compile-time bounds: `1..5` buttons, or `1` select; prevents mixing selects and buttons)
+- **Action Rows:** `actionRow({ components: [...], id? })` (compile-time bounds: `1..5` buttons/overflow menus combined, or `1` select; prevents mixing selects and buttons/overflow menus)
+- **Overflow Menus & Menu Action Items:** `overflowMenu({ groups: [...], id? })`, `overflowMenuGroup({ label?, components: [...] })`, & `defaultMenuActionItem` / `dangerMenuActionItem` / `linkMenuActionItem` / `menuActionItem(MenuActionItemConstructorOptions.Default({ ... }))` (plus non-throwing `*Of` counterparts) — `1..8` groups with up to `8` total menu action items across all groups.
 - **Components V2 Layouts:**
   - `container({ components: [...], accentColor?: number | null, spoiler?, id? })` — `accentColor` takes a **24-bit integer** (`0..0xffffff` or `null`, e.g. `0x57f287`), **NOT** a `#RRGGBB` hex string (unlike `EmbedBuilder`).
-  - `section({ accessory, components: [...], id? })` — button or `thumbnail` `accessory` plus `1..3` `textDisplay` items or strings.
-  - `thumbnail(url)` / `thumbnail({ media: string | UnfurledMediaItem, description?, spoiler?, id? })` — pass either a URL string directly or an object whose key is `media` (**never** `url`).
+  - `section({ accessory, components: [...], id? })` — button, `thumbnail`, or `overflowMenu` `accessory` plus `1..3` `textDisplay` items or strings.
+  - `thumbnail(url)` / `thumbnail({ media: string | UnfurledMediaItem, description?, spoiler?, size?, id? })` — pass either a URL string directly or an object whose key is `media` (**never** `url`); optional `size` accepts `ThumbnailSize` (`0..4`).
+  - `collapsible({ items: [...], id? })` & `collapsibleItem({ label, description?, expanded?, components: [...] })` — `1..10` collapsible sections (allowed top-level or inside `container`; cannot nest inside another `collapsible`).
   - `textDisplay(content)`, `mediaGallery({ items: [...], id? })`, `mediaGalleryItem`, `file`, `separator()` / `smallSeparator()` / `largeSeparator()` (0-arg or optional options), `unfurledMedia`, `attachmentMedia`
-- **Modal Inputs & V2 Form Controls:** `label`, `textInput`, `shortTextInput`, `paragraphTextInput`, `radioGroup`, `radioOption`, `checkboxGroup`, `checkboxOption`, `checkbox`, `fileUpload`
-- **Pipeable modifiers:** `withId`, `withDisabled`, `withRequired`, `withSpoiler`, `withAccentColor`, `withDivider`, `withSpacing`, `withPlaceholder`, `withMinValues`, `withMaxValues`
+- **Modal Inputs & V2 Form Controls:** `label`, `textInput`, `shortTextInput`, `paragraphTextInput`, `radioGroup`, `radioOption`, `checkboxGroup`, `checkboxOption`, `checkbox`, `fileUpload`, `colorPicker` (24-bit RGB `default?: 0..0xffffff`, read on submit via `ctx.fields.getColor(customId)`)
+- **Pipeable modifiers:** `withId`, `withDisabled`, `withRequired`, `withSpoiler`, `withAccentColor`, `withThumbnailSize`, `withDivider`, `withSpacing`, `withPlaceholder`, `withMinValues`, `withMaxValues`
 
-### Components V2 Example
+### Buttons
 
-Always enable `.componentsV2()` on `MessageBuilder` when sending Components V2 layouts. Interactive select menus inside a `container` are wrapped in `actionRow`, and `Component.select(...)` handlers must return an `Effect` (e.g. `Effect.succeed(InteractionResponse.updateMessage(...))`). Because `Component.select` handles all select types (string and entity selects), `ctx.data.values[0]` is typed as `string | Snowflake | undefined`—narrow with `typeof raw === "string"` before passing it to a `string` parameter:
+Use named helpers for the most concise call sites, or `button(...)` with `ButtonConstructorOptions` (`Data.TaggedEnum`) when constructing buttons dynamically from a discriminated variant.
+
+<Tabs>
+  <TabItem label="Named Helpers">
+    ```ts
+    import { Schema } from "effect";
+    import {
+      customComponentEmoji,
+      dangerButton,
+      linkButton,
+      premiumButton,
+      primaryButton,
+      secondaryButton,
+      successButton,
+    } from "effecord/builders";
+    import { EmojiId } from "effecord/model/emoji";
+    import { SkuId } from "effecord/model/user";
+
+    const approve = primaryButton({ customId: "ticket:approve", label: "Approve", emoji: "✅" });
+    const details = secondaryButton({ customId: "ticket:details", label: "Details" });
+    const deploy = successButton({
+      customId: "deploy:confirm",
+      label: "Deploy",
+      emoji: customComponentEmoji(Schema.decodeSync(EmojiId)("123456789012345678"), {
+        name: "rocket",
+      }),
+    });
+    const revoke = dangerButton({ customId: "key:revoke", label: "Revoke", disabled: true });
+    const docs = linkButton({ url: "https://darkiee12.github.io/effecord/", label: "Docs" });
+    const upgrade = premiumButton({ skuId: Schema.decodeSync(SkuId)("999999999999999999") });
+    ```
+  </TabItem>
+  <TabItem label="Tagged Enum (button)">
+    ```ts
+    import { Schema } from "effect";
+    import { ButtonConstructorOptions, button } from "effecord/builders";
+    import { SkuId } from "effecord/model/user";
+
+    const primary = button(
+      ButtonConstructorOptions.Primary({ customId: "confirm", label: "Confirm" }),
+    );
+    const danger = button(
+      ButtonConstructorOptions.Danger({ customId: "delete", label: "Delete", emoji: "🗑️" }),
+    );
+    const link = button(
+      ButtonConstructorOptions.Link({ url: "https://docs.discord.com", label: "Discord Docs" }),
+    );
+    const premium = button(
+      ButtonConstructorOptions.Premium({ skuId: Schema.decodeSync(SkuId)("999999999999999999") }),
+    );
+    ```
+  </TabItem>
+</Tabs>
+
+### Select Menus
+
+<Tabs>
+  <TabItem label="String Select">
+    ```ts
+    import { selectOption, stringSelect, stringSelectOf } from "effecord/builders";
+
+    const regionSelect = stringSelect({
+      customId: "deploy:region",
+      placeholder: "Choose target regions",
+      minValues: 1,
+      maxValues: 2,
+      options: [
+        selectOption({
+          label: "US East",
+          value: "us-east",
+          description: "Virginia edge cluster",
+          emoji: "🇺🇸",
+          default: true,
+        }),
+        selectOption({
+          label: "EU West",
+          value: "eu-west",
+          description: "Frankfurt edge cluster",
+          emoji: "🇪🇺",
+        }),
+      ],
+    });
+
+    // Dynamic arrays (1..25 options) return Result<StringSelectComponent, ComponentValidationError>
+    const dynamicSelect = stringSelectOf({
+      customId: "deploy:tags",
+      options: ["stable", "canary"].map((tag) => selectOption({ label: tag, value: tag })),
+    });
+    ```
+  </TabItem>
+  <TabItem label="User / Role / Mentionable">
+    ```ts
+    import { Schema } from "effect";
+    import {
+      mentionableSelect,
+      roleDefaultValue,
+      roleSelect,
+      userDefaultValue,
+      userSelect,
+    } from "effecord/builders";
+    import { RoleId } from "effecord/model/role";
+    import { UserId } from "effecord/model/user";
+
+    const reviewer = userSelect({
+      customId: "pr:reviewer",
+      placeholder: "Assign reviewers",
+      maxValues: 3,
+      defaultValues: [userDefaultValue(Schema.decodeSync(UserId)("100000000000000001"))],
+    });
+
+    const pingRoles = roleSelect({
+      customId: "alert:roles",
+      defaultValues: [roleDefaultValue(Schema.decodeSync(RoleId)("200000000000000001"))],
+    });
+
+    const targets = mentionableSelect({
+      customId: "incident:notify",
+      placeholder: "Notify users or roles",
+    });
+    ```
+  </TabItem>
+  <TabItem label="Channel Select">
+    ```ts
+    import { Schema } from "effect";
+    import { channelDefaultValue, channelSelect } from "effecord/builders";
+    import { ChannelId, KnownChannelType } from "effecord/model/channel";
+
+    const logChannel = channelSelect({
+      customId: "audit:channel",
+      placeholder: "Pick a text or announcement channel",
+      channelTypes: [KnownChannelType.enums.GuildText, KnownChannelType.enums.GuildAnnouncement],
+      defaultValues: [channelDefaultValue(Schema.decodeSync(ChannelId)("300000000000000001"))],
+    });
+    ```
+  </TabItem>
+</Tabs>
+
+### Action Rows
+
+Action rows accept either `1..5` buttons and/or overflow menus combined, or `1` select menu—enforced at compile time for static tuples and via `actionRowOf` for runtime arrays.
+
+<Tabs>
+  <TabItem label="Buttons & Overflow Menus">
+    ```ts
+    import { pipe } from "effect";
+    import {
+      actionRow,
+      addRowComponents,
+      defaultMenuActionItem,
+      overflowMenu,
+      overflowMenuGroup,
+      primaryButton,
+    } from "effecord/builders";
+
+    const moreActions = overflowMenu({
+      groups: [
+        overflowMenuGroup({
+          components: [defaultMenuActionItem({ customId: "ticket:archive", label: "Archive" })],
+        }),
+      ],
+    });
+
+    const row = pipe(
+      actionRow({
+        components: [primaryButton({ customId: "ticket:claim", label: "Claim" })],
+      }),
+      addRowComponents(moreActions),
+    );
+    ```
+  </TabItem>
+  <TabItem label="Select Row & Dynamic (actionRowOf)">
+    ```ts
+    import { Result } from "effect";
+    import { actionRow, actionRowOf, primaryButton, selectOption, stringSelect } from "effecord/builders";
+
+    const selectRow = actionRow({
+      components: [
+        stringSelect({
+          customId: "priority",
+          options: [selectOption({ label: "High", value: "high" })],
+        }),
+      ],
+    });
+
+    const buttons = ["Retry", "Inspect"].map((label, i) =>
+      primaryButton({ customId: `act:${i}`, label }),
+    );
+    const dynamicRow = actionRowOf({ components: buttons });
+
+    if (Result.isSuccess(dynamicRow)) {
+      // dynamicRow.success is ActionRowComponent
+    }
+    ```
+  </TabItem>
+</Tabs>
+
+### Overflow Menus & Menu Action Items
+
+An `overflowMenu` contains `1..8` `overflowMenuGroup` entries with at most **8 total** `menuActionItem`s across all groups. Place it inside an `actionRow` (sharing the 5-item cap with buttons) or as a `section` `accessory`.
+
+<Tabs>
+  <TabItem label="Named Helpers">
+    ```ts
+    import {
+      dangerMenuActionItem,
+      defaultMenuActionItem,
+      linkMenuActionItem,
+      overflowMenu,
+      overflowMenuGroup,
+    } from "effecord/builders";
+
+    const modMenu = overflowMenu({
+      id: 10,
+      groups: [
+        overflowMenuGroup({
+          label: "Moderation",
+          components: [
+            defaultMenuActionItem({ customId: "mod:warn", label: "Warn", emoji: "⚠️" }),
+            dangerMenuActionItem({
+              customId: "mod:ban",
+              label: "Ban",
+              description: "Permanently ban user from this server",
+            }),
+          ],
+        }),
+        overflowMenuGroup({
+          components: [
+            linkMenuActionItem({
+              url: "https://docs.discord.com",
+              label: "View Audit Guide",
+            }),
+          ],
+        }),
+      ],
+    });
+    ```
+  </TabItem>
+  <TabItem label="Tagged Enum & Non-Throwing (*Of)">
+    ```ts
+    import { Result } from "effect";
+    import {
+      MenuActionItemConstructorOptions,
+      menuActionItem,
+      menuActionItemOf,
+      overflowMenuGroupOf,
+      overflowMenuOf,
+    } from "effecord/builders";
+
+    const warn = menuActionItem(
+      MenuActionItemConstructorOptions.Default({ customId: "mod:warn", label: "Warn" }),
+    );
+    const ban = menuActionItem(
+      MenuActionItemConstructorOptions.Danger({ customId: "mod:ban", label: "Ban" }),
+    );
+    const help = menuActionItem(
+      MenuActionItemConstructorOptions.Link({ url: "https://docs.discord.com", label: "Help" }),
+    );
+
+    // Non-throwing *Of counterparts return Result<T, ComponentValidationError>
+    const maybeItem = menuActionItemOf(
+      MenuActionItemConstructorOptions.Default({ customId: "mod:mute", label: "Mute" }),
+    );
+    const maybeGroup = overflowMenuGroupOf({ label: "Actions", components: [warn, ban, help] });
+    const maybeMenu = Result.isSuccess(maybeGroup)
+      ? overflowMenuOf({ groups: [maybeGroup.success] })
+      : maybeGroup;
+    ```
+  </TabItem>
+  <TabItem label="Section Accessory & Routing">
+    ```ts
+    import { Effect } from "effect";
+    import {
+      defaultMenuActionItem,
+      overflowMenu,
+      overflowMenuGroup,
+      section,
+    } from "effecord/builders";
+    import { Component, InteractionResponse } from "effecord/interactions";
+
+    const memberRow = section({
+      components: ["**@alice**", "Joined 3 days ago"],
+      accessory: overflowMenu({
+        groups: [
+          overflowMenuGroup({
+            components: [defaultMenuActionItem({ customId: "mod:kick:alice", label: "Kick" })],
+          }),
+        ],
+      }),
+    });
+
+    const kickHandler = Component.menuActionItem(
+      (id) => id.startsWith("mod:kick:"),
+      (ctx) =>
+        Effect.succeed(
+          InteractionResponse.ephemeral(`Action triggered: \`${ctx.data.customId}\``),
+        ),
+    );
+    ```
+  </TabItem>
+</Tabs>
+
+### Components V2 Layouts & Media
+
+Always enable `.componentsV2()` on `MessageBuilder` when sending Components V2 layouts.
+
+<Tabs>
+  <TabItem label="Section & Thumbnail">
+    ```ts
+    import { pipe } from "effect";
+    import {
+      primaryButton,
+      section,
+      textDisplay,
+      thumbnail,
+      withThumbnailSize,
+    } from "effecord/builders";
+    import { ThumbnailSize } from "effecord/model/message";
+
+    // Bare URL string or object with `media` (never `url`) + optional ThumbnailSize (0..4)
+    const compactThumb = thumbnail("https://cdn.discordapp.com/embed/avatars/0.png");
+    const largeThumb = pipe(
+      thumbnail({
+        media: "https://cdn.discordapp.com/embed/avatars/1.png",
+        description: "Release cover",
+        size: ThumbnailSize.enums.MediumResponsive,
+      }),
+      withThumbnailSize(ThumbnailSize.enums.Large),
+    );
+
+    const cardHeader = section({
+      accessory: largeThumb,
+      components: [textDisplay("## Release v0.4.0"), "All edge checks are green."],
+    });
+
+    const actionHeader = section({
+      accessory: primaryButton({ customId: "changelog:ack", label: "Acknowledge" }),
+      components: ["Review the latest rollout notes."],
+    });
+    ```
+  </TabItem>
+  <TabItem label="Collapsible">
+    ```ts
+    import {
+      actionRow,
+      collapsible,
+      collapsibleItem,
+      container,
+      primaryButton,
+      textDisplay,
+    } from "effecord/builders";
+
+    // 1..10 items; allowed top-level or inside container (cannot nest collapsible inside collapsible)
+    const changelog = collapsible({
+      items: [
+        collapsibleItem({
+          label: "New Features",
+          description: "Highlights from this release",
+          expanded: true,
+          components: [
+            textDisplay("- Overflow Menus & Collapsibles\n- Modal Color Pickers"),
+            actionRow({
+              components: [primaryButton({ customId: "notes:more", label: "Read More" })],
+            }),
+          ],
+        }),
+        collapsibleItem({
+          label: "Bug Fixes",
+          components: [textDisplay("- Fixed gateway zstd stream flush directive")],
+        }),
+      ],
+    });
+
+    const wrappedChangelog = container({
+      accentColor: 0x5865f2,
+      components: [changelog],
+    });
+    ```
+  </TabItem>
+  <TabItem label="Container">
+    ```ts
+    import {
+      actionRow,
+      container,
+      largeSeparator,
+      linkButton,
+      section,
+      smallSeparator,
+      textDisplay,
+      thumbnail,
+    } from "effecord/builders";
+
+    const statusCard = container({
+      accentColor: 0x57f287,
+      spoiler: false,
+      components: [
+        section({
+          accessory: thumbnail("https://cdn.discordapp.com/embed/avatars/0.png"),
+          components: [textDisplay("## Edge Status"), "All workers healthy."],
+        }),
+        smallSeparator({ divider: true }),
+        textDisplay("Latency: **18ms p95**"),
+        largeSeparator({ divider: false }),
+        actionRow({
+          components: [linkButton({ url: "https://status.example.com", label: "Live Dashboard" })],
+        }),
+      ],
+    });
+    ```
+  </TabItem>
+  <TabItem label="Media Gallery & File">
+    ```ts
+    import {
+      attachmentMedia,
+      file,
+      mediaGallery,
+      mediaGalleryItem,
+      unfurledMedia,
+    } from "effecord/builders";
+
+    const gallery = mediaGallery({
+      items: [
+        mediaGalleryItem("https://cdn.discordapp.com/embed/avatars/0.png"),
+        mediaGalleryItem({
+          media: unfurledMedia("https://cdn.discordapp.com/embed/avatars/1.png"),
+          description: "Benchmark comparison",
+          spoiler: true,
+        }),
+        mediaGalleryItem({
+          media: attachmentMedia("chart.png"),
+          description: "Attached latency histogram",
+        }),
+      ],
+    });
+
+    const reportFile = file({
+      file: attachmentMedia("incident-report.pdf"),
+      spoiler: false,
+    });
+    ```
+  </TabItem>
+</Tabs>
+
+### Modal Inputs & V2 Form Controls
+
+Wrap V2 modal inputs (`shortTextInput`, `paragraphTextInput`, `colorPicker`, `radioGroup`, `checkboxGroup`, `checkbox`, `fileUpload`, or selects) inside `label({ label, description?, component })` when building modals with `ModalBuilder.make(...).label(...)` or `Components.label(...)`.
+
+<Tabs>
+  <TabItem label="Text Input">
+    ```ts
+    import { label, paragraphTextInput, shortTextInput } from "effecord/builders";
+
+    const titleField = label({
+      label: "Title",
+      description: "One-line summary of the issue",
+      component: shortTextInput({
+        customId: "issue:title",
+        placeholder: "Gateway reconnect loop",
+        minLength: 5,
+        maxLength: 100,
+        required: true,
+      }),
+    });
+
+    const bodyField = label({
+      label: "Details",
+      component: paragraphTextInput({
+        customId: "issue:body",
+        placeholder: "Steps to reproduce...",
+        required: true,
+      }),
+    });
+    ```
+  </TabItem>
+  <TabItem label="Color Picker">
+    ```ts
+    import { Option } from "effect";
+    import { colorPicker, colorPickerOf, label } from "effecord/builders";
+    import { Modal, InteractionResponse } from "effecord/interactions";
+    import { Effect } from "effect";
+
+    // Default color is a 24-bit integer (0..0xffffff), checked at compile time for literals
+    const accentField = label({
+      label: "Team Accent Color",
+      component: colorPicker({
+        customId: "team:color",
+        default: 0x5865f2,
+        required: true,
+      }),
+    });
+
+    // Dynamic default values use colorPickerOf -> Result<ColorPickerComponent, ComponentValidationError>
+    const dynamicPicker = colorPickerOf({ customId: "team:secondary", default: 0x000000 });
+
+    // On submit, ctx.fields.getColor(customId) returns Option<number> (0 black -> Option.some(0))
+    const handleTeamModal = Modal.submit("team:setup", (ctx) => {
+      const hex = Option.match(ctx.fields.getColor("team:color"), {
+        onNone: () => "unset",
+        onSome: (rgb) => `#${rgb.toString(16).padStart(6, "0")}`,
+      });
+      return Effect.succeed(InteractionResponse.ephemeral(`Saved color: **${hex}**`));
+    });
+    ```
+  </TabItem>
+  <TabItem label="Radio & Checkbox">
+    ```ts
+    import {
+      checkbox,
+      checkboxGroup,
+      checkboxOption,
+      label,
+      radioGroup,
+      radioOption,
+    } from "effecord/builders";
+
+    const severity = label({
+      label: "Severity",
+      component: radioGroup({
+        customId: "incident:severity",
+        required: true,
+        options: [
+          radioOption({ label: "SEV-1 (Outage)", value: "sev1", description: "Immediate page" }),
+          radioOption({ label: "SEV-2 (Degraded)", value: "sev2", default: true }),
+        ],
+      }),
+    });
+
+    const regions = label({
+      label: "Affected Regions",
+      component: checkboxGroup({
+        customId: "incident:regions",
+        minValues: 1,
+        maxValues: 2,
+        options: [
+          checkboxOption({ label: "US", value: "us" }),
+          checkboxOption({ label: "EU", value: "eu" }),
+        ],
+      }),
+    });
+
+    const notifyStatusPage = label({
+      label: "Publish to status page",
+      component: checkbox({ customId: "incident:public", default: false }),
+    });
+    ```
+  </TabItem>
+  <TabItem label="File Upload">
+    ```ts
+    import { fileUpload, label } from "effecord/builders";
+
+    const logsField = label({
+      label: "Attach Logs",
+      description: "Upload up to 3 log files",
+      component: fileUpload({
+        customId: "incident:logs",
+        minValues: 1,
+        maxValues: 3,
+        required: false,
+      }),
+    });
+    ```
+  </TabItem>
+</Tabs>
+
+### Components V2 End-to-End Card Example
+
+Interactive select menus inside a `container` are wrapped in `actionRow`, and `Component.select(...)` handlers must return an `Effect` (e.g. `Effect.succeed(InteractionResponse.updateMessage(...))`). Because `Component.select` handles all select types (string and entity selects), `ctx.data.values[0]` is typed as `string | Snowflake | undefined`—narrow with `typeof raw === "string"` before passing it to a `string` parameter:
 
 ```ts
 import { Effect } from "effect";
@@ -98,12 +667,38 @@ const ticketStatusSelect = Component.select("ticket:status", (ctx) => {
 });
 ```
 
-### Dynamic `*Of` Variants
+### Dynamic `*Of` Variants & Pipeable Modifiers
 
-When building components from runtime arrays (where TypeScript cannot prove tuple length statically), use the `*Of` constructors which return `Result<Component, ComponentValidationError>`:
+When building components from runtime arrays or unvalidated inputs (where TypeScript cannot prove tuple length or literal bounds statically), use the non-throwing `*Of` constructors which return `Result.Result<Component, ComponentValidationError>`:
 
-- `actionRowOf`, `sectionOf`, `mediaGalleryOf`, `stringSelectOf`, `radioGroupOf`, `checkboxGroupOf`, `fileUploadOf`, `containerOf`
-- `addRowComponentsOf`, `addSectionTextsOf`, `addMediaItemsOf`, `addSelectOptionsOf`
+- **Constructors:** `menuActionItemOf`, `defaultMenuActionItemOf`, `dangerMenuActionItemOf`, `linkMenuActionItemOf`, `overflowMenuGroupOf`, `overflowMenuOf`, `actionRowOf`, `sectionOf`, `mediaGalleryOf`, `stringSelectOf`, `radioGroupOf`, `checkboxGroupOf`, `fileUploadOf`, `colorPickerOf`, `collapsibleItemOf`, `collapsibleOf`, `containerOf`
+- **Modifiers:** `addRowComponentsOf`, `addSectionTextsOf`, `addMediaItemsOf`, `addSelectOptionsOf`
+
+```ts
+import { Effect, pipe, Result } from "effect";
+import {
+  container,
+  primaryButton,
+  textDisplay,
+  withAccentColor,
+  withDisabled,
+  withSpoiler,
+} from "effecord/builders";
+
+const disabledBtn = pipe(
+  primaryButton({ customId: "submit", label: "Submitted" }),
+  withDisabled(true),
+);
+
+const spoilerBox = pipe(
+  container({ components: [textDisplay("Secret rollout details")] }),
+  withAccentColor(0xfee75c),
+  withSpoiler(true),
+);
+
+// Lift any *Of Result directly into an Effect pipeline
+const buildEffect = (result: Result.Result<typeof spoilerBox, unknown>) => Effect.fromResult(result);
+```
 
 ## `MessageBuilder`
 
@@ -183,7 +778,7 @@ export const router = InteractionRouter.make({
 - **`container` `accentColor` takes a 24-bit integer only:** Pass `accentColor: 0x57f287` (`0..0xffffff` or `null`), never a `#RRGGBB` hex string (unlike `EmbedBuilder.make({ color: "#57f287" })`).
 - **`thumbnail` accepts a `string` or `{ media }`, never `{ url }`:** Use `thumbnail("https://...")` or `thumbnail({ media: "https://...", description: "..." })`; passing `{ url: "..." }` is a type error.
 - **`Component.select` handlers must return an `Effect`:** Always wrap synchronous responses in `Effect.succeed(InteractionResponse.updateMessage(...))` (never return a bare `InteractionResponse`).
-- **No `Component.v2Button` or `{ actionRow }` object wrapper:** Import `actionRow` and `primaryButton` (or `secondaryButton` / `successButton` / `dangerButton`) from `effecord/builders`. `Component` in `effecord/interactions` only registers interaction routes (`Component.button`, `Component.select`).
+- **No `Component.v2Button` or `{ actionRow }` object wrapper:** Import `actionRow` and `primaryButton` (or `secondaryButton` / `successButton` / `dangerButton`) from `effecord/builders`. `Component` in `effecord/interactions` only registers interaction routes (`Component.button`, `Component.select`, `Component.menuActionItem`).
 - **No `deferAnd` or `DiscordRest` needed for direct modal replies:** When replying immediately inside `Modal.submit`, return `Effect.succeed(InteractionResponse.ephemeral(...))` (or `.reply(...)`) directly. Only use `InteractionResponse.deferAnd` + `InteractionFollowup` when you need async work beyond Discord's 3-second ACK window.
 - **`ctx.fields.getText(customId)` returns `Option.Option<string>`:** Always unwrap it (e.g. with `Option.getOrElse`) before interpolating into a reply.
 

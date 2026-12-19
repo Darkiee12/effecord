@@ -59,6 +59,7 @@ import { GuildId, type GuildMember } from "#model/guild";
 import {
   type ApplicationCommandInteractionData,
   type ButtonComponentInteractionData,
+  type MenuActionItemComponentInteractionData,
   type ChatInputCommandInteractionData,
   Interaction,
   InteractionCallbackType,
@@ -577,6 +578,14 @@ describe("Command context narrowing and router dispatch", () => {
             data: { content: `clicked:${ctx.data.customId}` },
           });
         }),
+        Component.menuActionItem("mod:kick", (ctx) => {
+          expectTypeOf(ctx.data).toEqualTypeOf<MenuActionItemComponentInteractionData>();
+
+          return Effect.succeed({
+            type: InteractionCallbackType.enums.UpdateMessage,
+            data: { content: `menu:${ctx.data.customId}:${ctx.data.id ?? 0}` },
+          });
+        }),
         Component.select(
           (id) => id.startsWith("role:"),
           (ctx) => {
@@ -621,6 +630,15 @@ describe("Command context narrowing and router dispatch", () => {
       ],
     });
 
+    const menuRes = await Effect.runPromise(
+      router.dispatch(
+        decodeInteraction({
+          ...buttonWire("mod:kick"),
+          data: { custom_id: "mod:kick", component_type: 26, id: 7 },
+        }),
+      ),
+    );
+
     const btnRes = await Effect.runPromise(
       router.dispatch(decodeInteraction(buttonWire("confirm"))),
     );
@@ -647,7 +665,7 @@ describe("Command context narrowing and router dispatch", () => {
         .pipe(Effect.flip),
     );
 
-    const unmatchedUnknownComponent = await Effect.runPromise(
+    const unmatchedMenuAction = await Effect.runPromise(
       router
         .dispatch(
           decodeInteraction({
@@ -658,6 +676,22 @@ describe("Command context narrowing and router dispatch", () => {
         .pipe(Effect.flip),
     );
 
+    const unmatchedUnknownComponent = await Effect.runPromise(
+      router
+        .dispatch(
+          decodeInteraction({
+            ...buttonWire("role:should-not-match-select"),
+            data: { custom_id: "role:should-not-match-select", component_type: 99 },
+          }),
+        )
+        .pipe(Effect.flip),
+    );
+
+    expect(menuRes).toEqual({
+      type: InteractionCallbackType.enums.UpdateMessage,
+      data: { content: "menu:mod:kick:7" },
+    });
+    expect(unmatchedMenuAction).toBeInstanceOf(InteractionNotFoundError);
     expect(btnRes).toEqual({
       type: InteractionCallbackType.enums.UpdateMessage,
       data: { content: "clicked:confirm" },
