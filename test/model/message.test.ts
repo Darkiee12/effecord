@@ -400,7 +400,7 @@ describe("message object", () => {
           },
         },
         {
-          type: 24,
+          type: 99,
           id: 2,
           experimental_flag: true,
         },
@@ -418,7 +418,7 @@ describe("message object", () => {
       throw new Error("Expected UnknownComponent");
     }
 
-    expect(Number(unknownComp.rawType)).toBe(24);
+    expect(Number(unknownComp.rawType)).toBe(99);
     expect(unknownComp.raw["experimental_flag"]).toBe(true);
     expect(Schema.encodeSync(Message)(restMsg)).toEqual(checkpointMessageWire);
 

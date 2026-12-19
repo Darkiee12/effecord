@@ -41,6 +41,7 @@ export interface ModalFields {
   readonly getRadio: (customId: string) => Option.Option<string>;
   readonly getCheckboxGroup: (customId: string) => Option.Option<ReadonlyArray<string>>;
   readonly getCheckbox: (customId: string) => Option.Option<boolean>;
+  readonly getColor: (customId: string) => Option.Option<number>;
 }
 
 const isComponentList = (
@@ -132,6 +133,11 @@ const matchCheckbox = Match.type<KnownModalSubmitLabelChildComponent>().pipe(
   Match.orElse(() => Option.none()),
 );
 
+const matchColor = Match.type<KnownModalSubmitLabelChildComponent>().pipe(
+  Match.when({ type: ComponentType.enums.ColorPicker }, (c) => Option.fromNullOr(c.value)),
+  Match.orElse(() => Option.none()),
+);
+
 const makeExtractor =
   <A>(
     byId: HashMap.HashMap<string, ModalSubmitLabelChildComponent>,
@@ -159,6 +165,7 @@ const from = (source: ModalFieldsSource): ModalFields => {
     getRadio: makeExtractor(byId, matchRadio),
     getCheckboxGroup: makeExtractor(byId, matchCheckboxGroup),
     getCheckbox: makeExtractor(byId, matchCheckbox),
+    getColor: makeExtractor(byId, matchColor),
   };
 };
 

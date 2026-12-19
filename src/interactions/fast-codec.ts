@@ -97,6 +97,7 @@ import type {
   InteractionContextType,
   InteractionId,
   MessageComponentInteraction,
+  MenuActionItemComponentInteractionData,
   MessageComponentInteractionData,
   ModalSubmitComponent,
   ModalSubmitInteraction,
@@ -121,6 +122,9 @@ import type {
   AttachmentId,
   ButtonComponent,
   CheckpointCardComponent,
+  CollapsibleComponent,
+  CollapsibleItem,
+  CollapsibleItemChildComponent,
   ContainerChildComponent,
   Embed,
   EmbedAuthor,
@@ -130,10 +134,13 @@ import type {
   EmbedProvider,
   EmbedThumbnail,
   EmbedVideo,
+  InteractiveMenuActionItemComponent,
   LabelChildComponent,
   LabelComponent,
+  LinkMenuActionItemComponent,
   MediaGalleryItem,
   MentionChannel,
+  MenuActionItemComponent,
   Message,
   MessageActivity,
   MessageActivityType,
@@ -144,6 +151,8 @@ import type {
   MessageReference,
   MessageSnapshot,
   MessageType,
+  OverflowMenuComponent,
+  OverflowMenuGroup,
   PartialComponentEmoji,
   Poll,
   PollAnswerCount,
@@ -154,6 +163,9 @@ import type {
   PollMedia,
   ReceivedActionRowChildComponent,
   ReceivedActionRowComponent,
+  ReceivedCollapsibleComponent,
+  ReceivedCollapsibleItem,
+  ReceivedCollapsibleItemChildComponent,
   ReceivedContainerChildComponent,
   ReceivedContainerComponent,
   ReceivedEmbedType,
@@ -1524,10 +1536,109 @@ type MentionableSelectComponent = Extract<ActionRowChildComponent, { readonly ty
 
 type ChannelSelectComponent = Extract<ActionRowChildComponent, { readonly type: 8 }>;
 
+const assignMenuActionItemBase = (
+  raw: JsonObject,
+  out: {
+    id?: number;
+    description?: string;
+    emoji?: PartialComponentEmoji;
+    disabled?: boolean;
+  },
+): void => {
+  if (raw.id !== undefined) out.id = asInt(raw.id, "menuActionItem.id");
+
+  if (raw.description !== undefined) {
+    out.description = asString(raw.description, "menuActionItem.description");
+  }
+
+  if (raw.emoji !== undefined) {
+    out.emoji = decodePartialComponentEmoji(asObject(raw.emoji, "menuActionItem.emoji"));
+  }
+
+  if (raw.disabled !== undefined) out.disabled = asBool(raw.disabled, "menuActionItem.disabled");
+};
+
+const decodeMenuActionItemComponent = (raw: JsonObject): MenuActionItemComponent => {
+  const label = asString(raw.label, "menuActionItem.label");
+
+  if (raw.style === 3) {
+    const out: Struct.Mutable<LinkMenuActionItemComponent> = {
+      type: 26,
+      style: 3,
+      label,
+      url: asString(raw.url, "menuActionItem.url"),
+    };
+
+    assignMenuActionItemBase(raw, out);
+
+    return out;
+  }
+
+  if (raw.style === undefined || raw.style === 1 || raw.style === 2) {
+    const out: Struct.Mutable<InteractiveMenuActionItemComponent> = {
+      type: 26,
+      label,
+      customId: asString(raw.custom_id, "menuActionItem.custom_id"),
+    };
+
+    if (raw.style !== undefined) out.style = raw.style;
+
+    assignMenuActionItemBase(raw, out);
+
+    return out;
+  }
+
+  return fail("Invalid menuActionItem.style");
+};
+
+const decodeOverflowMenuGroup = (raw: JsonObject): OverflowMenuGroup => {
+  const components = asArray(raw.components, "overflowMenuGroup.components").map((item) =>
+    decodeMenuActionItemComponent(asObject(item, "overflowMenuGroup.components[]")),
+  );
+
+  if (components.length < 1 || components.length > 8) {
+    return fail("Invalid overflowMenuGroup.components length");
+  }
+
+  const out: Struct.Mutable<OverflowMenuGroup> = { components };
+
+  if (raw.label !== undefined) out.label = asString(raw.label, "overflowMenuGroup.label");
+
+  return out;
+};
+
+const decodeOverflowMenuComponent = (raw: JsonObject): OverflowMenuComponent => {
+  const groups = asArray(raw.groups, "overflowMenu.groups").map((item) =>
+    decodeOverflowMenuGroup(asObject(item, "overflowMenu.groups[]")),
+  );
+
+  if (groups.length < 1 || groups.length > 8) {
+    return fail("Invalid overflowMenu.groups length");
+  }
+
+  let totalItems = 0;
+
+  for (const group of groups) {
+    totalItems += group.components.length;
+  }
+
+  if (totalItems > 8) {
+    return fail("Overflow menu exceeds 8 total Menu Action Items");
+  }
+
+  const out: Struct.Mutable<OverflowMenuComponent> = { type: 25, groups };
+
+  if (raw.id !== undefined) out.id = asInt(raw.id, "overflowMenu.id");
+
+  return out;
+};
+
 const decodeActionRowChild = (raw: JsonObject): ActionRowChildComponent => {
   switch (asInt(raw.type, "actionRowChild.type")) {
     case 2:
       return decodeButtonComponent(raw);
+    case 25:
+      return decodeOverflowMenuComponent(raw);
     case 3: {
       const out: Struct.Mutable<StringSelectComponent> = {
         type: 3,
@@ -1677,6 +1788,16 @@ const decodeThumbnailComponent = (raw: JsonObject): ThumbnailComponent => {
 
   if (raw.spoiler !== undefined) out.spoiler = asBool(raw.spoiler, "thumbnail.spoiler");
 
+  if (raw.size !== undefined) {
+    const size = asInt(raw.size, "thumbnail.size");
+
+    if (size !== 0 && size !== 1 && size !== 2 && size !== 3 && size !== 4) {
+      return fail("Invalid thumbnail.size");
+    }
+
+    out.size = size;
+  }
+
   return out;
 };
 
@@ -1687,7 +1808,7 @@ type FileComponent = Extract<ContainerChildComponent, { readonly type: 13 }>;
 type SeparatorComponent = Extract<ContainerChildComponent, { readonly type: 14 }>;
 
 const KNOWN_RECEIVED_COMPONENT_TYPES: ReadonlySet<number> = new Set([
-  1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17, 20,
+  1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17, 20, 24, 25, 26,
 ]);
 
 const decodeUnknownComponent = (raw: JsonObject, rawType: number): UnknownComponent => {
@@ -1729,6 +1850,7 @@ const decodeReceivedActionRowChild = (raw: JsonObject): ReceivedActionRowChildCo
     case 6:
     case 7:
     case 8:
+    case 25:
       return decodeActionRowChild(raw);
     default:
       return decodeUnknownComponent(raw, componentType);
@@ -1762,6 +1884,8 @@ const decodeSectionAccessory = (raw: JsonObject): ReceivedSectionAccessoryCompon
   if (accessoryType === 2) return decodeButtonComponent(raw);
 
   if (accessoryType === 11) return decodeThumbnailComponent(raw);
+
+  if (accessoryType === 25) return decodeOverflowMenuComponent(raw);
 
   return decodeUnknownComponent(raw, accessoryType);
 };
@@ -1841,6 +1965,71 @@ const decodeSeparatorComponent = (raw: JsonObject): SeparatorComponent => {
   return out;
 };
 
+const decodeCollapsibleItemChild = (raw: JsonObject): ReceivedCollapsibleItemChildComponent => {
+  const childType = asInt(raw.type, "collapsibleItemChild.type");
+
+  switch (childType) {
+    case 1:
+      return decodeActionRowComponent(raw);
+    case 9:
+      return decodeSectionComponent(raw);
+    case 10:
+      return decodeTextDisplayComponent(raw);
+    case 12:
+      return decodeMediaGalleryComponent(raw);
+    case 13:
+      return decodeFileComponent(raw);
+    case 14:
+      return decodeSeparatorComponent(raw);
+    default:
+      return decodeUnknownComponent(raw, childType);
+  }
+};
+
+const decodeCollapsibleItem = (raw: JsonObject): ReceivedCollapsibleItem => {
+  const components = asArray(raw.components, "collapsibleItem.components").map((item) =>
+    decodeCollapsibleItemChild(asObject(item, "collapsibleItem.components[]")),
+  );
+
+  if (components.length < 1) {
+    return fail("Collapsible item must contain at least 1 component");
+  }
+
+  const out: Struct.Mutable<ReceivedCollapsibleItem> = {
+    label: asString(raw.label, "collapsibleItem.label"),
+    components,
+  };
+
+  if (raw.description !== undefined) {
+    out.description = asString(raw.description, "collapsibleItem.description");
+  }
+
+  if (raw.expanded !== undefined) {
+    out.expanded = asBool(raw.expanded, "collapsibleItem.expanded");
+  }
+
+  return out;
+};
+
+const decodeCollapsibleComponent = (raw: JsonObject): ReceivedCollapsibleComponent => {
+  const items = asArray(raw.items, "collapsible.items").map((item) =>
+    decodeCollapsibleItem(asObject(item, "collapsible.items[]")),
+  );
+
+  if (items.length < 1 || items.length > 10) {
+    return fail("Invalid collapsible.items length");
+  }
+
+  const out: Struct.Mutable<ReceivedCollapsibleComponent> = {
+    type: 24,
+    items,
+  };
+
+  if (raw.id !== undefined) out.id = asInt(raw.id, "collapsible.id");
+
+  return out;
+};
+
 const decodeContainerChildComponent = (raw: JsonObject): ReceivedContainerChildComponent => {
   const childType = asInt(raw.type, "containerChild.type");
 
@@ -1859,9 +2048,30 @@ const decodeContainerChildComponent = (raw: JsonObject): ReceivedContainerChildC
       return decodeSeparatorComponent(raw);
     case 20:
       return decodeCheckpointCardComponent(raw);
+    case 24:
+      return decodeCollapsibleComponent(raw);
     default:
       return decodeUnknownComponent(raw, childType);
   }
+};
+
+const decodeContainerComponent = (raw: JsonObject): ReceivedContainerComponent => {
+  const out: Struct.Mutable<ReceivedContainerComponent> = {
+    type: 17,
+    components: asArray(raw.components, "container.components").map((item) =>
+      decodeContainerChildComponent(asObject(item, "container.components[]")),
+    ),
+  };
+
+  if (raw.id !== undefined) out.id = asInt(raw.id, "container.id");
+
+  if (raw.accent_color !== undefined) {
+    out.accentColor = asNullOrInt(raw.accent_color, "container.accent_color");
+  }
+
+  if (raw.spoiler !== undefined) out.spoiler = asBool(raw.spoiler, "container.spoiler");
+
+  return out;
 };
 
 const decodeMessageComponent = (raw: JsonObject): ReceivedMessageComponent => {
@@ -1875,6 +2085,7 @@ const decodeMessageComponent = (raw: JsonObject): ReceivedMessageComponent => {
     case 13:
     case 14:
     case 20:
+    case 24:
       return decodeContainerChildComponent(raw);
     case 2:
     case 3:
@@ -1882,28 +2093,14 @@ const decodeMessageComponent = (raw: JsonObject): ReceivedMessageComponent => {
     case 6:
     case 7:
     case 8:
+    case 25:
       return decodeActionRowChild(raw);
+    case 26:
+      return decodeMenuActionItemComponent(raw);
     case 11:
       return decodeThumbnailComponent(raw);
-    case 17: {
-      const out: Struct.Mutable<ReceivedContainerComponent> = {
-        type: 17,
-        components: asArray(raw.components, "container.components").map((item) =>
-          decodeContainerChildComponent(asObject(item, "container.components[]")),
-        ),
-      };
-
-      if (raw.id !== undefined) out.id = asInt(raw.id, "container.id");
-
-      if (raw.accent_color !== undefined) {
-        out.accentColor = asNullOrInt(raw.accent_color, "container.accent_color");
-      }
-
-      if (raw.spoiler !== undefined) out.spoiler = asBool(raw.spoiler, "container.spoiler");
-
-      return out;
-    }
-
+    case 17:
+      return decodeContainerComponent(raw);
     default:
       return decodeUnknownComponent(raw, componentType);
   }
@@ -3063,6 +3260,17 @@ const decodeMessageComponentData = (raw: JsonObject): MessageComponentInteractio
       return out;
     }
 
+    case 26: {
+      const out: Struct.Mutable<MenuActionItemComponentInteractionData> = {
+        customId,
+        componentType: 26,
+      };
+
+      if (raw.id !== undefined) out.id = asInt(raw.id, "componentData.id");
+
+      return out;
+    }
+
     default: {
       const unknown: UnknownMessageComponentInteractionData = {
         [CHANNEL_TAG_KEY]: "Unknown",
@@ -3097,7 +3305,7 @@ const withOptionalComponentId = <T extends object>(
 ): T & { readonly id?: number } => (id === undefined ? obj : { ...obj, id });
 
 const KNOWN_MODAL_LABEL_CHILD_TYPES: ReadonlySet<number> = new Set([
-  3, 4, 5, 6, 7, 8, 19, 21, 22, 23,
+  3, 4, 5, 6, 7, 8, 19, 21, 22, 23, 28,
 ]);
 
 const decodeUnknownModalLabelChild = (
@@ -3225,6 +3433,23 @@ const decodeModalLabelChild = (raw: JsonObject): ModalSubmitLabelChildComponent 
         },
         id,
       );
+    case 28: {
+      const color = asNullOrInt(raw.value, "modalColorPicker.value");
+
+      if (color !== null && (color < 0 || color > 0xffffff)) {
+        return fail("Invalid modalColorPicker.value");
+      }
+
+      return withOptionalComponentId(
+        {
+          type: 28,
+          customId,
+          value: color,
+        },
+        id,
+      );
+    }
+
     default:
       return decodeUnknownModalLabelChild(raw, childType);
   }
@@ -3660,10 +3885,58 @@ const encodeSelectCommon = (
   if (select.disabled !== undefined) out.disabled = select.disabled;
 };
 
+const encodeMenuActionItemComponent = (item: MenuActionItemComponent): JsonObject => {
+  const out: MutableJsonObject = {
+    type: 26,
+    label: item.label,
+  };
+
+  if (item.id !== undefined) out.id = item.id;
+
+  if (item.style !== undefined) out.style = item.style;
+
+  if (item.description !== undefined) out.description = item.description;
+
+  if (item.emoji !== undefined) out.emoji = encodePartialComponentEmoji(item.emoji);
+
+  if (item.disabled !== undefined) out.disabled = item.disabled;
+
+  if (item.style === 3) {
+    out.url = item.url;
+  } else {
+    out.custom_id = item.customId;
+  }
+
+  return out;
+};
+
+const encodeOverflowMenuGroup = (group: OverflowMenuGroup): JsonObject => {
+  const out: MutableJsonObject = {
+    components: group.components.map(encodeMenuActionItemComponent),
+  };
+
+  if (group.label !== undefined) out.label = group.label;
+
+  return out;
+};
+
+const encodeOverflowMenuComponent = (menu: OverflowMenuComponent): JsonObject => {
+  const out: MutableJsonObject = {
+    type: 25,
+    groups: menu.groups.map(encodeOverflowMenuGroup),
+  };
+
+  if (menu.id !== undefined) out.id = menu.id;
+
+  return out;
+};
+
 const encodeActionRowChild = (child: ActionRowChildComponent): JsonObject => {
   switch (child.type) {
     case 2:
       return encodeButtonComponent(child);
+    case 25:
+      return encodeOverflowMenuComponent(child);
     case 3: {
       const out: MutableJsonObject = {
         type: 3,
@@ -3726,7 +3999,22 @@ const encodeThumbnailComponent = (component: ThumbnailComponent): JsonObject => 
 
   if (component.spoiler !== undefined) out.spoiler = component.spoiler;
 
+  if (component.size !== undefined) out.size = component.size;
+
   return out;
+};
+
+const encodeSectionAccessoryComponent = (
+  accessory: Extract<MessageComponent, { readonly type: 9 }>["accessory"],
+): JsonObject => {
+  switch (accessory.type) {
+    case 2:
+      return encodeButtonComponent(accessory);
+    case 11:
+      return encodeThumbnailComponent(accessory);
+    case 25:
+      return encodeOverflowMenuComponent(accessory);
+  }
 };
 
 const encodeContainerChildComponent = (component: ContainerChildComponent): JsonObject => {
@@ -3746,10 +4034,7 @@ const encodeContainerChildComponent = (component: ContainerChildComponent): Json
       const out: MutableJsonObject = {
         type: 9,
         components: component.components.map(encodeTextDisplayComponent),
-        accessory:
-          component.accessory.type === 2
-            ? encodeButtonComponent(component.accessory)
-            : encodeThumbnailComponent(component.accessory),
+        accessory: encodeSectionAccessoryComponent(component.accessory),
       };
 
       if (component.id !== undefined) out.id = component.id;
@@ -3808,7 +4093,54 @@ const encodeContainerChildComponent = (component: ContainerChildComponent): Json
 
       return out;
     }
+
+    case 24:
+      return encodeCollapsibleComponent(component);
   }
+};
+
+const encodeCollapsibleItemChild = (component: CollapsibleItemChildComponent): JsonObject =>
+  encodeContainerChildComponent(component);
+
+const encodeCollapsibleItem = (item: CollapsibleItem): JsonObject => {
+  const out: MutableJsonObject = {
+    label: item.label,
+    components: item.components.map(encodeCollapsibleItemChild),
+  };
+
+  if (item.description !== undefined) out.description = item.description;
+
+  if (item.expanded !== undefined) out.expanded = item.expanded;
+
+  return out;
+};
+
+const encodeCollapsibleComponent = (component: CollapsibleComponent): JsonObject => {
+  const out: MutableJsonObject = {
+    type: 24,
+    items: component.items.map(encodeCollapsibleItem),
+  };
+
+  if (component.id !== undefined) out.id = component.id;
+
+  return out;
+};
+
+const encodeContainerComponent = (
+  component: Extract<MessageComponent, { readonly type: 17 }>,
+): JsonObject => {
+  const out: MutableJsonObject = {
+    type: 17,
+    components: component.components.map(encodeContainerChildComponent),
+  };
+
+  if (component.id !== undefined) out.id = component.id;
+
+  if (component.accentColor !== undefined) out.accent_color = component.accentColor;
+
+  if (component.spoiler !== undefined) out.spoiler = component.spoiler;
+
+  return out;
 };
 
 const encodeMessageComponent = (component: MessageComponent): JsonObject => {
@@ -3819,6 +4151,7 @@ const encodeMessageComponent = (component: MessageComponent): JsonObject => {
     case 12:
     case 13:
     case 14:
+    case 24:
       return encodeContainerChildComponent(component);
     case 2:
     case 3:
@@ -3826,23 +4159,14 @@ const encodeMessageComponent = (component: MessageComponent): JsonObject => {
     case 6:
     case 7:
     case 8:
+    case 25:
       return encodeActionRowChild(component);
+    case 26:
+      return encodeMenuActionItemComponent(component);
     case 11:
       return encodeThumbnailComponent(component);
-    case 17: {
-      const out: MutableJsonObject = {
-        type: 17,
-        components: component.components.map(encodeContainerChildComponent),
-      };
-
-      if (component.id !== undefined) out.id = component.id;
-
-      if (component.accentColor !== undefined) out.accent_color = component.accentColor;
-
-      if (component.spoiler !== undefined) out.spoiler = component.spoiler;
-
-      return out;
-    }
+    case 17:
+      return encodeContainerComponent(component);
   }
 };
 
@@ -4161,6 +4485,20 @@ const encodeCheckboxComponent = (
   return out;
 };
 
+const encodeColorPickerComponent = (
+  child: Extract<LabelChildComponent, { readonly type: 28 }>,
+): JsonObject => {
+  const out: MutableJsonObject = { type: 28, custom_id: child.customId };
+
+  if (child.id !== undefined) out.id = child.id;
+
+  if (child.required !== undefined) out.required = child.required;
+
+  if (child.default !== undefined) out.default = child.default;
+
+  return out;
+};
+
 const encodeLabelChildComponent = (child: LabelChildComponent): JsonObject => {
   switch (child.type) {
     case 3:
@@ -4179,6 +4517,8 @@ const encodeLabelChildComponent = (child: LabelChildComponent): JsonObject => {
       return encodeCheckboxGroupComponent(child);
     case 23:
       return encodeCheckboxComponent(child);
+    case 28:
+      return encodeColorPickerComponent(child);
   }
 };
 

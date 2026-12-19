@@ -467,4 +467,46 @@ describe("ModalFields", () => {
     expect(Number(rawAccent.value.rawType)).toBe(24);
     expect(rawAccent.value.raw["value"]).toBe("#ff00aa");
   });
+
+  test("extracts ColorPicker values including null unset colors via getColor", () => {
+    const interaction = decodeModalInteraction(
+      makeModalWire([
+        {
+          type: ComponentType.enums.Label,
+          id: 1,
+          component: {
+            type: ComponentType.enums.ColorPicker,
+            id: 2,
+            custom_id: "accent_color",
+            value: 0x57f287,
+          },
+        },
+        {
+          type: ComponentType.enums.Label,
+          id: 3,
+          component: {
+            type: ComponentType.enums.ColorPicker,
+            id: 4,
+            custom_id: "banner_color",
+            value: null,
+          },
+        },
+        {
+          type: ComponentType.enums.Label,
+          component: {
+            type: ComponentType.enums.TextInput,
+            custom_id: "notes",
+            value: "not a color",
+          },
+        },
+      ]),
+    );
+
+    const fields = ModalFields.from(interaction);
+
+    expect(fields.getColor("accent_color")).toEqual(Option.some(0x57f287));
+    expect(fields.getColor("banner_color")).toEqual(Option.none());
+    expect(fields.getColor("notes")).toEqual(Option.none());
+    expect(fields.getColor("missing")).toEqual(Option.none());
+  });
 });

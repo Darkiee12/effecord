@@ -173,7 +173,10 @@ const toUploadFile = (input: MessageFileInput): UploadFile => {
 const isButtonActionRowWithSpace = (component: MessageComponent): component is ActionRowComponent =>
   component.type === ComponentType.enums.ActionRow &&
   component.components.length < 5 &&
-  component.components.every((child) => child.type === ComponentType.enums.Button);
+  component.components.every(
+    (child) =>
+      child.type === ComponentType.enums.Button || child.type === ComponentType.enums.OverflowMenu,
+  );
 
 const appendButton = (
   components: ReadonlyArray<MessageComponent>,

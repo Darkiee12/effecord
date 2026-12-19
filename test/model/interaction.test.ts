@@ -811,31 +811,110 @@ describe("interaction schemas", () => {
   });
 
   test("decodes unknown message component and modal submit component types while rejecting malformed known payloads", () => {
-    const overflowClickWire = {
-      id: "900",
+    const menuActionItemClickWire = {
+      id: "899",
       application_id: "800",
       type: 3,
-      token: "overflow-token",
+      token: "menu-action-token",
       version: 1,
       message: messageWire,
       data: {
         custom_id: "deploy:4821:retry",
         component_type: 26,
+        id: 3,
+      },
+    } as const;
+
+    const decodedMenuAction = Schema.decodeSync(Interaction)(menuActionItemClickWire);
+
+    if (decodedMenuAction.type !== 3 || decodedMenuAction.data.componentType !== 26) {
+      throw new Error("Expected MenuActionItemComponentInteractionData");
+    }
+
+    expect(decodedMenuAction.data.customId).toBe("deploy:4821:retry");
+    expect(decodedMenuAction.data.id).toBe(3);
+    expect(Schema.encodeSync(Interaction)(decodedMenuAction)).toEqual(menuActionItemClickWire);
+
+    const colorPickerModalWire = {
+      id: "898",
+      application_id: "800",
+      type: 5,
+      token: "color-modal-token",
+      version: 1,
+      data: {
+        custom_id: "team_setup",
+        components: [
+          {
+            type: 18,
+            id: 1,
+            component: {
+              type: 28,
+              id: 2,
+              custom_id: "accent_color",
+              value: 0x57f287,
+            },
+          },
+          {
+            type: 18,
+            id: 3,
+            component: {
+              type: 28,
+              id: 4,
+              custom_id: "banner_color",
+              value: null,
+            },
+          },
+        ],
+      },
+    } as const;
+
+    const decodedColorModal = Schema.decodeSync(Interaction)(colorPickerModalWire);
+
+    if (decodedColorModal.type !== 5) {
+      throw new Error("Expected ModalSubmitInteraction");
+    }
+
+    const accentLabel = decodedColorModal.data.components[0];
+    const bannerLabel = decodedColorModal.data.components[1];
+
+    if (
+      accentLabel?.type !== 18 ||
+      accentLabel.component.type !== 28 ||
+      bannerLabel?.type !== 18 ||
+      bannerLabel.component.type !== 28
+    ) {
+      throw new Error("Expected ModalSubmitColorPickerComponent");
+    }
+
+    expect(accentLabel.component.value).toBe(0x57f287);
+    expect(bannerLabel.component.value).toBeNull();
+    expect(Schema.encodeSync(Interaction)(decodedColorModal)).toEqual(colorPickerModalWire);
+
+    const futureClickWire = {
+      id: "900",
+      application_id: "800",
+      type: 3,
+      token: "future-token",
+      version: 1,
+      message: messageWire,
+      data: {
+        custom_id: "deploy:4821:retry",
+        component_type: 99,
         group_index: 0,
       },
     } as const;
 
-    const decodedOverflow = Schema.decodeSync(Interaction)(overflowClickWire);
+    const decodedFutureClick = Schema.decodeSync(Interaction)(futureClickWire);
 
-    if (decodedOverflow.type !== 3 || decodedOverflow.data.componentType !== "unknown") {
+    if (decodedFutureClick.type !== 3 || decodedFutureClick.data.componentType !== "unknown") {
       throw new Error("Expected unknown message component interaction data");
     }
 
-    expect(isUnknownMessageComponentInteractionData(decodedOverflow.data)).toBe(true);
-    expect(decodedOverflow.data.customId).toBe("deploy:4821:retry");
-    expect(Number(decodedOverflow.data.rawComponentType)).toBe(26);
-    expect(decodedOverflow.data.raw["group_index"]).toBe(0);
-    expect(Schema.encodeSync(Interaction)(decodedOverflow)).toEqual(overflowClickWire);
+    expect(isUnknownMessageComponentInteractionData(decodedFutureClick.data)).toBe(true);
+    expect(decodedFutureClick.data.customId).toBe("deploy:4821:retry");
+    expect(Number(decodedFutureClick.data.rawComponentType)).toBe(99);
+    expect(decodedFutureClick.data.raw["group_index"]).toBe(0);
+    expect(Schema.encodeSync(Interaction)(decodedFutureClick)).toEqual(futureClickWire);
 
     const futureModalWire = {
       id: "901",

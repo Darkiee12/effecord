@@ -24,6 +24,14 @@ import {
   channelSelect,
   checkbox,
   checkboxGroup,
+  collapsible,
+  collapsibleItem,
+  collapsibleItemOf,
+  collapsibleOf,
+  colorPicker,
+  colorPickerOf,
+  dangerMenuActionItem,
+  defaultMenuActionItem,
   checkboxGroupOf,
   checkboxOption,
   container,
@@ -36,9 +44,15 @@ import {
   label,
   largeSeparator,
   linkButton,
+  linkMenuActionItem,
+  menuActionItem,
   mediaGallery,
   mediaGalleryItem,
   mediaGalleryOf,
+  overflowMenu,
+  overflowMenuGroup,
+  overflowMenuGroupOf,
+  overflowMenuOf,
   mentionableSelect,
   paragraphTextInput,
   premiumButton,
@@ -70,6 +84,7 @@ import {
   validateMessageComponents,
   validateModalComponent,
   withAccentColor,
+  withThumbnailSize,
 } from "#builders";
 import { ChannelId } from "#model/channel";
 import { EmojiId } from "#model/emoji";
@@ -81,7 +96,9 @@ import {
   MessageComponent,
   ModalComponent,
   type SectionComponent,
+  MenuActionItemStyle,
   SeparatorSpacing,
+  ThumbnailSize,
   type StringSelectComponent,
   TextInputStyle,
 } from "#model/message";
@@ -1011,5 +1028,137 @@ describe("Components V2 constructors", () => {
         }),
       ),
     ).toBe(true);
+  });
+});
+
+describe("Dec 2026 component builders", () => {
+  test("constructs and round-trips MenuActionItem, OverflowMenu, Collapsible, ColorPicker, and Thumbnail sizes", () => {
+    const kick = defaultMenuActionItem({ customId: "kick", label: "Kick", emoji: "🥾" });
+
+    const ban = dangerMenuActionItem({
+      customId: "ban",
+      label: "Ban",
+      description: "Permanent ban",
+    });
+
+    const history = linkMenuActionItem({
+      url: "https://docs.discord.com",
+      label: "View History",
+    });
+
+    const unified = menuActionItem({
+      style: MenuActionItemStyle.enums.Default,
+      customId: "warn",
+      label: "Warn",
+    });
+
+    const menu = overflowMenu({
+      id: 10,
+      groups: [
+        overflowMenuGroup({ label: "Moderation", components: [kick, ban, unified] }),
+        overflowMenuGroup({ components: [history] }),
+      ],
+    });
+
+    expect(menu.type).toBe(ComponentType.enums.OverflowMenu);
+    expect(menu.groups).toHaveLength(2);
+    expect(Result.isSuccess(validateMessageComponent(menu))).toBe(true);
+
+    const mixedRow = actionRow({
+      components: [primaryButton({ customId: "mute", label: "Mute" }), menu],
+    });
+
+    expect(Result.isSuccess(validateMessageComponent(mixedRow))).toBe(true);
+
+    const appendedRow = pipe(
+      actionRow({ components: [primaryButton({ customId: "a", label: "A" })] }),
+      addRowComponents(menu),
+    );
+
+    expect(appendedRow.components).toHaveLength(2);
+
+    const sectionWithOverflow = section({
+      accessory: menu,
+      components: ["User violated server rules."],
+    });
+
+    expect(sectionWithOverflow.accessory.type).toBe(ComponentType.enums.OverflowMenu);
+    expect(Result.isSuccess(validateMessageComponent(sectionWithOverflow))).toBe(true);
+
+    const thumb = pipe(
+      thumbnail({
+        media: "https://cdn.discordapp.com/attachments/1/2/thumb.webp",
+        size: ThumbnailSize.enums.MediumResponsive,
+      }),
+      withThumbnailSize(ThumbnailSize.enums.Large),
+    );
+
+    expect(thumb.size).toBe(ThumbnailSize.enums.Large);
+    expect(Result.isSuccess(validateMessageComponent(thumb))).toBe(true);
+
+    const col = collapsible({
+      id: 20,
+      items: [
+        collapsibleItem({
+          label: "New Content",
+          description: "Release highlights",
+          expanded: true,
+          components: [textDisplay("Two new heroes."), mixedRow],
+        }),
+        collapsibleItem({
+          label: "Fixes",
+          components: [textDisplay("- Bug fixes")],
+        }),
+      ],
+    });
+
+    expect(col.type).toBe(ComponentType.enums.Collapsible);
+    expect(Result.isSuccess(validateMessageComponent(col))).toBe(true);
+
+    const box = container({ components: [col] });
+    expect(Result.isSuccess(validateMessageComponent(box))).toBe(true);
+
+    const picker = colorPicker({
+      customId: "accent_color",
+      required: true,
+      default: 0x5865f2,
+      id: 2,
+    });
+
+    expect(picker.type).toBe(ComponentType.enums.ColorPicker);
+    expect(picker.default).toBe(0x5865f2);
+
+    const colorLabel = label({
+      label: "Accent color",
+      component: picker,
+    });
+
+    expect(Result.isSuccess(validateModalComponent(colorLabel))).toBe(true);
+  });
+
+  test("validates dynamic OverflowMenu, Collapsible, and ColorPicker bounds via *Of helpers", () => {
+    const fiveItems = Array.from({ length: 5 }, (_, i) =>
+      defaultMenuActionItem({ customId: `a${i}`, label: `A${i}` }),
+    );
+
+    const fourItems = Array.from({ length: 4 }, (_, i) =>
+      defaultMenuActionItem({ customId: `b${i}`, label: `B${i}` }),
+    );
+
+    const g1 = overflowMenuGroupOf({ components: fiveItems });
+    const g2 = overflowMenuGroupOf({ components: fourItems });
+
+    expect(Result.isSuccess(g1)).toBe(true);
+    expect(Result.isSuccess(g2)).toBe(true);
+
+    if (Result.isSuccess(g1) && Result.isSuccess(g2)) {
+      expect(Result.isFailure(overflowMenuOf({ groups: [g1.success, g2.success] }))).toBe(true);
+    }
+
+    expect(Result.isFailure(overflowMenuGroupOf({ components: [] }))).toBe(true);
+    expect(Result.isFailure(collapsibleItemOf({ label: "Empty", components: [] }))).toBe(true);
+    expect(Result.isFailure(collapsibleOf({ items: [] }))).toBe(true);
+    expect(Result.isFailure(colorPickerOf({ customId: "bad", default: 0x1000000 }))).toBe(true);
+    expect(Result.isSuccess(colorPickerOf({ customId: "ok", required: false }))).toBe(true);
   });
 });
