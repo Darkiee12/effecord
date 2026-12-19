@@ -110,6 +110,7 @@ interface ZlibTransformStream {
 interface NodeZlibModule {
   readonly constants: {
     readonly Z_SYNC_FLUSH: number;
+    readonly ZSTD_e_flush?: number;
   };
   readonly createInflate: () => ZlibTransformStream;
   readonly createZstdDecompress?: () => ZlibTransformStream;
@@ -260,7 +261,7 @@ const makeZstdStream = Effect.gen(function* () {
   }
 
   const factory = createZstd.value;
-  const zstd = yield* openTransform(() => factory(), zlib.constants.Z_SYNC_FLUSH);
+  const zstd = yield* openTransform(() => factory(), zlib.constants.ZSTD_e_flush ?? 1);
 
   const decode = (frame: GatewayTransportFrame) =>
     Predicate.isString(frame)
