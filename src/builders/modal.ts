@@ -255,14 +255,6 @@ const toModalTextInputComponent = (
   return buildLabel({ label: labelText, component: inputComponent });
 };
 
-const unwrapValidation = <A>(result: Result.Result<A, ModalValidationError>): A => {
-  if (Result.isFailure(result)) {
-    throw result.failure;
-  }
-
-  return result.success;
-};
-
 declare const ModalSlotsSymbol: unique symbol;
 
 type AssertMaxInitialModalComponentsBrand<
@@ -573,7 +565,7 @@ export class ModalBuilder<Slots extends ReadonlyArray<BuilderSlot> = ReadonlyArr
    * @see https://discord.com/developers/docs/interactions/receiving-and-responding#interaction-response-object-modal
    */
   build(this: ModalBuilder<NonEmptySlots<Slots>>): InteractionModalCallbackData {
-    return unwrapValidation(this.buildResult());
+    return Result.getOrThrow(this.buildResult());
   }
 
   /**
@@ -606,7 +598,7 @@ export class ModalBuilder<Slots extends ReadonlyArray<BuilderSlot> = ReadonlyArr
    * @see https://discord.com/developers/docs/interactions/receiving-and-responding#interaction-response-object-modal
    */
   toResponse(this: ModalBuilder<NonEmptySlots<Slots>>): ModalResponseBody {
-    return unwrapValidation(this.toResponseResult());
+    return Result.getOrThrow(this.toResponseResult());
   }
 
   /**
@@ -858,7 +850,7 @@ export class ModalBuilder<Slots extends ReadonlyArray<BuilderSlot> = ReadonlyArr
     isModalBuilderArgs,
     <Slots extends ReadonlyArray<BuilderSlot>>(
       self: ModalBuilder<Slots> & AssertNonEmptyModal<Slots>,
-    ): InteractionModalCallbackData => unwrapValidation(self.buildResult()),
+    ): InteractionModalCallbackData => Result.getOrThrow(self.buildResult()),
   );
 
   /**
@@ -909,7 +901,7 @@ export class ModalBuilder<Slots extends ReadonlyArray<BuilderSlot> = ReadonlyArr
     isModalBuilderArgs,
     <Slots extends ReadonlyArray<BuilderSlot>>(
       self: ModalBuilder<Slots> & AssertNonEmptyModal<Slots>,
-    ): ModalResponseBody => unwrapValidation(self.toResponseResult()),
+    ): ModalResponseBody => Result.getOrThrow(self.toResponseResult()),
   );
 
   /**

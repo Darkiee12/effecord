@@ -1,6 +1,6 @@
 {
   "name": "effecord",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Type-safe TypeScript Discord API v10 library built on Effect v4—for Cloudflare Workers HTTP interactions and multi-shard Gateway bots.",
   "keywords": [
     "bun",

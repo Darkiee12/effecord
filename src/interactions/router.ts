@@ -33,6 +33,7 @@ import {
   ApplicationCommandType,
   ApplicationIntegrationType,
   type ButtonComponentInteractionData,
+  type MenuActionItemComponentInteractionData,
   type ChatInputCommandInteractionData,
   type IntegerCommandInteractionOption,
   type Interaction,
@@ -91,7 +92,9 @@ export type CommandOptionSource =
  */
 export type SelectComponentInteractionData = Exclude<
   MessageComponentInteractionData,
-  ButtonComponentInteractionData | UnknownMessageComponentInteractionData
+  | ButtonComponentInteractionData
+  | MenuActionItemComponentInteractionData
+  | UnknownMessageComponentInteractionData
 >;
 
 /**
@@ -162,6 +165,19 @@ export interface GlobalCommandContext extends InteractionAccessContext {
 export interface ButtonComponentContext extends InteractionAccessContext {
   readonly interaction: MessageComponentInteraction;
   readonly data: ButtonComponentInteractionData;
+  readonly message: Message;
+  readonly user: Option.Option<User>;
+  readonly channel: Option.Option<Channel>;
+  readonly guildId: Option.Option<GuildId>;
+  readonly member: Option.Option<GuildMember>;
+}
+
+/**
+ * Context delivered to a `Component.menuActionItem` handler.
+ */
+export interface MenuActionItemComponentContext extends InteractionAccessContext {
+  readonly interaction: MessageComponentInteraction;
+  readonly data: MenuActionItemComponentInteractionData;
   readonly message: Message;
   readonly user: Option.Option<User>;
   readonly channel: Option.Option<Channel>;
@@ -699,6 +715,32 @@ export const Component = {
       ),
   }),
 
+  menuActionItem: <E = never, R = never>(
+    match: StringMatcher,
+    handler: (
+      context: MenuActionItemComponentContext,
+    ) => Effect.Effect<InteractionHandlerOutput<E, R>, E, R>,
+  ): ComponentRoute<E, R> => ({
+    matches: (interaction) =>
+      !isUnknownMessageComponentInteractionData(interaction.data) &&
+      interaction.data.componentType === ComponentType.enums.MenuActionItem &&
+      matchesString(match, interaction.data.customId),
+    handle: (interaction) =>
+      Match.value(interaction.data).pipe(
+        Match.when(isUnknownMessageComponentInteractionData, () =>
+          Effect.die(
+            "MenuActionItem component route invoked with unknown component interaction data",
+          ),
+        ),
+        Match.when({ componentType: ComponentType.enums.MenuActionItem }, (data) =>
+          handler(buildMessageComponentContext(interaction, data)),
+        ),
+        Match.orElse(() =>
+          Effect.die("MenuActionItem component route invoked with non-menu-action-item data"),
+        ),
+      ),
+  }),
+
   select: <E = never, R = never>(
     match: StringMatcher,
     handler: (
@@ -708,6 +750,7 @@ export const Component = {
     matches: (interaction) =>
       !isUnknownMessageComponentInteractionData(interaction.data) &&
       interaction.data.componentType !== ComponentType.enums.Button &&
+      interaction.data.componentType !== ComponentType.enums.MenuActionItem &&
       matchesString(match, interaction.data.customId),
     handle: (interaction) =>
       Match.value(interaction.data).pipe(
@@ -716,6 +759,9 @@ export const Component = {
         ),
         Match.when({ componentType: ComponentType.enums.Button }, () =>
           Effect.die("Select component route invoked with button interaction data"),
+        ),
+        Match.when({ componentType: ComponentType.enums.MenuActionItem }, () =>
+          Effect.die("Select component route invoked with menu action item interaction data"),
         ),
         Match.orElse((data) => handler(buildMessageComponentContext(interaction, data))),
       ),

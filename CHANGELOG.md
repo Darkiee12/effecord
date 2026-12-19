@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-19
+
+### Added
+
+- **Discord Dec 2026 Components (`effecord/model/message`, `effecord/model/interaction`, `effecord/builders`, `effecord/interactions`)**:
+  - Added full schema, `fastInteractionCodec`, and compile-time bounded builder support for **Collapsible** (`ComponentType.Collapsible`, type `24`; `collapsible`, `collapsibleItem`, `collapsibleOf`, `collapsibleItemOf`), **Overflow Menu** (`ComponentType.OverflowMenu`, type `25`; `overflowMenu`, `overflowMenuGroup`, `overflowMenuOf`, `overflowMenuGroupOf`), **Menu Action Item** (`ComponentType.MenuActionItem`, type `26`; `menuActionItem`, `defaultMenuActionItem`, `dangerMenuActionItem`, `linkMenuActionItem`, and non-throwing `*Of` counterparts), **Modal Color Picker** (`ComponentType.ColorPicker`, type `28`; `colorPicker`, `colorPickerOf`, `ModalFields.getColor`), and **Thumbnail Sizes** (`ThumbnailSize` `0..4`, `withThumbnailSize`).
+  - Added `Component.menuActionItem` routing in `InteractionRouter` and narrowed `SelectComponentInteractionData` to exclude `MenuActionItemComponentInteractionData`.
+  - Allowed `OverflowMenuComponent` inside `ActionRow` (sharing the 5-item button cap) and as a `Section` `accessory`, and `CollapsibleComponent` top-level or inside `Container` (forbidding nested collapsibles).
+- **Documentation & Type Tests (`docs/`, `.agents/skills/effecord/`, `typetest/`)**:
+  - Expanded `docs/src/content/docs/reference/builders.mdx` with tabbed per-component examples covering every component variant and updated the bundled `effecord` Agent Skill reference.
+  - Added `tstyche` type-level contracts for `ButtonConstructorOptions`, `MenuActionItemConstructorOptions`, `ActionRowButtonLikeChild`, `BoundedColorPickerOptions`, `SectionAccessoryComponent`, `*Of` builders, and `SelectComponentInteractionData`.
+
+### Changed
+
+- **Effect-First `Data.TaggedEnum` Constructors (Breaking) (`effecord/builders`)**:
+  - Migrated `ButtonConstructorOptions` and `MenuActionItemConstructorOptions` to Effect `Data.TaggedEnum` (`ButtonConstructorOptions.Primary/Secondary/Success/Danger/Link/Premium` and `MenuActionItemConstructorOptions.Default/Danger/Link`). Callers using `button({ style: ... })` should migrate to named helpers (`primaryButton`, `linkButton`, etc.) or `button(ButtonConstructorOptions.Primary({ ... }))`.
+  - Replaced internal `unwrapValidation` helpers in `src/builders/components.ts` and `src/builders/modal.ts` with Effect's built-in `Result.getOrThrow`.
+
+### Fixed
+
+- **Gateway `zstd-stream` Decompression on Bun 1.5+ (`effecord/gateway`)**:
+  - Passed `zlib.constants.ZSTD_e_flush` (falling back to `ZSTD_E_FLUSH_FALLBACK = 1`) instead of `Z_SYNC_FLUSH` (`2`, which maps to `ZSTD_e_end`) when flushing `createZstdDecompress()` transforms, fixing `Z_BUF_ERROR: unexpected end of file` under Bun 1.5.0.
+- **`fast-codec` String-Length Parity (`effecord/interactions/fast`)**:
+  - Enforced exact Schema string-length bounds in `fastInteractionCodec` for `MenuActionItem`, `OverflowMenuGroup`, and `CollapsibleItem`, verified with negative Schema-equivalence tests.
+
 ## [0.3.0] - 2026-12-18
 
 ### Added
@@ -141,6 +166,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Utilities (`effecord/util`)**:
   - `Stream`-based cursor pagination (`paginateChannelMessages`, `paginateGuildMembers`, `paginateGuildBans`, `paginateAuditLog`, `paginateReactions`, `paginateArchivedThreads`), permission calculators (`computeBasePermissions`, `computeOverwrites`, `computeChannelPermissions`), Markdown formatting, CDN URL builders, OAuth2 `botInviteUrl`, `BitSet`, and `Num`.
 
+[0.4.0]: https://github.com/Darkiee12/effecord/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Darkiee12/effecord/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/Darkiee12/effecord/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/Darkiee12/effecord/compare/v0.2.0...v0.2.1

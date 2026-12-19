@@ -4,9 +4,12 @@ import {
   ChannelSelectComponent,
   CheckpointCardComponent,
   MentionableSelectComponent,
+  MenuActionItemComponent,
+  OverflowMenuComponent,
   RoleSelectComponent,
   SeparatorSpacing,
   StringSelectComponent,
+  ThumbnailSize,
   UnfurledMediaItem,
   UserSelectComponent,
 } from "./components";
@@ -18,6 +21,7 @@ import {
 // An Action Row holds up to 5 buttons or a single select.
 export const ActionRowChildComponent = Schema.Union([
   ButtonComponent,
+  OverflowMenuComponent,
   StringSelectComponent,
   UserSelectComponent,
   RoleSelectComponent,
@@ -33,13 +37,13 @@ const isValidActionRowChildren = (
   let selectCount = 0;
 
   for (const child of children) {
-    if (child.type !== 2) {
+    if (child.type !== 2 && child.type !== 25) {
       selectCount += 1;
     }
   }
 
   return selectCount > 1 || (selectCount === 1 && children.length > 1)
-    ? "Action row may contain either a single select menu or up to 5 buttons"
+    ? "Action row may contain either a single select menu or up to 5 buttons and overflow menus"
     : true;
 };
 
@@ -71,6 +75,7 @@ export const ThumbnailComponent = Schema.Struct({
   media: UnfurledMediaItem,
   description: Schema.optionalKey(Schema.NullOr(Schema.String)),
   spoiler: Schema.optionalKey(Schema.Boolean),
+  size: Schema.optionalKey(ThumbnailSize),
 });
 
 export type ThumbnailComponent = typeof ThumbnailComponent.Type;
@@ -85,7 +90,7 @@ export const SectionComponent = Schema.Struct({
     Schema.isMinLength(1),
     Schema.isMaxLength(3),
   ),
-  accessory: Schema.Union([ButtonComponent, ThumbnailComponent]),
+  accessory: Schema.Union([ButtonComponent, ThumbnailComponent, OverflowMenuComponent]),
 });
 
 export type SectionComponent = typeof SectionComponent.Type;
@@ -130,6 +135,40 @@ export const SeparatorComponent = Schema.Struct({
 
 export type SeparatorComponent = typeof SeparatorComponent.Type;
 
+export const CollapsibleItemChildComponent = Schema.Union([
+  ActionRowComponent,
+  SectionComponent,
+  TextDisplayComponent,
+  MediaGalleryComponent,
+  FileComponent,
+  SeparatorComponent,
+]);
+
+export type CollapsibleItemChildComponent = typeof CollapsibleItemChildComponent.Type;
+
+const collapsibleItemMetaFields = {
+  label: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
+  description: Schema.optionalKey(
+    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
+  ),
+  expanded: Schema.optionalKey(Schema.Boolean),
+};
+
+export const CollapsibleItem = Schema.Struct({
+  ...collapsibleItemMetaFields,
+  components: Schema.Array(CollapsibleItemChildComponent).check(Schema.isMinLength(1)),
+});
+
+export type CollapsibleItem = typeof CollapsibleItem.Type;
+
+export const CollapsibleComponent = Schema.Struct({
+  type: Schema.Literal(24),
+  id: Schema.optionalKey(Schema.Int),
+  items: Schema.Array(CollapsibleItem).check(Schema.isMinLength(1), Schema.isMaxLength(10)),
+});
+
+export type CollapsibleComponent = typeof CollapsibleComponent.Type;
+
 // https://docs.discord.com/developers/components/reference#container-structure
 export const ContainerChildComponent = Schema.Union([
   ActionRowComponent,
@@ -138,6 +177,7 @@ export const ContainerChildComponent = Schema.Union([
   MediaGalleryComponent,
   SeparatorComponent,
   FileComponent,
+  CollapsibleComponent,
 ]);
 
 export type ContainerChildComponent = typeof ContainerChildComponent.Type;
@@ -173,12 +213,15 @@ export const MessageComponent = Schema.Union([
   FileComponent,
   SeparatorComponent,
   ContainerComponent,
+  CollapsibleComponent,
+  OverflowMenuComponent,
+  MenuActionItemComponent,
 ]);
 
 export type MessageComponent = typeof MessageComponent.Type;
 
 const knownReceivedComponentTypes = new Set<number>([
-  1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17, 20,
+  1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17, 20, 24, 25, 26,
 ]);
 
 /**
@@ -252,6 +295,7 @@ export type UnknownComponent = typeof UnknownComponent.Type;
 
 export const ReceivedActionRowChildComponent = Schema.Union([
   ButtonComponent,
+  OverflowMenuComponent,
   StringSelectComponent,
   UserSelectComponent,
   RoleSelectComponent,
@@ -280,6 +324,7 @@ export type ReceivedSectionChildComponent = typeof ReceivedSectionChildComponent
 export const ReceivedSectionAccessoryComponent = Schema.Union([
   ButtonComponent,
   ThumbnailComponent,
+  OverflowMenuComponent,
   UnknownComponent,
 ]);
 
@@ -297,6 +342,34 @@ export const ReceivedSectionComponent = Schema.Struct({
 
 export type ReceivedSectionComponent = typeof ReceivedSectionComponent.Type;
 
+export const ReceivedCollapsibleItemChildComponent = Schema.Union([
+  ReceivedActionRowComponent,
+  ReceivedSectionComponent,
+  TextDisplayComponent,
+  MediaGalleryComponent,
+  FileComponent,
+  SeparatorComponent,
+  UnknownComponent,
+]);
+
+export type ReceivedCollapsibleItemChildComponent =
+  typeof ReceivedCollapsibleItemChildComponent.Type;
+
+export const ReceivedCollapsibleItem = Schema.Struct({
+  ...collapsibleItemMetaFields,
+  components: Schema.Array(ReceivedCollapsibleItemChildComponent).check(Schema.isMinLength(1)),
+});
+
+export type ReceivedCollapsibleItem = typeof ReceivedCollapsibleItem.Type;
+
+export const ReceivedCollapsibleComponent = Schema.Struct({
+  type: Schema.Literal(24),
+  id: Schema.optionalKey(Schema.Int),
+  items: Schema.Array(ReceivedCollapsibleItem).check(Schema.isMinLength(1), Schema.isMaxLength(10)),
+});
+
+export type ReceivedCollapsibleComponent = typeof ReceivedCollapsibleComponent.Type;
+
 export const ReceivedContainerChildComponent = Schema.Union([
   ReceivedActionRowComponent,
   TextDisplayComponent,
@@ -304,6 +377,7 @@ export const ReceivedContainerChildComponent = Schema.Union([
   MediaGalleryComponent,
   SeparatorComponent,
   FileComponent,
+  ReceivedCollapsibleComponent,
   CheckpointCardComponent,
   UnknownComponent,
 ]);
@@ -343,6 +417,9 @@ export const ReceivedMessageComponent = Schema.Union([
   FileComponent,
   SeparatorComponent,
   ReceivedContainerComponent,
+  ReceivedCollapsibleComponent,
+  OverflowMenuComponent,
+  MenuActionItemComponent,
   CheckpointCardComponent,
   UnknownComponent,
 ]);

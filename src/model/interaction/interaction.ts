@@ -381,7 +381,16 @@ export const ChannelSelectComponentInteractionData = Schema.Struct({
 export type ChannelSelectComponentInteractionData =
   typeof ChannelSelectComponentInteractionData.Type;
 
-const knownMessageComponentInteractionTypes = new Set<number>([2, 3, 5, 6, 7, 8]);
+export const MenuActionItemComponentInteractionData = Schema.Struct({
+  customId: Schema.String,
+  componentType: Schema.Literal(26),
+  id: Schema.optionalKey(Schema.Int),
+}).pipe(Schema.encodeKeys(componentDataKeys));
+
+export type MenuActionItemComponentInteractionData =
+  typeof MenuActionItemComponentInteractionData.Type;
+
+const knownMessageComponentInteractionTypes = new Set<number>([2, 3, 5, 6, 7, 8, 26]);
 
 /**
  * Forward-compatible discriminator for unrecognized `MESSAGE_COMPONENT` interaction `component_type` integers.
@@ -455,6 +464,7 @@ export const MessageComponentInteractionData = Schema.Union([
   RoleSelectComponentInteractionData,
   MentionableSelectComponentInteractionData,
   ChannelSelectComponentInteractionData,
+  MenuActionItemComponentInteractionData,
   UnknownMessageComponentInteractionData,
 ]);
 
@@ -561,7 +571,16 @@ export const ModalSubmitCheckboxComponent = Schema.Struct({
 
 export type ModalSubmitCheckboxComponent = typeof ModalSubmitCheckboxComponent.Type;
 
-const knownModalSubmitLabelChildTypes = new Set<number>([3, 4, 5, 6, 7, 8, 19, 21, 22, 23]);
+export const ModalSubmitColorPickerComponent = Schema.Struct({
+  type: Schema.Literal(28),
+  id: Schema.optionalKey(Schema.Int),
+  customId: Schema.String,
+  value: Schema.NullOr(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 0xffffff }))),
+}).pipe(Schema.encodeKeys(customIdKey));
+
+export type ModalSubmitColorPickerComponent = typeof ModalSubmitColorPickerComponent.Type;
+
+const knownModalSubmitLabelChildTypes = new Set<number>([3, 4, 5, 6, 7, 8, 19, 21, 22, 23, 28]);
 
 /**
  * Forward-compatible discriminator for unrecognized modal submit child component `type` integers.
@@ -647,6 +666,7 @@ export const ModalSubmitLabelChildComponent = Schema.Union([
   ModalSubmitRadioGroupComponent,
   ModalSubmitCheckboxGroupComponent,
   ModalSubmitCheckboxComponent,
+  ModalSubmitColorPickerComponent,
   UnknownModalSubmitLabelChildComponent,
 ]);
 

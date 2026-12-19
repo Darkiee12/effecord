@@ -467,4 +467,107 @@ describe("ModalFields", () => {
     expect(Number(rawAccent.value.rawType)).toBe(24);
     expect(rawAccent.value.raw["value"]).toBe("#ff00aa");
   });
+
+  test("extracts ColorPicker values including null unset colors via getColor", () => {
+    const interaction = decodeModalInteraction(
+      makeModalWire([
+        {
+          type: ComponentType.enums.Label,
+          id: 1,
+          component: {
+            type: ComponentType.enums.ColorPicker,
+            id: 2,
+            custom_id: "accent_color",
+            value: 0x57f287,
+          },
+        },
+        {
+          type: ComponentType.enums.Label,
+          id: 3,
+          component: {
+            type: ComponentType.enums.ColorPicker,
+            id: 4,
+            custom_id: "banner_color",
+            value: null,
+          },
+        },
+        {
+          type: ComponentType.enums.Label,
+          component: {
+            type: ComponentType.enums.TextInput,
+            custom_id: "notes",
+            value: "not a color",
+          },
+        },
+      ]),
+    );
+
+    const fields = ModalFields.from(interaction);
+
+    expect(fields.getColor("accent_color")).toEqual(Option.some(0x57f287));
+    expect(fields.getColor("banner_color")).toEqual(Option.none());
+    expect(fields.getColor("notes")).toEqual(Option.none());
+    expect(fields.getColor("missing")).toEqual(Option.none());
+    expect(fields.getText("accent_color")).toEqual(Option.none());
+  });
+
+  test("preserves 0 (black) and 0xffffff (white) ColorPicker values and rejects invalid color payloads", () => {
+    const interaction = decodeModalInteraction(
+      makeModalWire([
+        {
+          type: ComponentType.enums.Label,
+          id: 1,
+          component: {
+            type: ComponentType.enums.ColorPicker,
+            id: 2,
+            custom_id: "black_color",
+            value: 0,
+          },
+        },
+        {
+          type: ComponentType.enums.Label,
+          id: 3,
+          component: {
+            type: ComponentType.enums.ColorPicker,
+            id: 4,
+            custom_id: "white_color",
+            value: 0xffffff,
+          },
+        },
+      ]),
+    );
+
+    const fields = ModalFields.from(interaction);
+    expect(fields.getColor("black_color")).toEqual(Option.some(0));
+    expect(fields.getColor("white_color")).toEqual(Option.some(0xffffff));
+
+    expect(() =>
+      decodeModalInteraction(
+        makeModalWire([
+          {
+            type: ComponentType.enums.Label,
+            component: {
+              type: ComponentType.enums.ColorPicker,
+              custom_id: "too_high",
+              value: 0x1000000,
+            },
+          },
+        ]),
+      ),
+    ).toThrow();
+
+    expect(() =>
+      decodeModalInteraction(
+        makeModalWire([
+          {
+            type: ComponentType.enums.Label,
+            component: {
+              type: ComponentType.enums.ColorPicker,
+              custom_id: "missing_value",
+            },
+          },
+        ]),
+      ),
+    ).toThrow();
+  });
 });
