@@ -351,22 +351,6 @@ export type ButtonConstructorOptions = Data.TaggedEnum<{
 
 export const ButtonConstructorOptions = Data.taggedEnum<ButtonConstructorOptions>();
 
-/**
- * Build a Discord Button component from a unified options object.
- *
- * Interactive buttons (`Primary`, `Secondary`, `Success`, `Danger`) require `customId`,
- * `Link` buttons require `url`, and `Premium` buttons require `skuId`.
- *
- * @example
- * ```ts
- * import { primaryButton, linkButton } from "effecord/builders";
- *
- * const confirm = primaryButton({ customId: "ticket:close", label: "Close Ticket" });
- * const docs = linkButton({ url: "https://darkiee12.github.io/effecord/", label: "Docs" });
- * ```
- *
- * @see https://discord.com/developers/docs/components/reference#button
- */
 const makeInteractiveButton = (
   style: InteractiveButtonComponent["style"],
   options: InteractiveButtonOptions,
@@ -385,6 +369,26 @@ const makeInteractiveButton = (
   );
 };
 
+/**
+ * Build a Discord Button component from a {@link ButtonConstructorOptions} tagged enum variant.
+ *
+ * Interactive buttons (`Primary`, `Secondary`, `Success`, `Danger`) require `customId`,
+ * `Link` buttons require `url`, and `Premium` buttons require `skuId`.
+ *
+ * @example
+ * ```ts
+ * import { ButtonConstructorOptions, button } from "effecord/builders";
+ *
+ * const confirm = button(
+ *   ButtonConstructorOptions.Primary({ customId: "ticket:close", label: "Close Ticket" }),
+ * );
+ * const docs = button(
+ *   ButtonConstructorOptions.Link({ url: "https://darkiee12.github.io/effecord/", label: "Docs" }),
+ * );
+ * ```
+ *
+ * @see https://discord.com/developers/docs/components/reference#button
+ */
 export const button = (options: ButtonConstructorOptions): ButtonComponent =>
   ButtonConstructorOptions.$match(options, {
     Primary: (opts) =>

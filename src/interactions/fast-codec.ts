@@ -1607,13 +1607,15 @@ const decodeMenuActionItemComponent = (raw: JsonObject): MenuActionItemComponent
 };
 
 const decodeOverflowMenuGroup = (raw: JsonObject): OverflowMenuGroup => {
-  const components = asArray(raw.components, "overflowMenuGroup.components").map((item) =>
-    decodeMenuActionItemComponent(asObject(item, "overflowMenuGroup.components[]")),
-  );
+  const rawComponents = asArray(raw.components, "overflowMenuGroup.components");
 
-  if (components.length < 1 || components.length > 8) {
+  if (rawComponents.length < 1 || rawComponents.length > 8) {
     return fail("Invalid overflowMenuGroup.components length");
   }
+
+  const components = rawComponents.map((item) =>
+    decodeMenuActionItemComponent(asObject(item, "overflowMenuGroup.components[]")),
+  );
 
   const out: Struct.Mutable<OverflowMenuGroup> = { components };
 
@@ -1625,13 +1627,15 @@ const decodeOverflowMenuGroup = (raw: JsonObject): OverflowMenuGroup => {
 };
 
 const decodeOverflowMenuComponent = (raw: JsonObject): OverflowMenuComponent => {
-  const groups = asArray(raw.groups, "overflowMenu.groups").map((item) =>
-    decodeOverflowMenuGroup(asObject(item, "overflowMenu.groups[]")),
-  );
+  const rawGroups = asArray(raw.groups, "overflowMenu.groups");
 
-  if (groups.length < 1 || groups.length > 8) {
+  if (rawGroups.length < 1 || rawGroups.length > 8) {
     return fail("Invalid overflowMenu.groups length");
   }
+
+  const groups = rawGroups.map((item) =>
+    decodeOverflowMenuGroup(asObject(item, "overflowMenu.groups[]")),
+  );
 
   let totalItems = 0;
 
@@ -2004,13 +2008,15 @@ const decodeCollapsibleItemChild = (raw: JsonObject): ReceivedCollapsibleItemChi
 };
 
 const decodeCollapsibleItem = (raw: JsonObject): ReceivedCollapsibleItem => {
-  const components = asArray(raw.components, "collapsibleItem.components").map((item) =>
-    decodeCollapsibleItemChild(asObject(item, "collapsibleItem.components[]")),
-  );
+  const rawComponents = asArray(raw.components, "collapsibleItem.components");
 
-  if (components.length < 1) {
+  if (rawComponents.length < 1) {
     return fail("Collapsible item must contain at least 1 component");
   }
+
+  const components = rawComponents.map((item) =>
+    decodeCollapsibleItemChild(asObject(item, "collapsibleItem.components[]")),
+  );
 
   const out: Struct.Mutable<ReceivedCollapsibleItem> = {
     label: asBoundedString(raw.label, 1, 100, "collapsibleItem.label"),
@@ -2029,13 +2035,15 @@ const decodeCollapsibleItem = (raw: JsonObject): ReceivedCollapsibleItem => {
 };
 
 const decodeCollapsibleComponent = (raw: JsonObject): ReceivedCollapsibleComponent => {
-  const items = asArray(raw.items, "collapsible.items").map((item) =>
-    decodeCollapsibleItem(asObject(item, "collapsible.items[]")),
-  );
+  const rawItems = asArray(raw.items, "collapsible.items");
 
-  if (items.length < 1 || items.length > 10) {
+  if (rawItems.length < 1 || rawItems.length > 10) {
     return fail("Invalid collapsible.items length");
   }
+
+  const items = rawItems.map((item) =>
+    decodeCollapsibleItem(asObject(item, "collapsible.items[]")),
+  );
 
   const out: Struct.Mutable<ReceivedCollapsibleComponent> = {
     type: 24,

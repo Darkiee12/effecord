@@ -172,12 +172,12 @@ Use named helpers for the most concise call sites, or `button(...)` with `Button
     ```ts
     import { Schema } from "effect";
     import { channelDefaultValue, channelSelect } from "effecord/builders";
-    import { ChannelId, ChannelType } from "effecord/model/channel";
+    import { ChannelId, KnownChannelType } from "effecord/model/channel";
 
     const logChannel = channelSelect({
       customId: "audit:channel",
       placeholder: "Pick a text or announcement channel",
-      channelTypes: [ChannelType.enums.GuildText, ChannelType.enums.GuildAnnouncement],
+      channelTypes: [KnownChannelType.enums.GuildText, KnownChannelType.enums.GuildAnnouncement],
       defaultValues: [channelDefaultValue(Schema.decodeSync(ChannelId)("300000000000000001"))],
     });
     ```
