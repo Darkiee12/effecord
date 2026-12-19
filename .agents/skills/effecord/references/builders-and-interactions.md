@@ -202,21 +202,24 @@ yield* sendInteractionResponse(
 - **`ButtonComponentContext`** (`Component.button`): `ctx.data.customId`, `ctx.message` (`Message`), `ctx.user`/`ctx.guildId`/`ctx.channel`/`ctx.member` (all `Option`).
 - **`SelectComponentContext`** (`Component.select` — handles all select types: string, user, role, channel, mentionable; there is no `Component.stringSelect`): `ctx.data.customId`, `ctx.data.values` (`readonly (string | Snowflake)[]` — narrow `typeof val === "string"` for string selects), `ctx.message`, `ctx.user`/`ctx.guildId`/`ctx.channel`/`ctx.member` (all `Option`). Handlers must return an `Effect` (e.g. `Effect.succeed(InteractionResponse.updateMessage(...))`).
 - **`ModalSubmitContext`** (`Modal.submit`): `ctx.data.customId`, `ctx.fields` (`ModalFields`), `ctx.message`/`ctx.user`/`ctx.guildId`/`ctx.channel`/`ctx.member` (all `Option`).
-- **`ModalFields` methods** (all return `Option.Option<...>`): `.getText(customId)`, `.getStringSelect(customId)`, `.getUsers(customId)`, `.getRoles(customId)`, `.getChannels(customId)`, `.getFiles(customId)`, `.getRadio(customId)`, `.getCheckboxGroup(customId)`, `.getCheckbox(customId)`.
+- **`ModalFields` methods** (all return `Option.Option<...>`): `.getText(customId)`, `.getStringSelect(customId)`, `.getUsers(customId)`, `.getRoles(customId)`, `.getChannels(customId)`, `.getFiles(customId)`, `.getRadio(customId)`, `.getCheckboxGroup(customId)`, `.getCheckbox(customId)`, `.getColor(customId)`.
 
 ## Immutable Bounded Builders (`effecord/builders`)
 
 ### Components V1 & V2
-- **Buttons**: `primaryButton`, `secondaryButton`, `successButton`, `dangerButton` (all take `{ customId, label?, emoji?, disabled? }`), `linkButton({ url, label?, emoji?, disabled? })`, `premiumButton({ skuId, disabled? })`, or generic `button({ style, ... })` (`1` Primary, `2` Secondary, `3` Success, `4` Danger).
+- **Buttons**: `primaryButton`, `secondaryButton`, `successButton`, `dangerButton` (all take `{ customId, label?, emoji?, disabled? }`), `linkButton({ url, label?, emoji?, disabled? })`, `premiumButton({ skuId, disabled? })`, or `button(ButtonConstructorOptions.Primary({ ... }))` (`Data.TaggedEnum` variants: `Primary`, `Secondary`, `Success`, `Danger`, `Link`, `Premium`).
 - **Selects**: `stringSelect({ customId, options: [selectOption({ label, value })], placeholder? })`, `userSelect`, `roleSelect`, `channelSelect`, `mentionableSelect` (inside a V2 `container({ components: [...] })`, still wrap select menus in `actionRow({ components: [...] })`).
-- **V1 layout**: `actionRow({ components: [...], id? })` (up to 5 buttons or 1 select).
+- **V1 layout**: `actionRow({ components: [...], id? })` (up to 5 buttons/overflow menus combined, or 1 select).
 - **V2 layout**:
   - `container({ components: [child1, child2], accentColor?: number | null, spoiler?, id? })` — `accentColor` takes a **24-bit integer** (`0..0xffffff` or `null`, e.g. `0x57f287`), **never** a `#RRGGBB` hex string.
-  - `section({ accessory, components: [text1, ...], id? })` — button or `thumbnail` `accessory` plus 1–3 `textDisplay(...)` items (or strings).
-  - `thumbnail(url)` / `thumbnail({ media: string | UnfurledMediaItem, description?, spoiler?, id? })` — key is `media`, **never** `url`.
+  - `section({ accessory, components: [text1, ...], id? })` — button, `thumbnail`, or `overflowMenu` `accessory` plus 1–3 `textDisplay(...)` items (or strings).
+  - `thumbnail(url)` / `thumbnail({ media: string | UnfurledMediaItem, description?, spoiler?, size?, id? })` — key is `media`, **never** `url`; optional `size` accepts `ThumbnailSize` (`0..4`).
+  - `collapsible({ items: [...], id? })` & `collapsibleItem({ label, description?, expanded?, components: [...] })` — `1..10` items, top-level or inside `container`.
+  - `overflowMenu({ groups: [...], id? })`, `overflowMenuGroup({ label?, components: [...] })`, & `defaultMenuActionItem` / `dangerMenuActionItem` / `linkMenuActionItem` / `menuActionItem(MenuActionItemConstructorOptions.Default({ ... }))` — `1..8` groups, up to `8` total items.
+  - `colorPicker({ customId, default?: 0..0xffffff, required?, id? })` — modal color picker read via `ctx.fields.getColor(customId)`.
   - `textDisplay(content)` / `textDisplay({ content, id? })`, `separator()`, `mediaGallery({ items: [...], id? })`, `file(media)` / `file({ file, spoiler?, id? })`.
   - Always set `.componentsV2()` on `MessageBuilder` (or `flags: MessageBitSet.of("IsComponentsV2")` with `MessageBitSet` from `effecord/model`).
-- **Dynamic arrays**: Use `*Of` helpers (`actionRowOf`, `containerOf`, `sectionOf`, `stringSelectOf`) which return `Result.Result<T, ComponentValidationError>` instead of throwing.
+- **Dynamic / non-throwing builders**: Use `*Of` helpers (`actionRowOf`, `containerOf`, `sectionOf`, `stringSelectOf`, `menuActionItemOf`, `defaultMenuActionItemOf`, `dangerMenuActionItemOf`, `linkMenuActionItemOf`, `overflowMenuGroupOf`, `overflowMenuOf`, `collapsibleItemOf`, `collapsibleOf`, `colorPickerOf`) which return `Result.Result<T, ComponentValidationError>` instead of throwing.
 
 ```ts
 import { Effect } from "effect";

@@ -146,12 +146,16 @@ export const CollapsibleItemChildComponent = Schema.Union([
 
 export type CollapsibleItemChildComponent = typeof CollapsibleItemChildComponent.Type;
 
-export const CollapsibleItem = Schema.Struct({
+const collapsibleItemMetaFields = {
   label: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
   description: Schema.optionalKey(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
   ),
   expanded: Schema.optionalKey(Schema.Boolean),
+};
+
+export const CollapsibleItem = Schema.Struct({
+  ...collapsibleItemMetaFields,
   components: Schema.Array(CollapsibleItemChildComponent).check(Schema.isMinLength(1)),
 });
 
@@ -352,11 +356,7 @@ export type ReceivedCollapsibleItemChildComponent =
   typeof ReceivedCollapsibleItemChildComponent.Type;
 
 export const ReceivedCollapsibleItem = Schema.Struct({
-  label: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
-  description: Schema.optionalKey(
-    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
-  ),
-  expanded: Schema.optionalKey(Schema.Boolean),
+  ...collapsibleItemMetaFields,
   components: Schema.Array(ReceivedCollapsibleItemChildComponent).check(Schema.isMinLength(1)),
 });
 

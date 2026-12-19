@@ -6,16 +6,23 @@ import { handleGatewayInteractions, type HandleGatewayInteractionsOptions } from
 import {
   type ChannelMessageResponseBody,
   Command,
+  Component,
   createInteractionHttpHandler,
   InteractionResponse,
   InteractionRouter,
   type MultipartInteractionResponse,
+  type SelectComponentInteractionData,
   SlashCommand,
   WebFetchHandler,
 } from "#interactions";
 import { fastInteractionCodec } from "#interactions/fast-codec";
 import type { GuildId } from "#model/guild";
-import type { ContextualInteraction } from "#model/interaction";
+import type {
+  ButtonComponentInteractionData,
+  ContextualInteraction,
+  MenuActionItemComponentInteractionData,
+  UnknownMessageComponentInteractionData,
+} from "#model/interaction";
 import type { UserId } from "#model/user";
 import type { UploadFile } from "#rest";
 
@@ -184,6 +191,34 @@ describe("handleGatewayInteractions options.filter", () => {
 
     expect(handleGatewayInteractions).type.not.toBeCallableWith(router, {
       unknownOption: true,
+    });
+  });
+});
+
+describe("Component routing & SelectComponentInteractionData narrowing", () => {
+  test("excludes Button, MenuActionItem, and Unknown variants from SelectComponentInteractionData", () => {
+    expect<
+      Extract<SelectComponentInteractionData, ButtonComponentInteractionData>
+    >().type.toBe<never>();
+    expect<
+      Extract<SelectComponentInteractionData, MenuActionItemComponentInteractionData>
+    >().type.toBe<never>();
+    expect<
+      Extract<SelectComponentInteractionData, UnknownMessageComponentInteractionData>
+    >().type.toBe<never>();
+  });
+
+  test("types Component.select and Component.menuActionItem handler contexts distinctly", () => {
+    Component.select("role_select", (ctx) => {
+      expect(ctx.data).type.toBe<SelectComponentInteractionData>();
+
+      return Effect.succeed(InteractionResponse.deferUpdate());
+    });
+
+    Component.menuActionItem("mod:kick", (ctx) => {
+      expect(ctx.data).type.toBe<MenuActionItemComponentInteractionData>();
+
+      return Effect.succeed(InteractionResponse.deferUpdate());
     });
   });
 });

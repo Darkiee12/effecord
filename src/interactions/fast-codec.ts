@@ -337,6 +337,21 @@ const asArray = (value: JsonValue | undefined, label: string): ReadonlyArray<Jso
 const asString = (value: JsonValue | undefined, label: string): string =>
   Predicate.isString(value) ? value : fail(`Expected string for ${label}`);
 
+const asBoundedString = (
+  value: JsonValue | undefined,
+  min: number,
+  max: number,
+  label: string,
+): string => {
+  const str = asString(value, label);
+
+  if (str.length < min || str.length > max) {
+    return fail(`Invalid ${label} length`);
+  }
+
+  return str;
+};
+
 const asNullOrString = (value: JsonValue | undefined, label: string): string | null =>
   value === null ? null : asString(value, label);
 
@@ -1548,7 +1563,7 @@ const assignMenuActionItemBase = (
   if (raw.id !== undefined) out.id = asInt(raw.id, "menuActionItem.id");
 
   if (raw.description !== undefined) {
-    out.description = asString(raw.description, "menuActionItem.description");
+    out.description = asBoundedString(raw.description, 1, 100, "menuActionItem.description");
   }
 
   if (raw.emoji !== undefined) {
@@ -1559,14 +1574,14 @@ const assignMenuActionItemBase = (
 };
 
 const decodeMenuActionItemComponent = (raw: JsonObject): MenuActionItemComponent => {
-  const label = asString(raw.label, "menuActionItem.label");
+  const label = asBoundedString(raw.label, 1, 80, "menuActionItem.label");
 
   if (raw.style === 3) {
     const out: Struct.Mutable<LinkMenuActionItemComponent> = {
       type: 26,
       style: 3,
       label,
-      url: asString(raw.url, "menuActionItem.url"),
+      url: asBoundedString(raw.url, 0, 512, "menuActionItem.url"),
     };
 
     assignMenuActionItemBase(raw, out);
@@ -1578,7 +1593,7 @@ const decodeMenuActionItemComponent = (raw: JsonObject): MenuActionItemComponent
     const out: Struct.Mutable<InteractiveMenuActionItemComponent> = {
       type: 26,
       label,
-      customId: asString(raw.custom_id, "menuActionItem.custom_id"),
+      customId: asBoundedString(raw.custom_id, 1, 100, "menuActionItem.custom_id"),
     };
 
     if (raw.style !== undefined) out.style = raw.style;
@@ -1602,7 +1617,9 @@ const decodeOverflowMenuGroup = (raw: JsonObject): OverflowMenuGroup => {
 
   const out: Struct.Mutable<OverflowMenuGroup> = { components };
 
-  if (raw.label !== undefined) out.label = asString(raw.label, "overflowMenuGroup.label");
+  if (raw.label !== undefined) {
+    out.label = asBoundedString(raw.label, 1, 80, "overflowMenuGroup.label");
+  }
 
   return out;
 };
@@ -1996,12 +2013,12 @@ const decodeCollapsibleItem = (raw: JsonObject): ReceivedCollapsibleItem => {
   }
 
   const out: Struct.Mutable<ReceivedCollapsibleItem> = {
-    label: asString(raw.label, "collapsibleItem.label"),
+    label: asBoundedString(raw.label, 1, 100, "collapsibleItem.label"),
     components,
   };
 
   if (raw.description !== undefined) {
-    out.description = asString(raw.description, "collapsibleItem.description");
+    out.description = asBoundedString(raw.description, 1, 100, "collapsibleItem.description");
   }
 
   if (raw.expanded !== undefined) {

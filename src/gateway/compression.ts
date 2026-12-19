@@ -53,6 +53,7 @@ export interface GatewayDecompressor {
 }
 
 const SYNC_FLUSH_SUFFIX = Uint8Array.of(0x00, 0x00, 0xff, 0xff);
+const ZSTD_E_FLUSH_FALLBACK = 1;
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 
 const concatBytes = (chunks: ReadonlyArray<Uint8Array>): Uint8Array => {
@@ -261,7 +262,11 @@ const makeZstdStream = Effect.gen(function* () {
   }
 
   const factory = createZstd.value;
-  const zstd = yield* openTransform(() => factory(), zlib.constants.ZSTD_e_flush ?? 1);
+
+  const zstd = yield* openTransform(
+    () => factory(),
+    zlib.constants.ZSTD_e_flush ?? ZSTD_E_FLUSH_FALLBACK,
+  );
 
   const decode = (frame: GatewayTransportFrame) =>
     Predicate.isString(frame)
