@@ -1554,4 +1554,93 @@ describe("fast-codec negative equivalence and remaining encoder branches", () =>
 
     await Promise.all(invalidPayloads.map(assertDecodeRejectsEquivalently));
   });
+
+  test("decodes and encodes nullable embed media and metadata fields equivalently to Schema", async () => {
+    const nullableEmbedWire = {
+      type: "rich",
+      author: { name: "Monitor", url: null, icon_url: null, proxy_icon_url: null },
+      footer: { text: "Footer", icon_url: null, proxy_icon_url: null },
+      provider: { name: "Example", url: null },
+      image: {
+        url: "https://cdn.discordapp.com/attachments/1/2/img.png",
+        proxy_url: null,
+        height: null,
+        width: null,
+        content_type: null,
+        placeholder: null,
+        placeholder_version: null,
+        description: null,
+        flags: null,
+      },
+      thumbnail: {
+        url: "https://cdn.discordapp.com/attachments/1/2/thumb.png",
+        description: null,
+      },
+      video: {
+        url: null,
+        description: null,
+      },
+    };
+
+    const json = JSON.stringify({
+      id: "900000000000000001",
+      application_id: "920000000000000001",
+      type: InteractionType.enums.MessageComponent,
+      token: "nullable-embed-token",
+      version: 1,
+      data: { custom_id: "btn:nullable-embed", component_type: 2 },
+      message: {
+        id: "300000000000000001",
+        channel_id: "200000000000000001",
+        author: sampleUserWire,
+        content: "",
+        timestamp: "2026-01-01T00:00:00.000Z",
+        edited_timestamp: null,
+        tts: false,
+        mention_everyone: false,
+        mentions: [],
+        mention_roles: [],
+        attachments: [],
+        embeds: [nullableEmbedWire],
+        pinned: false,
+        type: 0,
+        message_snapshots: [
+          {
+            message: {
+              type: 0,
+              content: "",
+              embeds: [nullableEmbedWire],
+              timestamp: "2026-01-01T00:00:00.000Z",
+            },
+          },
+        ],
+      },
+    });
+
+    await assertDecodeEquivalent(json);
+
+    await assertEncodeEquivalent({
+      type: InteractionCallbackType.enums.ChannelMessageWithSource,
+      data: {
+        embeds: [
+          {
+            author: { name: "Monitor", url: null, iconUrl: null, proxyIconUrl: null },
+            footer: { text: "Footer", iconUrl: null, proxyIconUrl: null },
+            provider: { name: "Example", url: null },
+            image: {
+              url: "https://cdn.discordapp.com/attachments/1/2/img.png",
+              proxyUrl: null,
+              height: null,
+              width: null,
+              contentType: null,
+              placeholder: null,
+              placeholderVersion: null,
+              description: null,
+              flags: null,
+            },
+          },
+        ],
+      },
+    });
+  });
 });
