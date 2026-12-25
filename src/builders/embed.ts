@@ -261,15 +261,15 @@ const resolveColor = (input: EmbedColorInput): Result.Result<number, EmbedValida
   return Result.succeed(Number.parseInt(hex, 16));
 };
 
-const isOptionalInt = (value: number | undefined): boolean =>
-  value === undefined || Number.isInteger(value);
+const isOptionalInt = (value: number | null | undefined): boolean =>
+  value === undefined || value === null || Number.isInteger(value);
 
 const checkMediaDimensions = (
   field: string,
   media: {
-    readonly height?: number;
-    readonly width?: number;
-    readonly placeholderVersion?: number;
+    readonly height?: number | null;
+    readonly width?: number | null;
+    readonly placeholderVersion?: number | null;
   },
 ): Result.Result<void, EmbedValidationError> =>
   !isOptionalInt(media.height) ||
