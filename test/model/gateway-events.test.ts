@@ -66,6 +66,8 @@ import {
   TypingStart,
   VoiceChannelEffectAnimationType,
   VoiceChannelEffectSend,
+  VoiceChannelStartTimeUpdate,
+  VoiceChannelStatusUpdate,
   VoiceServerToken,
   VoiceServerUpdate,
   WebhooksUpdate,
@@ -253,7 +255,7 @@ const dispatch =
     Schema.decodeEffect(schema)(input).pipe(Effect.map((data) => ({ _tag: tag, data })));
 
 describe("gateway extra event payloads", () => {
-  test("exports all 50 extra event decoders with matching tags and spreads cleanly into Ready events", async () => {
+  test("exports all 52 extra event decoders with matching tags and spreads cleanly into Ready events", async () => {
     const wirePayloads = {
       MESSAGE_REACTION_ADD: {
         user_id: userId,
@@ -464,6 +466,16 @@ describe("gateway extra event payloads", () => {
         sound_id: "1106714396018884649",
         sound_volume: 0.75,
       },
+      VOICE_CHANNEL_STATUS_UPDATE: {
+        id: channelId,
+        guild_id: guildId,
+        status: "In raid",
+      },
+      VOICE_CHANNEL_START_TIME_UPDATE: {
+        id: channelId,
+        guild_id: guildId,
+        voice_start_time: 1735200000,
+      },
       WEBHOOKS_UPDATE: { guild_id: guildId, channel_id: channelId },
       ENTITLEMENT_CREATE: entitlementWire,
       ENTITLEMENT_UPDATE: entitlementWire,
@@ -517,6 +529,8 @@ describe("gateway extra event payloads", () => {
       SOUNDBOARD_SOUNDS: "SoundboardSounds",
       VOICE_SERVER_UPDATE: "VoiceServerUpdate",
       VOICE_CHANNEL_EFFECT_SEND: "VoiceChannelEffectSend",
+      VOICE_CHANNEL_STATUS_UPDATE: "VoiceChannelStatusUpdate",
+      VOICE_CHANNEL_START_TIME_UPDATE: "VoiceChannelStartTimeUpdate",
       WEBHOOKS_UPDATE: "WebhooksUpdate",
       ENTITLEMENT_CREATE: "EntitlementCreate",
       ENTITLEMENT_UPDATE: "EntitlementUpdate",
@@ -533,7 +547,7 @@ describe("gateway extra event payloads", () => {
     >;
 
     const keys = Rec.keys(gatewayExtraEventDecoders);
-    expect(keys).toHaveLength(50);
+    expect(keys).toHaveLength(52);
 
     await Effect.runPromise(
       Effect.forEach(
@@ -1027,6 +1041,70 @@ describe("gateway extra event payloads", () => {
       Schema.decodeSync(VoiceChannelEffectSend)({
         ...defaultSoundEffectWire,
         sound_id: 0,
+      }),
+    ).toThrow();
+
+    const voiceStatusWire = { id: channelId, guild_id: guildId, status: "Playing ranked" } as const;
+    const clearedVoiceStatusWire = { id: channelId, guild_id: guildId, status: null } as const;
+    const omittedVoiceStatusWire = { id: channelId, guild_id: guildId } as const;
+
+    expect(
+      Schema.encodeSync(VoiceChannelStatusUpdate)(
+        Schema.decodeSync(VoiceChannelStatusUpdate)(voiceStatusWire),
+      ),
+    ).toEqual(voiceStatusWire);
+    expect(
+      Schema.encodeSync(VoiceChannelStatusUpdate)(
+        Schema.decodeSync(VoiceChannelStatusUpdate)(clearedVoiceStatusWire),
+      ),
+    ).toEqual(clearedVoiceStatusWire);
+    expect(
+      Schema.encodeSync(VoiceChannelStatusUpdate)(
+        Schema.decodeSync(VoiceChannelStatusUpdate)(omittedVoiceStatusWire),
+      ),
+    ).toEqual(omittedVoiceStatusWire);
+    expect(() =>
+      Schema.decodeUnknownSync(VoiceChannelStatusUpdate)({
+        id: channelId,
+        guild_id: guildId,
+        status: 123,
+      }),
+    ).toThrow();
+
+    const voiceStartWire = {
+      id: channelId,
+      guild_id: guildId,
+      voice_start_time: 1735200000,
+    } as const;
+
+    const clearedVoiceStartWire = {
+      id: channelId,
+      guild_id: guildId,
+      voice_start_time: null,
+    } as const;
+
+    const omittedVoiceStartWire = { id: channelId, guild_id: guildId } as const;
+
+    expect(
+      Schema.encodeSync(VoiceChannelStartTimeUpdate)(
+        Schema.decodeSync(VoiceChannelStartTimeUpdate)(voiceStartWire),
+      ),
+    ).toEqual(voiceStartWire);
+    expect(
+      Schema.encodeSync(VoiceChannelStartTimeUpdate)(
+        Schema.decodeSync(VoiceChannelStartTimeUpdate)(clearedVoiceStartWire),
+      ),
+    ).toEqual(clearedVoiceStartWire);
+    expect(
+      Schema.encodeSync(VoiceChannelStartTimeUpdate)(
+        Schema.decodeSync(VoiceChannelStartTimeUpdate)(omittedVoiceStartWire),
+      ),
+    ).toEqual(omittedVoiceStartWire);
+    expect(() =>
+      Schema.decodeSync(VoiceChannelStartTimeUpdate)({
+        id: channelId,
+        guild_id: guildId,
+        voice_start_time: -1,
       }),
     ).toThrow();
 
