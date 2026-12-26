@@ -71,6 +71,8 @@ const gatewayKnownEventEntries = [
   ["SoundboardSounds", "SOUNDBOARD_SOUNDS"],
   ["VoiceServerUpdate", "VOICE_SERVER_UPDATE"],
   ["VoiceChannelEffectSend", "VOICE_CHANNEL_EFFECT_SEND"],
+  ["VoiceChannelStatusUpdate", "VOICE_CHANNEL_STATUS_UPDATE"],
+  ["VoiceChannelStartTimeUpdate", "VOICE_CHANNEL_START_TIME_UPDATE"],
   ["WebhooksUpdate", "WEBHOOKS_UPDATE"],
   ["EntitlementCreate", "ENTITLEMENT_CREATE"],
   ["EntitlementUpdate", "ENTITLEMENT_UPDATE"],

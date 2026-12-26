@@ -582,6 +582,8 @@ export const makeCacheUpdater = (
         SoundboardSounds: ignoreEvent,
         VoiceServerUpdate: ignoreEvent,
         VoiceChannelEffectSend: ignoreEvent,
+        VoiceChannelStatusUpdate: ignoreEvent,
+        VoiceChannelStartTimeUpdate: ignoreEvent,
         WebhooksUpdate: ignoreEvent,
         EntitlementCreate: ignoreEvent,
         EntitlementUpdate: ignoreEvent,

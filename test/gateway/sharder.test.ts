@@ -867,7 +867,7 @@ test("DiscordConfig eventTypes filters shard dispatches before decoding through 
 
       yield* socket.receive(ready(1));
       yield* socket.receive({ op: Op.Dispatch, t: "TYPING_START", s: 2, d: { invalid: true } });
-      yield* socket.receive({ op: Op.Dispatch, t: "VOICE_CHANNEL_STATUS_UPDATE", s: 3, d: {} });
+      yield* socket.receive({ op: Op.Dispatch, t: "GUILD_APPLIED_BOOSTS_UPDATE", s: 3, d: {} });
       yield* socket.receive({ ...message, s: 4 });
 
       const events = yield* Fiber.join(collected);
