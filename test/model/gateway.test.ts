@@ -655,7 +655,9 @@ test("GatewayEventBitSet maps every dispatch tag and wire event name exhaustivel
   expect(gatewayEventIncludesWireName(allow, "MESSAGE_CREATE")).toBe(true);
   expect(gatewayEventIncludesWireName(allow, "INTERACTION_CREATE")).toBe(true);
   expect(gatewayEventIncludesWireName(allow, "TYPING_START")).toBe(false);
+  expect(gatewayEventIncludesWireName(allow, "VOICE_CHANNEL_STATUS_UPDATE")).toBe(false);
   expect(gatewayEventIncludesWireName(allow, "VOICE_CHANNEL_START_TIME_UPDATE")).toBe(false);
+  expect(gatewayEventIncludesWireName(allow, "GUILD_APPLIED_BOOSTS_UPDATE")).toBe(false);
 
   const deny = GatewayEventBitSet.except("TypingStart", "UnknownEvent");
 
@@ -665,10 +667,18 @@ test("GatewayEventBitSet maps every dispatch tag and wire event name exhaustivel
   expect(deny.has("TypingStart")).toBe(false);
   expect(deny.has("UnknownEvent")).toBe(false);
   expect(gatewayEventIncludesWireName(deny, "MESSAGE_CREATE")).toBe(true);
+  expect(gatewayEventIncludesWireName(deny, "VOICE_CHANNEL_STATUS_UPDATE")).toBe(true);
+  expect(gatewayEventIncludesWireName(deny, "VOICE_CHANNEL_START_TIME_UPDATE")).toBe(true);
   expect(gatewayEventIncludesWireName(deny, "TYPING_START")).toBe(false);
-  expect(gatewayEventIncludesWireName(deny, "VOICE_CHANNEL_START_TIME_UPDATE")).toBe(false);
+  expect(gatewayEventIncludesWireName(deny, "GUILD_APPLIED_BOOSTS_UPDATE")).toBe(false);
 
+  expect(gatewayWireEventBit("VOICE_CHANNEL_STATUS_UPDATE")).toBe(
+    GatewayEventBitSet.of("VoiceChannelStatusUpdate").bits,
+  );
   expect(gatewayWireEventBit("VOICE_CHANNEL_START_TIME_UPDATE")).toBe(
+    GatewayEventBitSet.of("VoiceChannelStartTimeUpdate").bits,
+  );
+  expect(gatewayWireEventBit("GUILD_APPLIED_BOOSTS_UPDATE")).toBe(
     GatewayEventBitSet.of("UnknownEvent").bits,
   );
 });

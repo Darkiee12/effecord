@@ -78,6 +78,8 @@ const gatewayKnownEventEntries = [
   ["SubscriptionCreate", "SUBSCRIPTION_CREATE"],
   ["SubscriptionUpdate", "SUBSCRIPTION_UPDATE"],
   ["SubscriptionDelete", "SUBSCRIPTION_DELETE"],
+  ["VoiceChannelStatusUpdate", "VOICE_CHANNEL_STATUS_UPDATE"],
+  ["VoiceChannelStartTimeUpdate", "VOICE_CHANNEL_START_TIME_UPDATE"],
 ] as const;
 
 type KnownGatewayEventEntry = (typeof gatewayKnownEventEntries)[number];

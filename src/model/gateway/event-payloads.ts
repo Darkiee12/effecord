@@ -544,6 +544,31 @@ export const VoiceChannelEffectSend = Schema.Struct({
 
 export type VoiceChannelEffectSend = typeof VoiceChannelEffectSend.Type;
 
+export const VoiceChannelStatusUpdate = Schema.Struct({
+  id: ChannelId,
+  guildId: GuildId,
+  status: Schema.optionalKey(Schema.NullOr(Schema.String)),
+}).pipe(
+  Schema.encodeKeys({
+    guildId: "guild_id",
+  }),
+);
+
+export type VoiceChannelStatusUpdate = typeof VoiceChannelStatusUpdate.Type;
+
+export const VoiceChannelStartTimeUpdate = Schema.Struct({
+  id: ChannelId,
+  guildId: GuildId,
+  voiceStartTime: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
+}).pipe(
+  Schema.encodeKeys({
+    guildId: "guild_id",
+    voiceStartTime: "voice_start_time",
+  }),
+);
+
+export type VoiceChannelStartTimeUpdate = typeof VoiceChannelStartTimeUpdate.Type;
+
 export const WebhooksUpdate = Schema.Struct({
   guildId: GuildId,
   channelId: ChannelId,
@@ -649,6 +674,11 @@ export const gatewayExtraEventDecoders = {
   SOUNDBOARD_SOUNDS: dispatch("SoundboardSounds", SoundboardSounds),
   VOICE_SERVER_UPDATE: dispatch("VoiceServerUpdate", VoiceServerUpdate),
   VOICE_CHANNEL_EFFECT_SEND: dispatch("VoiceChannelEffectSend", VoiceChannelEffectSend),
+  VOICE_CHANNEL_STATUS_UPDATE: dispatch("VoiceChannelStatusUpdate", VoiceChannelStatusUpdate),
+  VOICE_CHANNEL_START_TIME_UPDATE: dispatch(
+    "VoiceChannelStartTimeUpdate",
+    VoiceChannelStartTimeUpdate,
+  ),
   WEBHOOKS_UPDATE: dispatch("WebhooksUpdate", WebhooksUpdate),
   ENTITLEMENT_CREATE: dispatch("EntitlementCreate", EntitlementCreate),
   ENTITLEMENT_UPDATE: dispatch("EntitlementUpdate", EntitlementUpdate),
