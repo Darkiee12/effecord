@@ -262,6 +262,64 @@ describe("embeds", () => {
       Schema.encodeSync(Embed)(Schema.decodeSync(Embed)({ fields: fields.slice(0, 25) })),
     ).not.toThrow();
   });
+
+  test("accepts null embed media and metadata fields including forwarded snapshot image descriptions", () => {
+    const nullableEmbedWire = {
+      type: "rich",
+      author: { name: "Monitor", url: null, icon_url: null, proxy_icon_url: null },
+      footer: { text: "Footer", icon_url: null, proxy_icon_url: null },
+      provider: { name: "Example", url: null },
+      image: {
+        url: "https://cdn.discordapp.com/attachments/1/2/img.png",
+        proxy_url: null,
+        height: null,
+        width: null,
+        content_type: null,
+        placeholder: null,
+        placeholder_version: null,
+        description: null,
+        flags: null,
+      },
+      thumbnail: {
+        url: "https://cdn.discordapp.com/attachments/1/2/thumb.png",
+        description: null,
+      },
+      video: {
+        url: null,
+        description: null,
+        height: null,
+        width: null,
+      },
+    } as const;
+
+    const decodedEmbed = Schema.decodeSync(Embed)(nullableEmbedWire);
+
+    expect(decodedEmbed.image?.description).toBeNull();
+    expect(decodedEmbed.provider?.url).toBeNull();
+    expect(decodedEmbed.video?.url).toBeNull();
+    expect(Schema.encodeSync(Embed)(decodedEmbed)).toEqual(nullableEmbedWire);
+
+    const forwardedMessageWire = {
+      ...minimalMessageWire,
+      message_snapshots: [
+        {
+          message: {
+            type: 0,
+            content: "",
+            embeds: [nullableEmbedWire],
+            timestamp: "2024-01-02T03:04:05.000Z",
+          },
+        },
+      ],
+    } as const;
+
+    const decodedForwarded = Schema.decodeSync(GatewayMessage)(forwardedMessageWire);
+
+    expect(
+      decodedForwarded.messageSnapshots?.[0]?.message.embeds?.[0]?.image?.description,
+    ).toBeNull();
+    expect(Schema.encodeSync(GatewayMessage)(decodedForwarded)).toEqual(forwardedMessageWire);
+  });
 });
 
 describe("allowed mentions", () => {

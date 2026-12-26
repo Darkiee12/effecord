@@ -2134,36 +2134,43 @@ const decodeMessageComponent = (raw: JsonObject): ReceivedMessageComponent => {
 const decodeEmbedMediaFields = (
   raw: JsonObject,
   out: {
-    proxyUrl?: string;
-    height?: number;
-    width?: number;
-    contentType?: string;
-    placeholder?: string;
-    placeholderVersion?: number;
-    description?: string;
-    flags?: InstanceType<typeof EmbedMediaBitSet>;
+    proxyUrl?: string | null;
+    height?: number | null;
+    width?: number | null;
+    contentType?: string | null;
+    placeholder?: string | null;
+    placeholderVersion?: number | null;
+    description?: string | null;
+    flags?: InstanceType<typeof EmbedMediaBitSet> | null;
   },
 ): void => {
-  if (raw.proxy_url !== undefined) out.proxyUrl = asString(raw.proxy_url, "embedMedia.proxy_url");
-
-  if (raw.height !== undefined) out.height = asInt(raw.height, "embedMedia.height");
-
-  if (raw.width !== undefined) out.width = asInt(raw.width, "embedMedia.width");
-
-  if (raw.content_type !== undefined)
-    out.contentType = asString(raw.content_type, "embedMedia.content_type");
-
-  if (raw.placeholder !== undefined)
-    out.placeholder = asString(raw.placeholder, "embedMedia.placeholder");
-
-  if (raw.placeholder_version !== undefined) {
-    out.placeholderVersion = asInt(raw.placeholder_version, "embedMedia.placeholder_version");
+  if (raw.proxy_url !== undefined) {
+    out.proxyUrl = asNullOrString(raw.proxy_url, "embedMedia.proxy_url");
   }
 
-  if (raw.description !== undefined)
-    out.description = asString(raw.description, "embedMedia.description");
+  if (raw.height !== undefined) out.height = asNullOrInt(raw.height, "embedMedia.height");
 
-  if (raw.flags !== undefined) out.flags = asEmbedMediaFlags(raw.flags, "embedMedia.flags");
+  if (raw.width !== undefined) out.width = asNullOrInt(raw.width, "embedMedia.width");
+
+  if (raw.content_type !== undefined) {
+    out.contentType = asNullOrString(raw.content_type, "embedMedia.content_type");
+  }
+
+  if (raw.placeholder !== undefined) {
+    out.placeholder = asNullOrString(raw.placeholder, "embedMedia.placeholder");
+  }
+
+  if (raw.placeholder_version !== undefined) {
+    out.placeholderVersion = asNullOrInt(raw.placeholder_version, "embedMedia.placeholder_version");
+  }
+
+  if (raw.description !== undefined) {
+    out.description = asNullOrString(raw.description, "embedMedia.description");
+  }
+
+  if (raw.flags !== undefined) {
+    out.flags = raw.flags === null ? null : asEmbedMediaFlags(raw.flags, "embedMedia.flags");
+  }
 };
 
 const asEmbedType = (value: JsonValue | undefined): ReceivedEmbedType => {
@@ -2191,10 +2198,12 @@ const asEmbedType = (value: JsonValue | undefined): ReceivedEmbedType => {
 const decodeEmbedFooter = (raw: JsonObject): EmbedFooter => {
   const footer: Struct.Mutable<EmbedFooter> = { text: asString(raw.text, "embed.footer.text") };
 
-  if (raw.icon_url !== undefined) footer.iconUrl = asString(raw.icon_url, "embed.footer.icon_url");
+  if (raw.icon_url !== undefined) {
+    footer.iconUrl = asNullOrString(raw.icon_url, "embed.footer.icon_url");
+  }
 
   if (raw.proxy_icon_url !== undefined) {
-    footer.proxyIconUrl = asString(raw.proxy_icon_url, "embed.footer.proxy_icon_url");
+    footer.proxyIconUrl = asNullOrString(raw.proxy_icon_url, "embed.footer.proxy_icon_url");
   }
 
   return footer;
@@ -2220,7 +2229,7 @@ const decodeEmbedThumbnail = (raw: JsonObject): EmbedThumbnail => {
 const decodeEmbedVideo = (raw: JsonObject): EmbedVideo => {
   const video: Struct.Mutable<EmbedVideo> = {};
 
-  if (raw.url !== undefined) video.url = asString(raw.url, "embed.video.url");
+  if (raw.url !== undefined) video.url = asNullOrString(raw.url, "embed.video.url");
   decodeEmbedMediaFields(raw, video);
 
   return video;
@@ -2229,9 +2238,9 @@ const decodeEmbedVideo = (raw: JsonObject): EmbedVideo => {
 const decodeEmbedProvider = (raw: JsonObject): EmbedProvider => {
   const provider: Struct.Mutable<EmbedProvider> = {};
 
-  if (raw.name !== undefined) provider.name = asString(raw.name, "embed.provider.name");
+  if (raw.name !== undefined) provider.name = asNullOrString(raw.name, "embed.provider.name");
 
-  if (raw.url !== undefined) provider.url = asString(raw.url, "embed.provider.url");
+  if (raw.url !== undefined) provider.url = asNullOrString(raw.url, "embed.provider.url");
 
   return provider;
 };
@@ -2239,12 +2248,14 @@ const decodeEmbedProvider = (raw: JsonObject): EmbedProvider => {
 const decodeEmbedAuthor = (raw: JsonObject): EmbedAuthor => {
   const author: Struct.Mutable<EmbedAuthor> = { name: asString(raw.name, "embed.author.name") };
 
-  if (raw.url !== undefined) author.url = asString(raw.url, "embed.author.url");
+  if (raw.url !== undefined) author.url = asNullOrString(raw.url, "embed.author.url");
 
-  if (raw.icon_url !== undefined) author.iconUrl = asString(raw.icon_url, "embed.author.icon_url");
+  if (raw.icon_url !== undefined) {
+    author.iconUrl = asNullOrString(raw.icon_url, "embed.author.icon_url");
+  }
 
   if (raw.proxy_icon_url !== undefined) {
-    author.proxyIconUrl = asString(raw.proxy_icon_url, "embed.author.proxy_icon_url");
+    author.proxyIconUrl = asNullOrString(raw.proxy_icon_url, "embed.author.proxy_icon_url");
   }
 
   return author;
@@ -4214,7 +4225,9 @@ const encodeEmbedMedia = (media: EmbedImage | EmbedThumbnail | EmbedVideo): Json
 
   if (media.description !== undefined) out.description = media.description;
 
-  if (media.flags !== undefined) out.flags = Number(media.flags.bits);
+  if (media.flags !== undefined) {
+    out.flags = media.flags === null ? null : Number(media.flags.bits);
+  }
 
   return out;
 };

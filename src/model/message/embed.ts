@@ -72,9 +72,9 @@ export type EmbedMediaFlags = typeof EmbedMediaFlags.Type;
 // https://docs.discord.com/developers/resources/message#embed-object-embed-author-structure
 export const EmbedAuthor = Schema.Struct({
   name: Schema.String,
-  url: Schema.optionalKey(Schema.String),
-  iconUrl: Schema.optionalKey(Schema.String),
-  proxyIconUrl: Schema.optionalKey(Schema.String),
+  url: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  iconUrl: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  proxyIconUrl: Schema.optionalKey(Schema.NullOr(Schema.String)),
 }).pipe(
   Schema.encodeKeys({
     iconUrl: "icon_url",
@@ -87,8 +87,8 @@ export type EmbedAuthor = typeof EmbedAuthor.Type;
 // https://docs.discord.com/developers/resources/message#embed-object-embed-footer-structure
 export const EmbedFooter = Schema.Struct({
   text: Schema.String,
-  iconUrl: Schema.optionalKey(Schema.String),
-  proxyIconUrl: Schema.optionalKey(Schema.String),
+  iconUrl: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  proxyIconUrl: Schema.optionalKey(Schema.NullOr(Schema.String)),
 }).pipe(
   Schema.encodeKeys({
     iconUrl: "icon_url",
@@ -99,14 +99,14 @@ export const EmbedFooter = Schema.Struct({
 export type EmbedFooter = typeof EmbedFooter.Type;
 
 const embedImageFields = {
-  proxyUrl: Schema.optionalKey(Schema.String),
-  height: Schema.optionalKey(Schema.Int),
-  width: Schema.optionalKey(Schema.Int),
-  contentType: Schema.optionalKey(Schema.String),
-  placeholder: Schema.optionalKey(Schema.String),
-  placeholderVersion: Schema.optionalKey(Schema.Int),
-  description: Schema.optionalKey(Schema.String),
-  flags: Schema.optionalKey(EmbedMediaFlags),
+  proxyUrl: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  height: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+  width: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+  contentType: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  placeholder: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  placeholderVersion: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+  description: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  flags: Schema.optionalKey(Schema.NullOr(EmbedMediaFlags)),
 };
 
 const embedImageKeys = {
@@ -134,7 +134,7 @@ export type EmbedThumbnail = typeof EmbedThumbnail.Type;
 // https://docs.discord.com/developers/resources/message#embed-object-embed-video-structure
 // Every video field is optional.
 export const EmbedVideo = Schema.Struct({
-  url: Schema.optionalKey(Schema.String),
+  url: Schema.optionalKey(Schema.NullOr(Schema.String)),
   ...embedImageFields,
 }).pipe(Schema.encodeKeys(embedImageKeys));
 
@@ -142,8 +142,8 @@ export type EmbedVideo = typeof EmbedVideo.Type;
 
 // https://docs.discord.com/developers/resources/message#embed-object-embed-provider-structure
 export const EmbedProvider = Schema.Struct({
-  name: Schema.optionalKey(Schema.String),
-  url: Schema.optionalKey(Schema.String),
+  name: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  url: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 
 export type EmbedProvider = typeof EmbedProvider.Type;
