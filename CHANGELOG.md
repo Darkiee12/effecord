@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added first-class Gateway v10 dispatch schemas, decoders, and `GatewayEventType` / `GatewayEventBitSet` entries (appended to preserve existing bit positions) for `VOICE_CHANNEL_STATUS_UPDATE` (`VoiceChannelStatusUpdate`: `{ id, guildId, status?: string | null }`) and `VOICE_CHANNEL_START_TIME_UPDATE` (`VoiceChannelStartTimeUpdate`: `{ id, guildId, voiceStartTime?: NonNegativeInt | null }`).
   - Handled both events in `CacheUpdater` (`ignoreEvent`), eliminating real-world `UnknownEvent` noise for voice channel status and start-time updates.
 
+### Fixed
+
+- **Nullable Embed Media & Metadata Fields (`effecord/model/message`, `effecord/interactions`, `effecord/builders`)**:
+  - Allowed explicit `null` on optional fields of `EmbedImage`, `EmbedThumbnail`, `EmbedVideo`, `EmbedProvider`, `EmbedAuthor`, and `EmbedFooter` (including `embeds[0].image.description: null` emitted by Discord on forwarded `message_snapshots`), aligning with `Attachment` and mirroring nullable decode/encode handling in `fastInteractionCodec` and `EmbedBuilder`.
+
 ## [0.4.0] - 2026-12-19
 
 ### Added
