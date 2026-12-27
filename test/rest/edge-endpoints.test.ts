@@ -165,9 +165,15 @@ const runRest = <A, E>(
   );
 
 test("Subscription and ApplicationRoleConnectionMetadata schemas round-trip snake_case wire shapes and reject invalid inputs", () => {
+  expect(SubscriptionStatus.enums).toEqual({
+    Active: 0,
+    Inactive: 1,
+    Ending: 2,
+  });
+
   const decodedSub = Schema.decodeSync(Subscription)(subscriptionWire);
 
-  expect(decodedSub.status).toBe(SubscriptionStatus.enums.Inactive);
+  expect(decodedSub.status).toBe(SubscriptionStatus.enums.Ending);
   expect(decodedSub.country).toBe("US");
   expect(Schema.encodeSync(Subscription)(decodedSub)).toEqual(subscriptionWire);
 
@@ -460,7 +466,7 @@ test("voice state GET, SKU subscriptions, and role connection metadata endpoints
       });
 
       expect(filteredSubs).toHaveLength(1);
-      expect(filteredSubs[0]?.status).toBe(SubscriptionStatus.enums.Inactive);
+      expect(filteredSubs[0]?.status).toBe(SubscriptionStatus.enums.Ending);
 
       const oauthSubs = yield* rest.entitlements.listSubscriptions({ skuId });
       expect(oauthSubs).toHaveLength(1);
