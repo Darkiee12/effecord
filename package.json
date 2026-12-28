@@ -71,6 +71,8 @@
     "#rest/payloads": "./src/rest/payloads/index.ts",
     "#rest/ratelimiter": "./src/rest/ratelimiter/index.ts",
     "#util": "./src/util/index.ts",
+    "#voice": "./src/voice/index.ts",
+    "#voice/node": "./src/voice/udp-node.ts",
     "#*": "./src/*.ts"
   },
   "exports": {
@@ -85,7 +87,9 @@
     "./builders": "./src/builders/index.ts",
     "./interactions": "./src/interactions/index.ts",
     "./interactions/fast": "./src/interactions/fast-codec.ts",
-    "./util": "./src/util/index.ts"
+    "./util": "./src/util/index.ts",
+    "./voice": "./src/voice/index.ts",
+    "./voice/node": "./src/voice/udp-node.ts"
   },
   "publishConfig": {
     "directory": "dist"
