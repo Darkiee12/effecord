@@ -246,7 +246,7 @@ const MAX_SNOWFLAKE = (1n << 64n) - 1n;
 const POSITIVE_DECIMAL_PATTERN = /^[1-9]\d*$/u;
 const NON_NEGATIVE_DECIMAL_PATTERN = /^(?:0|[1-9]\d*)$/u;
 
-const makeSnowflake = Brand.nominal<typeof Snowflake.Snowflake.Type>();
+const makeSnowflake = Brand.nominal<Snowflake.Snowflake>();
 const makeInteractionId = Brand.nominal<InteractionId>();
 const makeApplicationId = Brand.nominal<ApplicationId>();
 const makeGuildId = Brand.nominal<GuildId>();

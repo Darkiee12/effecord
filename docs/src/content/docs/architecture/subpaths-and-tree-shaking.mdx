@@ -18,7 +18,7 @@ effecord declares `"sideEffects": false` in `package.json` and exposes **12 subp
 | `effecord/interactions/fast` | `src/interactions/fast-codec.ts` | `fastInteractionCodec`, `decodeInteractionJsonFast`, `encodeInteractionResponseJsonFast` |
 | `effecord/builders` | `src/builders/index.ts` | `EmbedBuilder`, `Components` (V1 & V2), `MessageBuilder`, `ModalBuilder`, validation errors |
 | `effecord/model` | `src/model/index.ts` | Core Discord v10 schemas (`Guild`, `Channel`, `Message`, `User`, `Role`, `Interaction`, `Permission`, `MessageBitSet`) + namespaced `*Models` |
-| `effecord/model/snowflake` | `src/model/snowflake.ts` | `Snowflake`, `fromString`, `getTimestamp`, `getNativeDate`, `DISCORD_GENESIS_EPOCH` |
+| `effecord/model/snowflake` | `src/model/snowflake.ts` | `Snowflake`, `branded`, `fromString`, `Order`, `Equivalence`, `equals`, `getTimestamp`, `getNativeDate`, `deconstruct`, `fromTimestamp`, `DISCORD_GENESIS_EPOCH` |
 | `effecord/model/*` | `src/model/*/index.ts` | Domain-specific models: `application`, `audit-log`, `automod`, `channel`, `emoji`, `entitlement`, `gateway`, `guild`, `interaction`, `invite`, `message`, `permission`, `presence`, `reaction`, `role`, `scheduled-event`, `stage`, `sticker`, `user`, `voice`, `webhook` |
 | `effecord/util` | `src/util/index.ts` | `BitSet`, `Num`, REST `Stream` paginators, permission calculators, Markdown formatting, CDN & OAuth2 URL helpers |
 

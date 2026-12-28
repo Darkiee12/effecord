@@ -1,17 +1,22 @@
 import { describe, expect, test } from "bun:test";
-import { DateTime, Effect, Option, Result, Schema } from "effect";
+import { Array as Arr, DateTime, Effect, Option, Order, pipe, Result, Schema } from "effect";
 
 import { ChannelId, RoleId, UserId } from "#model";
 import {
   DISCORD_GENESIS_EPOCH,
+  deconstruct,
+  Equivalence as SnowflakeEquivalence,
+  equals as snowflakeEquals,
   from,
   fromOption,
   fromResult,
   fromString,
+  fromTimestamp,
   fromUnsafe,
   getNativeDate,
   getTimestamp,
   is,
+  Order as SnowflakeOrder,
   Snowflake,
 } from "#model/snowflake";
 
@@ -148,5 +153,82 @@ describe("Snowflake", () => {
     for (const err of errors) {
       expect(err).toBeInstanceOf(Schema.SchemaError);
     }
+  });
+
+  test("supports Order, Equivalence, and dual equals on Snowflake and branded IDs", () => {
+    const a = ChannelId.fromUnsafe("175928847299117063");
+    const b = ChannelId.fromUnsafe("175928847299117064");
+    const aDup = ChannelId.fromUnsafe(175928847299117063n);
+
+    expect(ChannelId.Order(a, b)).toBe(-1);
+    expect(ChannelId.Order(b, a)).toBe(1);
+    expect(ChannelId.Order(a, aDup)).toBe(0);
+    expect(Arr.sort([b, a, aDup], ChannelId.Order)).toEqual([a, aDup, b]);
+    expect(Order.min(ChannelId.Order)(b, a)).toBe(a);
+    expect(Order.max(ChannelId.Order)(b, a)).toBe(b);
+
+    expect(ChannelId.Equivalence(a, aDup)).toBe(true);
+    expect(ChannelId.Equivalence(a, b)).toBe(false);
+    expect(Arr.dedupeWith([a, b, aDup], ChannelId.Equivalence)).toEqual([a, b]);
+
+    expect(ChannelId.equals(a, aDup)).toBe(true);
+    expect(ChannelId.equals(a, b)).toBe(false);
+    expect(pipe(a, ChannelId.equals(aDup))).toBe(true);
+    expect(pipe(a, ChannelId.equals(b))).toBe(false);
+    expect([a, b, aDup].filter(ChannelId.equals(a))).toEqual([a, aDup]);
+
+    const s1 = fromUnsafe(100n);
+    const s2 = fromUnsafe(200n);
+    expect(SnowflakeOrder(s1, s2)).toBe(-1);
+    expect(SnowflakeEquivalence(s1, fromUnsafe("100"))).toBe(true);
+    expect(snowflakeEquals(s1, s2)).toBe(false);
+    expect(pipe(s2, snowflakeEquals(fromUnsafe("200")))).toBe(true);
+  });
+
+  test("deconstruct unpacks Discord reference snowflake and boundaries", () => {
+    const ref = fromUnsafe("175928847299117063");
+    const parts = deconstruct(ref);
+
+    expect(DateTime.formatIso(parts.timestamp)).toBe("2016-04-30T11:18:25.796Z");
+    expect(parts.workerId).toBe(1);
+    expect(parts.processId).toBe(0);
+    expect(parts.increment).toBe(7);
+
+    const maxParts = deconstruct(fromUnsafe(MAX_SNOWFLAKE));
+    expect(maxParts.workerId).toBe(31);
+    expect(maxParts.processId).toBe(31);
+    expect(maxParts.increment).toBe(4095);
+  });
+
+  test("fromTimestamp builds boundary snowflakes from DateTime, Date, and epoch ms", () => {
+    const refIso = "2016-04-30T11:18:25.796Z";
+    const refDate = new Date(refIso);
+    const refDateTime = DateTime.makeUnsafe(refDate);
+    const refMs = refDate.getTime();
+    const expected = BigInt(refMs - DISCORD_GENESIS_EPOCH) << 22n;
+
+    const fromMs = Option.getOrThrow(fromTimestamp(refMs));
+    const fromDate = Option.getOrThrow(fromTimestamp(refDate));
+    const fromDt = Option.getOrThrow(fromTimestamp(refDateTime));
+
+    expect<bigint>(fromMs).toBe(expected);
+    expect<bigint>(fromDate).toBe(expected);
+    expect<bigint>(fromDt).toBe(expected);
+    expect(deconstruct(fromMs)).toEqual({
+      timestamp: refDateTime,
+      workerId: 0,
+      processId: 0,
+      increment: 0,
+    });
+
+    const genesisPlusOne = Option.getOrThrow(fromTimestamp(DISCORD_GENESIS_EPOCH + 1));
+    expect<bigint>(genesisPlusOne).toBe(1n << 22n);
+
+    expect(Option.isNone(fromTimestamp(DISCORD_GENESIS_EPOCH))).toBe(true);
+    expect(Option.isNone(fromTimestamp(DISCORD_GENESIS_EPOCH - 1))).toBe(true);
+    expect(Option.isNone(fromTimestamp(Number.NaN))).toBe(true);
+    expect(Option.isNone(fromTimestamp(Number.POSITIVE_INFINITY))).toBe(true);
+    expect(Option.isNone(fromTimestamp(new Date("invalid")))).toBe(true);
+    expect(Option.isNone(fromTimestamp(DISCORD_GENESIS_EPOCH + 2 ** 42))).toBe(true);
   });
 });

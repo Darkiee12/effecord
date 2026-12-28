@@ -220,4 +220,35 @@ describe("BitSet", () => {
     expectTypeOf(Permission.flags.BanMembers).toEqualTypeOf<PermissionBitSet>();
     expectTypeOf<MessageBitSet>().not.toEqualTypeOf<PermissionBitSet>();
   });
+
+  test("supports typed isEmpty(), equals(), and isSubsetOf() checks", () => {
+    expect(MessageBitSet.empty.isEmpty()).toBe(true);
+    expect(MessageBitSet.of().isEmpty()).toBe(true);
+    expect(MessageBitSet.flags.Ephemeral.isEmpty()).toBe(false);
+    expect(Permission.empty.isEmpty()).toBe(true);
+    expect(Permission.flags.BypassSlowmode.isEmpty()).toBe(false);
+
+    const a = MessageBitSet.of("SuppressEmbeds", "Ephemeral");
+    const aSame = MessageBitSet.flags.Ephemeral.add("SuppressEmbeds");
+    const b = MessageBitSet.of("SuppressEmbeds", "Ephemeral", "IsComponentsV2");
+
+    expect(a.equals(aSame)).toBe(true);
+    expect(a.equals(b)).toBe(false);
+    expect(MessageBitSet.empty.equals(MessageBitSet.of())).toBe(true);
+
+    expect(MessageBitSet.empty.isSubsetOf(a)).toBe(true);
+    expect(MessageBitSet.empty.isSubsetOf(MessageBitSet.empty)).toBe(true);
+    expect(a.isSubsetOf(aSame)).toBe(true);
+    expect(a.isSubsetOf(b)).toBe(true);
+    expect(b.isSubsetOf(a)).toBe(false);
+    expect(b.isSubsetOf(MessageBitSet.all)).toBe(true);
+
+    const highPerms = Permission.of("PinMessages", "BypassSlowmode");
+    const supersetPerms = Permission.of("BanMembers", "PinMessages", "BypassSlowmode");
+
+    expect(highPerms.equals(Permission.of("BypassSlowmode", "PinMessages"))).toBe(true);
+    expect(highPerms.equals(supersetPerms)).toBe(false);
+    expect(highPerms.isSubsetOf(supersetPerms)).toBe(true);
+    expect(supersetPerms.isSubsetOf(highPerms)).toBe(false);
+  });
 });

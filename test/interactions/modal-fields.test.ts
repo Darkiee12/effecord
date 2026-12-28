@@ -186,9 +186,7 @@ describe("ModalFields", () => {
     expect(roles).toEqual(Option.some([roleId1, roleId2]));
 
     const mentionables = fields.getMentionables("mentions");
-    expectTypeOf(mentionables).toEqualTypeOf<
-      Option.Option<ReadonlyArray<typeof Snowflake.Snowflake.Type>>
-    >();
+    expectTypeOf(mentionables).toEqualTypeOf<Option.Option<ReadonlyArray<Snowflake.Snowflake>>>();
     expect(mentionables).toEqual(Option.some([mentionableId1, mentionableId2]));
 
     const channels = fields.getChannels("channels");

@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "${SKIP_DOCS_CHECK:-0}" == "1" ]]; then
+  exit 0
+fi
+
+staged_files="$(git diff --cached --name-only --diff-filter=ACMR)"
+
+if ! printf '%s\n' "${staged_files}" | grep -qx 'CHANGELOG\.md'; then
+  exit 0
+fi
+
+base_ref=""
+if git rev-parse --verify --quiet origin/main >/dev/null 2>&1; then
+  base_ref="origin/main"
+elif git rev-parse --verify --quiet main >/dev/null 2>&1; then
+  base_ref="main"
+fi
+
+branch_files=""
+if [[ -n "${base_ref}" ]]; then
+  branch_files="$(git diff --name-only --diff-filter=ACMR "${base_ref}...HEAD" 2>/dev/null || true)"
+fi
+
+all_changed="$(printf '%s\n%s\n' "${staged_files}" "${branch_files}" | sed '/^$/d' | sort -u)"
+
+missing_docs=0
+if ! printf '%s\n' "${all_changed}" | grep -Eq '^(docs/|README\.md$|\.agents/skills/effecord/)'; then
+  missing_docs=1
+fi
+
+audit_output="$(
+  BASE_REF="${base_ref}" python3 - <<'PY'
+import os, re, subprocess
+
+base_ref = os.environ.get("BASE_REF", "")
+diff_specs = [["git", "diff", "--cached", "-U0", "--", "src"]]
+if base_ref:
+    diff_specs.append(["git", "diff", "-U0", f"{base_ref}...HEAD", "--", "src"])
+
+added_exports = set()
+modified_exports = set()
+export_re = re.compile(r"^export\s+(?:async\s+)?(?:const|function|class|interface|type)\s+(\w+)")
+
+for cmd in diff_specs:
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.returncode != 0:
+        continue
+    cur_file = None
+    cur_line = 0
+    for line in res.stdout.splitlines():
+        if line.startswith("+++ b/"):
+            cur_file = line[6:]
+        elif line.startswith("@@ "):
+            m = re.search(r"\+(\d+)", line)
+            if m:
+                cur_line = int(m.group(1))
+        elif line.startswith("-") and not line.startswith("---"):
+            text = line[1:]
+            if cur_file and cur_file.endswith(".ts") and export_re.match(text):
+                modified_exports.add((cur_file, text.strip()))
+        elif line.startswith("+") and not line.startswith("+++"):
+            text = line[1:]
+            if cur_file and cur_file.endswith(".ts") and export_re.match(text):
+                added_exports.add((cur_file, cur_line, text.strip()))
+            cur_line += 1
+
+missing = []
+for path, lineno, decl in sorted(added_exports):
+    if not os.path.isfile(path):
+        continue
+    with open(path, encoding="utf-8") as f:
+        lines = f.readlines()
+    idx = lineno - 2
+    while idx >= 0 and lines[idx].strip() == "":
+        idx -= 1
+    has_tsdoc = False
+    if idx >= 0 and lines[idx].strip().endswith("*/"):
+        scan = idx
+        while scan >= 0:
+            if "/**" in lines[scan]:
+                has_tsdoc = True
+                break
+            if "/*" in lines[scan] and "/**" not in lines[scan]:
+                break
+            scan -= 1
+    if not has_tsdoc:
+        missing.append(f"MISSING_TSDOC:  - {path}:{lineno}: {decl}")
+
+for path, decl in sorted(modified_exports):
+    missing.append(f"MODIFIED_EXPORT:  - {path}: {decl}")
+
+if missing:
+    print("\n".join(missing))
+PY
+)"
+
+missing_tsdoc="$(printf '%s\n' "${audit_output}" | sed -n 's/^MISSING_TSDOC://p')"
+modified_exports="$(printf '%s\n' "${audit_output}" | sed -n 's/^MODIFIED_EXPORT://p')"
+
+if [[ "${missing_docs}" -eq 1 || -n "${missing_tsdoc}" ]]; then
+  echo "pre-commit: release/changelog documentation checks failed:" >&2
+  echo "" >&2
+
+  if [[ "${missing_docs}" -eq 1 ]]; then
+    cat >&2 <<'EOF'
+[1] Missing documentation updates alongside CHANGELOG.md:
+    - New feature: Does it deserve a dedicated section and runnable TypeScript
+      code snippet in docs/src/content/docs/reference/*.mdx?
+    - Changed API/signature: Did any existing API, option shape, or function
+      signature change so existing docs/examples/skills went stale?
+    - Update README.md (subpath table) and .agents/skills/effecord/ (which also
+      feeds auto-generated llms.txt and llms-full.txt during docs builds).
+
+EOF
+  fi
+
+  if [[ -n "${missing_tsdoc}" ]]; then
+    cat >&2 <<EOF
+[2] New public exports in src/ are missing /** ... */ JSDoc/TSDoc comments
+    (needed so Starlight TypeDoc can document and cross-link them):
+${missing_tsdoc}
+
+EOF
+  fi
+
+  if [[ -n "${modified_exports}" ]]; then
+    cat >&2 <<EOF
+[3] Existing public export lines changed in src/ — verify docs & skills aren't stale:
+${modified_exports}
+
+EOF
+  fi
+
+  cat >&2 <<'EOF'
+If this release is purely internal or a bugfix with no public API or doc impact,
+bypass explicitly with:
+  SKIP_DOCS_CHECK=1 git commit ...
+EOF
+  exit 1
+fi
+
+if [[ -n "${modified_exports}" ]]; then
+  cat >&2 <<EOF
+pre-commit note: existing public export lines changed in src/ — double-check that
+docs/, README.md, and .agents/skills/effecord/ (llms.txt) reflect any signature changes:
+${modified_exports}
+EOF
+fi

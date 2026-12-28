@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.3] - 2026-12-28
+
+### Added
+
+- **Snowflake Ordering, Equality & Decomposition Utilities (`effecord/model/snowflake`, `effecord/model/*`)**:
+  - Attached brand-preserving `Order`, `Equivalence`, and dual `equals` (data-first / data-last) to `Snowflake` and all 26 `Snowflake.branded(...)` IDs with zero per-brand allocation, enforcing same-brand comparisons at compile time.
+  - Added `DeconstructedSnowflake` / `deconstruct(id)` (`timestamp`, `workerId`, `processId`, `increment`), `fromTimestamp(DateTime | Date | number): Option.Option<Snowflake>` for `before`/`after` pagination cursors, and exported `export type Snowflake = typeof Snowflake.Type`.
+- **BitSet Typed Comparison Helpers (`effecord/util/bitset`, `effecord/model/*`)**:
+  - Added family-typed `isEmpty()`, `equals(other)`, and `isSubsetOf(other)` methods to `BitSetInstance` and generated `BitSet` classes (`Permission`, `MessageBitSet`, etc.), rejecting cross-family comparisons at compile time.
+
 ## [0.4.2] - 2026-12-27
 
 ### Fixed
@@ -186,6 +196,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Utilities (`effecord/util`)**:
   - `Stream`-based cursor pagination (`paginateChannelMessages`, `paginateGuildMembers`, `paginateGuildBans`, `paginateAuditLog`, `paginateReactions`, `paginateArchivedThreads`), permission calculators (`computeBasePermissions`, `computeOverwrites`, `computeChannelPermissions`), Markdown formatting, CDN URL builders, OAuth2 `botInviteUrl`, `BitSet`, and `Num`.
 
+[0.4.3]: https://github.com/Darkiee12/effecord/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/Darkiee12/effecord/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/Darkiee12/effecord/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Darkiee12/effecord/compare/v0.3.0...v0.4.0

@@ -17,6 +17,12 @@ import { HashMap, Record, Schema, SchemaGetter, SchemaTransformation } from "eff
 export interface BitSetInstance<Id extends string, Name extends string> {
   readonly _bitSetId?: Id;
   readonly bits: bigint;
+  /** Returns `true` when no flag bits are set (`bits === 0n`). */
+  isEmpty(): boolean;
+  /** Returns `true` when `other` has the exact same underlying bitmask as this instance. */
+  equals(other: BitSetInstance<Id, Name>): boolean;
+  /** Returns `true` when every bit set in this instance is also set in `other`. */
+  isSubsetOf(other: BitSetInstance<Id, Name>): boolean;
   has(flag: Name): boolean;
   any(flags: ReadonlyArray<Name>): boolean;
   all(flags: ReadonlyArray<Name>): boolean;
@@ -111,6 +117,18 @@ export const make = <const Id extends string, Name extends string>(
 
       return new BitSet({ bits: allBits & ~excluded });
     };
+
+    isEmpty(): boolean {
+      return this.bits === 0n;
+    }
+
+    equals(other: BitSetInstance<Id, Name>): boolean {
+      return this.bits === other.bits;
+    }
+
+    isSubsetOf(other: BitSetInstance<Id, Name>): boolean {
+      return (this.bits & other.bits) === this.bits;
+    }
 
     has(flag: Name): boolean {
       const bit = mask(flag);

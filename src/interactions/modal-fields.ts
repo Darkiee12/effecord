@@ -33,9 +33,7 @@ export interface ModalFields {
   readonly getStringSelect: (customId: string) => Option.Option<ReadonlyArray<string>>;
   readonly getUsers: (customId: string) => Option.Option<ReadonlyArray<UserId>>;
   readonly getRoles: (customId: string) => Option.Option<ReadonlyArray<RoleId>>;
-  readonly getMentionables: (
-    customId: string,
-  ) => Option.Option<ReadonlyArray<typeof Snowflake.Snowflake.Type>>;
+  readonly getMentionables: (customId: string) => Option.Option<ReadonlyArray<Snowflake.Snowflake>>;
   readonly getChannels: (customId: string) => Option.Option<ReadonlyArray<ChannelId>>;
   readonly getFiles: (customId: string) => Option.Option<ReadonlyArray<AttachmentId>>;
   readonly getRadio: (customId: string) => Option.Option<string>;
