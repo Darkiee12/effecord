@@ -79,7 +79,8 @@ const math = SlashCommand.global("math", "Quick arithmetic")
 ## Context Menus, Integration Types & Permissions
 
 - **`MessageCommand` & `UserCommand`**: Use `MessageCommand.global(name)` or `UserCommand.global(name)` (also `.guild` / `.dm`). The handler receives `(ctx, target)` — read `target.message` (for `MessageCommand`) or `target.user` / `target.member` (for `UserCommand`), never `ctx.resolved.message`.
-- **`.integrationTypes(...)`, `.contexts(...)`, `.defaultMemberPermissions(...)`**: Work identically on `SlashCommand`, `UserCommand`, and `MessageCommand`. Import `ApplicationIntegrationType` (`GuildInstall`, `UserInstall`), `InteractionContextType` (`Guild`, `BotDm`, `PrivateChannel`), and `Permission` from `effecord/model`.
+- **`.integrationTypes(...)`, `.contexts(...)`, `.defaultMemberPermissions(...)`**: Work identically on `SlashCommand`, `UserCommand`, and `MessageCommand`. Import `ApplicationIntegrationType` (`GuildInstall`, `UserInstall`), `InteractionContextType` (`Guild`, `BotDm`, `PrivateChannel`), and `Permission` from `effecord/model` (pass `Permission.of(...)`, `Permission.empty` for admins only, or `null` for everyone).
+- **Interaction `guildId`, `appPermissions`, and `member.permissions`**: On router handlers, read `ctx.guildId` (`GuildId` on `.guild`, `Option<GuildId>` on `.global`), `ctx.appPermissions` (`Option<PermissionBitSet>`) / `ctx.appCan("AttachFiles")`, and `ctx.member.permissions` (`PermissionBitSet | undefined` on guild interactions). Outside handlers, use `interactionGuildId(i)` and `interactionAppPermissions(i)` from `effecord/model`.
 - **PascalCase `PermissionFlag`**: `Permission.of(...)` and `ctx.appCan(...)` use PascalCase names (`"AttachFiles"`, `"ManageMessages"`, `"UseExternalApps"`, etc. — `Permission.flags` lists all 52).
 
 ```ts

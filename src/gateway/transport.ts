@@ -1,3 +1,12 @@
+/**
+ * Discord Gateway WebSocket transport service (`GatewayTransport`) and URL/error helpers.
+ *
+ * Swap `GatewayTransport` with a custom `Socket.Socket` implementation and compose it
+ * alongside `ShardStateStore` into `DiscordGateway.layerWithDependencies` for testing
+ * or custom runtimes.
+ *
+ * @module
+ */
 import { Context, Effect, Layer, Predicate } from "effect";
 import { Socket } from "effect/socket";
 
@@ -5,12 +14,37 @@ import type { GatewayUrl } from "#model/gateway/url";
 import type { GatewayCompression } from "./compression";
 import { GatewaySocketError } from "./error";
 
+/**
+ * Effect `Context.Service` abstracting Discord Gateway WebSocket connections.
+ *
+ * Implement `{ readonly connect: (url: string) => Effect.Effect<Socket.Socket, GatewaySocketError> }`
+ * and provide it with `ShardStateStore` to `DiscordGateway.layerWithDependencies`
+ * (which is a `static readonly Layer` value, not a function).
+ *
+ * @example
+ * ```ts
+ * import { Layer } from "effect";
+ * import { DiscordConfig } from "effecord/config";
+ * import { DiscordGateway, GatewayTransport, ShardStateStore } from "effecord/gateway";
+ * import { DiscordRest } from "effecord/rest";
+ *
+ * const gatewayLayer = DiscordGateway.layerWithDependencies.pipe(
+ *   Layer.provideMerge(ShardStateStore.memory),
+ *   Layer.provide(customTransportLayer),
+ *   Layer.provide(DiscordRest.layerConfig),
+ *   Layer.provide(configLayer),
+ * );
+ * ```
+ */
 export class GatewayTransport extends Context.Service<
   GatewayTransport,
   {
     readonly connect: (url: string) => Effect.Effect<Socket.Socket, GatewaySocketError>;
   }
 >()("effecord/GatewayTransport") {
+  /**
+   * Live `GatewayTransport` layer requiring an Effect `Socket.WebSocketConstructor`.
+   */
   static readonly layer = Layer.effect(
     GatewayTransport,
     Effect.gen(function* () {
@@ -25,6 +59,9 @@ export class GatewayTransport extends Context.Service<
     }),
   );
 
+  /**
+   * Default `GatewayTransport` layer backed by the runtime's global `WebSocket`.
+   */
   static readonly layerWebSocket = GatewayTransport.layer.pipe(
     Layer.provide(Socket.layerWebSocketConstructorGlobal),
   );

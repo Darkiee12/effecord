@@ -732,7 +732,16 @@ export class EmbedBuilder<
   }
 
   /**
-   * Return a new `EmbedBuilder` with `thumbnail` set from a URL or {@link EmbedThumbnail}.
+   * Return a new immutable `EmbedBuilder` with `thumbnail` set from a URL string
+   * (wrapped as `{ url: value }`) or an {@link EmbedThumbnail} object.
+   *
+   * @example
+   * ```ts
+   * import { EmbedBuilder } from "effecord/builders";
+   *
+   * const embed = EmbedBuilder.make({ title: "Status" })
+   *   .thumbnail("https://example.com/icon.png");
+   * ```
    */
   thumbnail(value: string | EmbedThumbnail): EmbedBuilder<FieldSlots> {
     const resolved = Predicate.isString(value) ? { url: value } : value;
@@ -982,7 +991,19 @@ export class EmbedBuilder<
   );
 
   /**
-   * Pipeable/data-first setter for {@link EmbedBuilder.thumbnail}.
+   * Pipeable (data-last) or data-first static setter for {@link EmbedBuilder.thumbnail}.
+   * Accepts a URL string or {@link EmbedThumbnail} and returns a new immutable `EmbedBuilder`.
+   *
+   * @example
+   * ```ts
+   * import { pipe } from "effect";
+   * import { EmbedBuilder } from "effecord/builders";
+   *
+   * const embed = pipe(
+   *   EmbedBuilder.make({ title: "Status" }),
+   *   EmbedBuilder.thumbnail("https://example.com/icon.png"),
+   * );
+   * ```
    */
   static readonly thumbnail: {
     (

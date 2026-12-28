@@ -2528,7 +2528,19 @@ export class SlashCommandRouter<
   }
 
   /**
-   * Set the default member permissions bitset required to invoke this command (or `null` for everyone).
+   * Set the default member permissions bitset required to invoke this command in guilds.
+   * Pass `Permission.of(...)` to require specific flags, `Permission.empty` for administrators
+   * only, or `null` to allow everyone.
+   *
+   * @example
+   * ```ts
+   * import { SlashCommand } from "effecord/interactions";
+   * import { InteractionContextType, Permission } from "effecord/model";
+   *
+   * const cmd = SlashCommand.global("mod", "Moderation command")
+   *   .contexts([InteractionContextType.enums.Guild, InteractionContextType.enums.BotDm])
+   *   .defaultMemberPermissions(Permission.of("ModerateMembers", "ManageMessages"));
+   * ```
    */
   defaultMemberPermissions(
     permissions: PermissionFlags | null,
@@ -2562,7 +2574,8 @@ export class SlashCommandRouter<
   }
 
   /**
-   * Configure allowed `InteractionContextType` contexts for global command registration.
+   * Configure allowed `InteractionContextType` contexts (`Guild`, `BotDm`, `PrivateChannel`)
+   * for global command registration.
    */
   contexts(
     contexts: ReadonlyArray<InteractionContextType>,

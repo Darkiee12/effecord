@@ -15,7 +15,10 @@ All effecord builders are **immutable** and enforce Discord's structural limits 
 - Validates 24-bit integer colors (`0..0xffffff`) and `#RRGGBB` hex literals at compile time.
 - Exposes `.build()`, `.buildResult()`, and `.buildEffect()` returning `EmbedValidationError` on invalid dynamic input.
 
+- Accepts either a URL `string` or an `EmbedThumbnail` / `EmbedImage` object on `.thumbnail(value)` and `.image(value)` (returning a new immutable `EmbedBuilder` for chaining), plus data-first / data-last pipeable static setters (`EmbedBuilder.thumbnail(url)`, `EmbedBuilder.image(url)`, etc.).
+
 ```ts
+import { pipe } from "effect";
 import { EmbedBuilder } from "effecord/builders";
 
 const embed = EmbedBuilder.make({
@@ -23,9 +26,16 @@ const embed = EmbedBuilder.make({
   description: "Worker rolled out across all edge regions.",
   color: "#57f287",
 })
-  .field({ name: "Version", value: "v0.4.0", inline: true })
+  .thumbnail("https://example.com/status-ok.png")
+  .field({ name: "Version", value: "v0.4.3", inline: true })
   .field({ name: "Region", value: "Global", inline: true })
   .timestamp(new Date());
+
+// Equivalent pipeable static setter (works data-last in pipe or data-first):
+const pipedEmbed = pipe(
+  EmbedBuilder.make({ title: "Deployment Complete" }),
+  EmbedBuilder.thumbnail("https://example.com/status-ok.png"),
+);
 ```
 
 ## `Components` (V1 & V2)

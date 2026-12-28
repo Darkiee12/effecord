@@ -19,6 +19,39 @@ Scope commands with `SlashCommand.global`, `SlashCommand.guild`, or `SlashComman
 - **Inline vs. standalone autocomplete:** Pass `autocomplete: (ctx) => Effect.succeed([...])` directly on `.string`/`.integer`/`.number` — inline handlers receive `ctx.value` and non-`Option` `ctx.focused`, and return `Effect<ReadonlyArray<Choice>>` directly (no `InteractionResponse.autocomplete(...)` wrapper). Note that `InlineAutocompleteContext` is scope-agnostic: `ctx.guildId`, `ctx.user`, `ctx.channel`, and `ctx.member` are always `Option.Option<...>` even on `SlashCommand.guild(...)` / `SlashSubcommand.make<"guild">(...)`. For shared or subcommand-level autocomplete, register `Autocomplete.handle(commandName, ...)` on `InteractionRouter` (where `ctx.focused` is `Option<FocusedCommandOption>` and you return `InteractionResponse.autocomplete(choices)`).
 - **Subcommands & groups:** compose modularly with `.subcommand(SlashSubcommand.make(...))` and `.subcommandGroup(SlashSubcommandGroup.make(...))` (call `.build()` only on the outer `SlashCommand` router, never on `SlashSubcommandGroup`).
 
+#### Contexts & Default Member Permissions
+
+Configure where a global slash command can be invoked with `.contexts([...])` (`InteractionContextType` from `effecord/model` or `effecord/model/interaction`) and restrict default guild visibility with `.defaultMemberPermissions(...)` (`Permission` bitset from `effecord/model`, or `null` to allow everyone):
+
+- **`InteractionContextType.enums.Guild` (`0`):** Guild channels.
+- **`InteractionContextType.enums.BotDm` (`1`):** Direct messages with the bot.
+- **`InteractionContextType.enums.PrivateChannel` (`2`):** Group DMs and DMs with other users (requires `ApplicationIntegrationType.enums.UserInstall` in `.integrationTypes([...])`).
+- **`.defaultMemberPermissions(Permission.of(...) | null)`:** Pass a `Permission` bitset (e.g. `Permission.of("ModerateMembers", "ManageMessages")`) to require those permissions by default in guilds, `Permission.empty` to restrict to server administrators, or `null` to reset to everyone.
+
+```ts
+import { Effect } from "effect";
+import { InteractionResponse, SlashCommand } from "effecord/interactions";
+import {
+  ApplicationIntegrationType,
+  InteractionContextType,
+  Permission,
+} from "effecord/model";
+
+const noteCommand = SlashCommand.global("note", "Save a private or server moderation note")
+  .integrationTypes([
+    ApplicationIntegrationType.enums.GuildInstall,
+    ApplicationIntegrationType.enums.UserInstall,
+  ])
+  .contexts([
+    InteractionContextType.enums.Guild,
+    InteractionContextType.enums.BotDm,
+    InteractionContextType.enums.PrivateChannel,
+  ])
+  .defaultMemberPermissions(Permission.of("ModerateMembers", "ManageMessages"))
+  .string("text", "Note body", { required: true })
+  .handle((ctx, { text }) => Effect.succeed(InteractionResponse.ephemeral(`Saved: ${text}`)));
+```
+
 ### Context Menus
 
 Define right-click message and user context menu commands with `MessageCommand.global(...)` and `UserCommand.global(...)` (or `.guild(...)` / `.dm(...)`). Their `.handle((ctx, target) => ...)` receives a typed 2nd argument (`target.message` for `MessageCommand`, `target.user` and `target.member` for `UserCommand`).
@@ -66,6 +99,52 @@ const summarizeMessage = MessageCommand.global("Summarize Message")
       }),
     );
   });
+```
+
+### Reading Interaction Context & Permissions
+
+Discord sends three distinct context/permission fields on interaction payloads (wire snake_case is decoded into camelCase `PermissionBitSet` and branded `GuildId` values):
+
+| Field (Wire Key) | Type | Meaning & How to Read |
+| :--- | :--- | :--- |
+| `guildId` (`guild_id`) | `GuildId` (optional on raw `ContextualInteraction`) | Guild where the interaction was triggered (absent in DMs/group DMs). Read `ctx.guildId` (unwrapped `GuildId` on `SlashCommand.guild`, `Option<GuildId>` on `SlashCommand.global` / components) or `interactionGuildId(interaction)` (`Option<GuildId>`). |
+| `appPermissions` (`app_permissions`) | `PermissionBitSet` (optional on `Interaction`) | Bitwise set of permissions the **bot/application** has in the source channel. Read `ctx.appPermissions` (`Option<PermissionBitSet>`), `interactionAppPermissions(interaction)`, or check directly via `ctx.appCan("AttachFiles")` / `ctx.appCanAll([...])`. |
+| `member.permissions` (`member.permissions`) | `PermissionBitSet` (optional on `GuildMember`) | Total effective permissions of the **invoking guild member** in the source channel, including channel overwrites (absent in DMs). Read `ctx.member.permissions` on guild handlers or `Option.flatMap(ctx.member, (m) => Option.fromUndefinedOr(m.permissions))` on global handlers. |
+
+```ts
+import { Effect, Option } from "effect";
+import { InteractionResponse, SlashCommand } from "effecord/interactions";
+import {
+  type Interaction,
+  interactionAppPermissions,
+  interactionGuildId,
+} from "effecord/model";
+
+const inspectCommand = SlashCommand.global("inspect", "Inspect guild and permission context").handle(
+  (ctx) => {
+    const guildLabel = Option.match(ctx.guildId, {
+      onNone: () => "DM / Private Channel",
+      onSome: (id) => `Guild ${id}`,
+    });
+    const botCanAttach = ctx.appCan("AttachFiles");
+    const memberCanManage = Option.match(ctx.member, {
+      onNone: () => false,
+      onSome: (member) => member.permissions?.has("ManageMessages") ?? false,
+    });
+
+    return Effect.succeed(
+      InteractionResponse.ephemeral(
+        `${guildLabel} | botCanAttach=${botCanAttach} | memberCanManage=${memberCanManage}`,
+      ),
+    );
+  },
+);
+
+// Outside router handlers, read raw decoded Interaction payloads with the model helpers:
+const readRawInteraction = (interaction: Interaction) => ({
+  guildId: interactionGuildId(interaction), // Option<GuildId>
+  appPermissions: interactionAppPermissions(interaction), // Option<PermissionBitSet>
+});
 ```
 
 ### Components, Modals & Autocomplete
