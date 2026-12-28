@@ -45,6 +45,8 @@ Effecord is a composable Discord API v10 library built on **Effect v4** (`effect
 | `effecord/config` | `DiscordConfig` (`fromEnv`, `layer`) | Yes |
 | `effecord/gateway` | `DiscordGateway`, sharding, `GatewayIntentBitSet`, `GatewayEventBitSet`, collectors, `handleGatewayInteractions` | Stateful only |
 | `effecord/cache` | `DiscordCache`, memory & Redis cache drivers | Stateful only |
+| `effecord/voice` | `VoiceManager`, `VoiceGatewaySession`, `VoiceAudioPipeline`, `DaveEngine`, `DaveSession`, `VoiceTransportCipher`, `VoiceUdpTransport`, RTP & protocol v8 | Yes (pure TS) |
+| `effecord/voice/node` | `VoiceManagerNode`, `makeVoiceManagerNode`, `VoiceUdpTransportNode` (`node:dgram` `udp4`/`udp6`) | Node/Bun only |
 | `effecord` | `DiscordClient.run`, `DiscordClient.runWithCache`, `DiscordClient.layer`, `DiscordClient.layerWithCache` | Stateful only |
 
 ## Reference Guides (Load On Demand)
@@ -55,4 +57,5 @@ Read only the reference file that matches the task:
 - **Commands, Components, Modals & Builders** (`SlashCommand` options, `Component.button`/`select`, `Modal.submit`, `ModalFields`, `ModalBuilder`, `EmbedBuilder`, `MessageBuilder`, V1 & V2 components, command sync): read `references/builders-and-interactions.md`.
 - **Stateful Gateway bots** (`DiscordClient.run`, all 21 `GatewayIntentBitSet` flags, all 75+ `GatewayEventBitSet` events, `handleGatewayInteractions`, collectors, sharding): read `references/gateway-bots.md`.
 - **REST, Cache & Observability** (`DiscordRest` params convention & 22 namespaces, `ChannelOps`/`MessageOps`/`UserOps`, `DiscordCache` & `runWithCache`, metrics): read `references/rest-cache-observability.md`.
+- **Voice Connections, Audio & DAVE E2EE** (`VoiceManager`, `VoiceManagerNode` / `makeVoiceManagerNode`, `VoiceAudioPipeline` playback & `receiveStream`, `DaveEngine` adapters, region migrations, `awaitFailure`): read `references/voice.md`.
 - **Testing Bots, Commands & Mock Layers** (`router.dispatch` / `dispatchWithFollowup`, `Schema.decodeUnknownSync(Interaction)`, mocking `DiscordRest` via `DiscordRest.layerFetch` or `HttpClient`, mocking `DiscordGateway` via `GatewayTransport` and `DiscordGateway.layerWithDependencies`): read `references/testing.md`.

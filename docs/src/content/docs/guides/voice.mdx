@@ -43,7 +43,7 @@ const gatewayLayer = DiscordGateway.layer.pipe(
   Layer.provide(Layer.mergeAll(configLayer, restLayer)),
 );
 
-const voiceLive = VoiceManagerNode.pipe(Layer.provide(gatewayLayer));
+const voiceLive = VoiceManagerNode.pipe(Layer.provideMerge(gatewayLayer), Layer.provideMerge(restLayer));
 
 const program = Effect.scoped(
   Effect.gen(function* () {
@@ -64,8 +64,8 @@ await Effect.runPromise(program.pipe(Effect.provide(voiceLive)));
 
 On non-Node runtimes, compose `VoiceManager.layerWithDefaults` with your custom `VoiceUdpTransport` layer (or `VoiceManager.layerConfig({ selfUserId })` if you build the layer after Gateway `Ready` has already fired).
 
-<Aside type="caution" title="Gateway Intents">
-  `VoiceManager.layer` relies on `VOICE_STATE_UPDATE` and `VOICE_SERVER_UPDATE` events from the main Gateway. Always include `GatewayIntentBitSet.of("Guilds", "GuildVoiceStates")` in your `DiscordConfig` intents.
+<Aside type="caution" title="Gateway Intents & eventTypes">
+  `VoiceManager` relies on `VOICE_STATE_UPDATE`, `VOICE_SERVER_UPDATE`, and `READY` (to resolve `selfUserId`) from the main Gateway. Always include `GatewayIntentBitSet.of("Guilds", "GuildVoiceStates")` in `intents`, and if you narrow `eventTypes`, include `"Ready"`, `"VoiceStateUpdate"`, and `"VoiceServerUpdate"` (or pass `selfUserId` explicitly to `makeVoiceManagerNode` / `VoiceManager.layerConfig`). Use `Layer.provideMerge` when composing `VoiceManagerNode` so `DiscordGateway` and `DiscordRest` stay accessible to your bot.
 </Aside>
 
 ## Audio Pipeline (`VoiceAudioPipeline`)
