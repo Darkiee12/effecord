@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Cause, Effect, Fiber, Option, Queue, Stream, SubscriptionRef } from "effect";
+import { UserId } from "#model/user/user";
 import {
   DaveSession,
   RTP_OPUS_PAYLOAD_TYPE,
@@ -67,7 +68,9 @@ describe("VoiceAudioPipeline", () => {
           speakingLog.push(flag);
         }),
       awaitReady: Effect.die("unused"),
+      resolveUserId: () => Effect.succeedNone,
       awaitFailure: Effect.never,
+      awaitTerminated: Effect.never,
     };
 
     const pipeline = VoiceAudioPipeline.make(session);
@@ -147,7 +150,9 @@ describe("VoiceAudioPipeline", () => {
       lastSeq: Effect.succeedNone,
       setSpeaking: () => Effect.void,
       awaitReady: Effect.die("unused"),
+      resolveUserId: () => Effect.succeedNone,
       awaitFailure: Effect.never,
+      awaitTerminated: Effect.never,
     };
 
     const pipeline = VoiceAudioPipeline.make(session);
@@ -205,12 +210,14 @@ describe("VoiceAudioPipeline", () => {
         lastSeq: Effect.succeedNone,
         setSpeaking: () => Effect.void,
         awaitReady: Effect.die("unused"),
+        resolveUserId: () => Effect.succeedNone,
         awaitFailure: Effect.never,
+        awaitTerminated: Effect.never,
       };
 
       const pipeline = VoiceAudioPipeline.make(session);
 
-      yield* pipeline.registerSsrc(555, "user-alice");
+      yield* pipeline.registerSsrc(555, UserId.fromUnsafe("444444444444444444"));
 
       const rtcpPacket = new Uint8Array([0x80, 200, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00]);
 
@@ -247,7 +254,7 @@ describe("VoiceAudioPipeline", () => {
 
     expect(frames.length).toBe(1);
     expect(frames[0]).toEqual({
-      userId: Option.some("user-alice"),
+      userId: Option.some(UserId.fromUnsafe("444444444444444444")),
       ssrc: 555,
       sequence: 2,
       timestamp: 1920,
@@ -293,7 +300,9 @@ describe("VoiceAudioPipeline", () => {
         lastSeq: Effect.succeedNone,
         setSpeaking: () => Effect.void,
         awaitReady: Effect.die("unused"),
+        resolveUserId: () => Effect.succeedNone,
         awaitFailure: Effect.never,
+        awaitTerminated: Effect.never,
       };
 
       const pipeline = VoiceAudioPipeline.make(session);
@@ -366,7 +375,9 @@ describe("VoiceAudioPipeline", () => {
           lastSeq: Effect.succeedNone,
           setSpeaking: () => Effect.void,
           awaitReady: Effect.die("unused"),
+          resolveUserId: () => Effect.succeedNone,
           awaitFailure: Effect.never,
+          awaitTerminated: Effect.never,
         };
       };
 
@@ -379,7 +390,7 @@ describe("VoiceAudioPipeline", () => {
 
       const pipeline = VoiceAudioPipeline.makeFromRef(sessionRef);
 
-      yield* pipeline.registerSsrc(555, "user-alice");
+      yield* pipeline.registerSsrc(555, UserId.fromUnsafe("444444444444444444"));
 
       const collector = yield* Effect.forkChild(
         Stream.runCollect(pipeline.receiveStream.pipe(Stream.take(2))),
@@ -411,7 +422,172 @@ describe("VoiceAudioPipeline", () => {
     const frames = await Effect.runPromise(program);
 
     expect(frames.length).toBe(2);
-    expect(frames[0]?.userId).toEqual(Option.some("user-alice"));
+    expect(frames[0]?.userId).toEqual(Option.some(UserId.fromUnsafe("444444444444444444")));
     expect(frames[1]?.userId).toEqual(Option.none());
+  });
+
+  test("preempts in-flight playOpusStream cleanly and supports pause, resume, stop, and isPlaying", async () => {
+    const key = makeKey();
+    const cipher = await Effect.runPromise(VoiceTransportCipher.createAes256Gcm(key));
+    const verifier = await Effect.runPromise(VoiceTransportCipher.createAes256Gcm(key));
+    const sentPackets: Array<Uint8Array> = [];
+    const speakingLog: Array<number> = [];
+
+    const udpSocket: VoiceUdpSocket = {
+      remote: { address: "198.51.100.1", port: 50000 },
+      send: (packet) =>
+        Effect.sync(() => {
+          sentPackets.push(packet);
+        }),
+      packets: Stream.empty,
+    };
+
+    const session: VoiceGatewaySession = {
+      state: Effect.succeed(
+        VoiceConnectionState.Ready({
+          ssrc: 999,
+          mode: "aead_aes256_gcm_rtpsize",
+          daveProtocolVersion: 0,
+        }),
+      ),
+      events: Stream.empty,
+      dave: DaveSession.make(passthroughEngine),
+      cipher: Effect.succeedSome(cipher),
+      udpSocket: Effect.succeedSome(udpSocket),
+      udpSocketChanges: Stream.make(Option.some(udpSocket)),
+      lastSeq: Effect.succeedNone,
+      setSpeaking: (flag) =>
+        Effect.sync(() => {
+          speakingLog.push(flag);
+        }),
+      resolveUserId: () => Effect.succeedNone,
+      awaitReady: Effect.die("unused"),
+      awaitFailure: Effect.never,
+      awaitTerminated: Effect.never,
+    };
+
+    const pipeline = VoiceAudioPipeline.make(session);
+
+    const program = Effect.gen(function* () {
+      const track1 = yield* Effect.forkChild(
+        pipeline.playOpusStream(
+          Stream.fromIterable([
+            new Uint8Array([0x10]),
+            new Uint8Array([0x11]),
+            new Uint8Array([0x12]),
+            new Uint8Array([0x13]),
+            new Uint8Array([0x14]),
+          ]),
+          { frameDurationMillis: 25, silenceTailFrames: 1 },
+        ),
+      );
+
+      yield* Effect.sleep("15 millis");
+      const playingDuringTrack1 = yield* pipeline.isPlaying;
+
+      yield* pipeline.pause;
+      const playingWhilePaused = yield* pipeline.isPlaying;
+
+      yield* pipeline.resume;
+      const playingAfterResume = yield* pipeline.isPlaying;
+
+      yield* pipeline.playOpusStream(
+        Stream.fromIterable([new Uint8Array([0x20]), new Uint8Array([0x21])]),
+        { frameDurationMillis: 0, silenceTailFrames: 1 },
+      );
+
+      yield* Fiber.await(track1);
+      const playingAfterTrack2 = yield* pipeline.isPlaying;
+
+      return {
+        playingDuringTrack1,
+        playingWhilePaused,
+        playingAfterResume,
+        playingAfterTrack2,
+      };
+    });
+
+    const result = await Effect.runPromise(program);
+
+    expect(result).toEqual({
+      playingDuringTrack1: true,
+      playingWhilePaused: false,
+      playingAfterResume: true,
+      playingAfterTrack2: false,
+    });
+
+    expect(speakingLog[0]).toBe(SpeakingFlag.Microphone);
+    expect(speakingLog[speakingLog.length - 1]).toBe(SpeakingFlag.None);
+    expect(speakingLog.slice(0, -1).includes(SpeakingFlag.None)).toBe(false);
+
+    const decoded = await Effect.runPromise(
+      Effect.forEach(sentPackets, (packet) => verifier.decrypt(packet)),
+    );
+
+    expect(decoded.some((p) => p.payload[0] === 0x20)).toBe(true);
+    expect(decoded.some((p) => p.payload[0] === 0x21)).toBe(true);
+  });
+
+  test("receiveStream uses eager session.resolveUserId and drops unmapped DAVE ciphertext frames", async () => {
+    const key = makeKey();
+    const senderCipher = await Effect.runPromise(VoiceTransportCipher.createAes256Gcm(key));
+    const receiverCipher = await Effect.runPromise(VoiceTransportCipher.createAes256Gcm(key));
+    const eagerUserId = UserId.fromUnsafe("777777777777777777");
+
+    const program = Effect.gen(function* () {
+      const incoming = yield* Queue.unbounded<Uint8Array, Cause.Done>();
+
+      const udpSocket: VoiceUdpSocket = {
+        remote: { address: "198.51.100.1", port: 50000 },
+        send: () => Effect.void,
+        packets: Stream.fromQueue(incoming),
+      };
+
+      const session: VoiceGatewaySession = {
+        state: Effect.succeed(
+          VoiceConnectionState.Ready({
+            ssrc: 100,
+            mode: "aead_aes256_gcm_rtpsize",
+            daveProtocolVersion: 0,
+          }),
+        ),
+        events: Stream.empty,
+        dave: DaveSession.make(passthroughEngine),
+        cipher: Effect.succeedSome(receiverCipher),
+        udpSocket: Effect.succeedSome(udpSocket),
+        udpSocketChanges: Stream.make(Option.some(udpSocket)),
+        lastSeq: Effect.succeedNone,
+        setSpeaking: () => Effect.void,
+        resolveUserId: (ssrc) =>
+          Effect.succeed(ssrc === 601 ? Option.some(eagerUserId) : Option.none()),
+        awaitReady: Effect.die("unused"),
+        awaitFailure: Effect.never,
+        awaitTerminated: Effect.never,
+      };
+
+      const pipeline = VoiceAudioPipeline.make(session);
+
+      const unmappedDavePacket = yield* senderCipher.encrypt(
+        serializeRtpHeader({ sequence: 1, timestamp: 960, ssrc: 999 }),
+        new Uint8Array([0x01, 0x02, 0xfa, 0xfa]),
+      );
+
+      const mappedPacket = yield* senderCipher.encrypt(
+        serializeRtpHeader({ sequence: 2, timestamp: 1920, ssrc: 601 }),
+        new Uint8Array([0xde, 0xad]),
+      );
+
+      yield* Queue.offer(incoming, unmappedDavePacket);
+      yield* Queue.offer(incoming, mappedPacket);
+      yield* Queue.end(incoming);
+
+      return yield* Stream.runCollect(pipeline.receiveStream);
+    });
+
+    const frames = await Effect.runPromise(program);
+
+    expect(frames.length).toBe(1);
+    expect(frames[0]?.userId).toEqual(Option.some(eagerUserId));
+    expect(frames[0]?.opus).toEqual(new Uint8Array([0xde, 0xad]));
   });
 });

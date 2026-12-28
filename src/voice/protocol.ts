@@ -7,6 +7,9 @@
  * @module
  */
 import { Data, Effect, HashMap, Option, Schema } from "effect";
+import { VoiceServerToken } from "#model/gateway/event-payloads";
+import { GuildId } from "#model/guild/id";
+import { UserId } from "#model/user/user";
 import { DaveProtocolError, VoiceProtocolError } from "./error";
 
 /**
@@ -201,10 +204,10 @@ export type DaveProposalOperationType =
  * Outbound Voice `Identify` payload (`op: 0`).
  */
 export const VoiceIdentifyData = Schema.Struct({
-  serverId: Schema.String,
-  userId: Schema.String,
+  serverId: GuildId,
+  userId: UserId,
   sessionId: Schema.String,
-  token: Schema.String,
+  token: VoiceServerToken,
   maxDaveProtocolVersion: Schema.optionalKey(Schema.Finite),
 }).pipe(
   Schema.encodeKeys({
@@ -309,7 +312,7 @@ export const VoiceSpeakingData = Schema.Struct({
   speaking: Schema.Finite,
   delay: Schema.optionalKey(Schema.Finite),
   ssrc: Schema.Finite,
-  userId: Schema.optionalKey(Schema.String),
+  userId: Schema.optionalKey(UserId),
 }).pipe(
   Schema.encodeKeys({
     userId: "user_id",
@@ -325,9 +328,9 @@ export type VoiceSpeakingData = typeof VoiceSpeakingData.Type;
  * Outbound Voice `Resume` payload (`op: 7`).
  */
 export const VoiceResumeData = Schema.Struct({
-  serverId: Schema.String,
+  serverId: GuildId,
   sessionId: Schema.String,
-  token: Schema.String,
+  token: VoiceServerToken,
   seqAck: Schema.optionalKey(Schema.Finite),
 }).pipe(
   Schema.encodeKeys({
@@ -347,7 +350,7 @@ export type VoiceResumeData = typeof VoiceResumeData.Type;
  */
 export const VoiceHelloData = Schema.Struct({
   v: Schema.optionalKey(Schema.Finite),
-  heartbeatInterval: Schema.Finite,
+  heartbeatInterval: Schema.Finite.check(Schema.isGreaterThan(0)),
 }).pipe(
   Schema.encodeKeys({
     heartbeatInterval: "heartbeat_interval",
@@ -363,7 +366,7 @@ export type VoiceHelloData = typeof VoiceHelloData.Type;
  * Inbound Voice `ClientsConnect` payload (`op: 11`).
  */
 export const VoiceClientsConnectData = Schema.Struct({
-  userIds: Schema.Array(Schema.String),
+  userIds: Schema.Array(UserId),
 }).pipe(
   Schema.encodeKeys({
     userIds: "user_ids",
@@ -379,7 +382,7 @@ export type VoiceClientsConnectData = typeof VoiceClientsConnectData.Type;
  * Inbound Voice `ClientDisconnect` payload (`op: 13`).
  */
 export const VoiceClientDisconnectData = Schema.Struct({
-  userId: Schema.String,
+  userId: UserId,
 }).pipe(
   Schema.encodeKeys({
     userId: "user_id",

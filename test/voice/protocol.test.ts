@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { Effect, Option, Result } from "effect";
+import { Effect, Option, Redacted, Result } from "effect";
+import { VoiceServerToken } from "#model/gateway/event-payloads";
+import { GuildId } from "#model/guild/id";
+import { UserId } from "#model/user/user";
 import {
   DaveProposalOperationType,
   SpeakingFlag,
@@ -73,10 +76,10 @@ describe("Voice Gateway v8 protocol", () => {
       encodeVoiceJsonFrame(
         VoiceOutboundJsonFrame.Identify({
           data: {
-            serverId: "111",
-            userId: "222",
+            serverId: GuildId.fromUnsafe("111"),
+            userId: UserId.fromUnsafe("222"),
             sessionId: "sess-1",
-            token: "tok-1",
+            token: VoiceServerToken.make(Redacted.make("tok-1")),
             maxDaveProtocolVersion: 1,
           },
         }),
@@ -350,5 +353,24 @@ describe("Voice Gateway v8 protocol", () => {
     );
 
     expect(commitWelcome).toEqual(new Uint8Array([VoiceOpcode.DaveMlsCommitWelcome, 0xaa, 0xbb]));
+  });
+
+  test("rejects Hello payloads with non-positive heartbeat_interval", async () => {
+    const result = await Effect.runPromise(
+      Effect.result(
+        decodeVoiceJsonFrame(
+          JSON.stringify({
+            op: VoiceOpcode.Hello,
+            d: { v: 8, heartbeat_interval: 0 },
+          }),
+        ),
+      ),
+    );
+
+    expect(Result.isFailure(result)).toBe(true);
+
+    if (Result.isFailure(result)) {
+      expect(result.failure._tag).toBe("VoiceProtocolError");
+    }
   });
 });

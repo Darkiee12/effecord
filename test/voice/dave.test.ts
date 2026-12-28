@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Effect, Option, Result } from "effect";
+import { UserId } from "#model/user/user";
 import {
   DaveCommitResult,
   DaveOutboundAction,
@@ -80,7 +81,7 @@ describe("DAVE / MLS session lifecycle", () => {
       session.onSessionDescription({
         daveProtocolVersion: 1,
         groupId: 12345n,
-        selfUserId: "user-self",
+        selfUserId: UserId.fromUnsafe("1001"),
       }),
     );
 
@@ -92,10 +93,15 @@ describe("DAVE / MLS session lifecycle", () => {
       }),
     ]);
 
-    await Effect.runPromise(session.onClientsConnect(["user-2", "user-3"]));
-    await Effect.runPromise(session.onClientDisconnect("user-3"));
+    await Effect.runPromise(
+      session.onClientsConnect([UserId.fromUnsafe("1002"), UserId.fromUnsafe("1003")]),
+    );
+    await Effect.runPromise(session.onClientDisconnect(UserId.fromUnsafe("1003")));
 
-    expect(await Effect.runPromise(session.recognizedUserIds)).toEqual(["user-self", "user-2"]);
+    expect(await Effect.runPromise(session.recognizedUserIds)).toEqual([
+      UserId.fromUnsafe("1001"),
+      UserId.fromUnsafe("1002"),
+    ]);
 
     const proposalActions = await Effect.runPromise(
       session.onBinaryFrame(
@@ -141,7 +147,7 @@ describe("DAVE / MLS session lifecycle", () => {
 
     expect(activeStatus).toEqual(DaveSessionStatus.Active({ protocolVersion: 1, epoch: 2 }));
     expect(calls).toContain("init:1:12345");
-    expect(calls).toContain("processWelcome:user-self,user-2");
+    expect(calls).toContain("processWelcome:1001,1002");
   });
 
   test("immediately activates transition when transitionId is 0", async () => {
@@ -155,7 +161,7 @@ describe("DAVE / MLS session lifecycle", () => {
       session.onSessionDescription({
         daveProtocolVersion: 1,
         groupId: 777n,
-        selfUserId: "u1",
+        selfUserId: UserId.fromUnsafe("1001"),
       }),
     );
 
@@ -186,7 +192,7 @@ describe("DAVE / MLS session lifecycle", () => {
       session.onSessionDescription({
         daveProtocolVersion: 1,
         groupId: 99n,
-        selfUserId: "u1",
+        selfUserId: UserId.fromUnsafe("1001"),
       }),
     );
 
@@ -223,7 +229,7 @@ describe("DAVE / MLS session lifecycle", () => {
       session.onSessionDescription({
         daveProtocolVersion: 1,
         groupId: 1n,
-        selfUserId: "u1",
+        selfUserId: UserId.fromUnsafe("1001"),
       }),
     );
     await Effect.runPromise(
@@ -244,12 +250,14 @@ describe("DAVE / MLS session lifecycle", () => {
 
     expect(encrypted).toEqual(new Uint8Array([1, 2, 3, 0xfa, 0xfa]));
 
-    const decrypted = await Effect.runPromise(session.decryptOpus("u2", encrypted));
+    const decrypted = await Effect.runPromise(
+      session.decryptOpus(UserId.fromUnsafe("1002"), encrypted),
+    );
 
     expect(decrypted).toEqual(new Uint8Array([1, 2, 3]));
 
     const unencryptedReject = await Effect.runPromise(
-      Effect.result(session.decryptOpus("u2", new Uint8Array([1, 2, 3]))),
+      Effect.result(session.decryptOpus(UserId.fromUnsafe("1002"), new Uint8Array([1, 2, 3]))),
     );
 
     expect(Result.isFailure(unencryptedReject)).toBe(true);
@@ -263,7 +271,7 @@ describe("DAVE / MLS session lifecycle", () => {
       session.onSessionDescription({
         daveProtocolVersion: 1,
         groupId: 1n,
-        selfUserId: "u1",
+        selfUserId: UserId.fromUnsafe("1001"),
       }),
     );
     await Effect.runPromise(
@@ -289,5 +297,54 @@ describe("DAVE / MLS session lifecycle", () => {
     const statusAfter = await Effect.runPromise(session.onExecuteTransition({ transitionId: 22 }));
 
     expect(statusAfter).toEqual(DaveSessionStatus.Passthrough());
+  });
+
+  test("fails with DaveProtocolError if Commit or Welcome arrives while protocolVersion is 0", async () => {
+    const { engine } = makeStubDaveEngine();
+    const session = makeDaveSession(engine);
+
+    const uninitResult = await Effect.runPromise(
+      Effect.result(
+        session.onBinaryFrame(
+          VoiceInboundBinaryFrame.AnnounceCommitTransition({
+            seq: 1,
+            transitionId: 0,
+            commit: new Uint8Array([0x01]),
+          }),
+        ),
+      ),
+    );
+
+    expect(Result.isFailure(uninitResult)).toBe(true);
+
+    if (Result.isFailure(uninitResult)) {
+      expect(uninitResult.failure._tag).toBe("DaveProtocolError");
+    }
+
+    await Effect.runPromise(
+      session.onSessionDescription({
+        daveProtocolVersion: 0,
+        groupId: 1n,
+        selfUserId: UserId.fromUnsafe("1001"),
+      }),
+    );
+
+    const zeroVersionResult = await Effect.runPromise(
+      Effect.result(
+        session.onBinaryFrame(
+          VoiceInboundBinaryFrame.Welcome({
+            seq: 2,
+            transitionId: 1,
+            welcome: new Uint8Array([0x02]),
+          }),
+        ),
+      ),
+    );
+
+    expect(Result.isFailure(zeroVersionResult)).toBe(true);
+
+    if (Result.isFailure(zeroVersionResult)) {
+      expect(zeroVersionResult.failure._tag).toBe("DaveProtocolError");
+    }
   });
 });

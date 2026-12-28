@@ -14,11 +14,11 @@ Runtime-specific UDP sockets are isolated under `effecord/voice/node` (`node:dgr
 | Subpath | Runtime | Contents |
 | --- | --- | --- |
 | `effecord/voice` | Node, Bun, Deno, Workers | `VoiceManager`, `VoiceGatewaySession`, `VoiceAudioPipeline`, `DaveEngine`, `DaveSession`, `VoiceTransportCipher`, `VoiceUdpTransport`, RTP & protocol v8 codecs |
-| `effecord/voice/node` | Node.js, Bun | `VoiceUdpTransportNode` (`node:dgram` `udp4` layer implementing `VoiceUdpTransport`) |
+| `effecord/voice/node` | Node.js, Bun | `VoiceUdpTransportNode` (`node:dgram` `udp4`/`udp6` layer), `VoiceManagerNode`, `makeVoiceManagerNode` |
 
 ## Quickstart: Join a Voice Channel & Play Opus
 
-Compose `VoiceManager.layer` on top of `DiscordGateway`, `VoiceGatewayTransport.layerWebSocket`, `VoiceUdpTransportNode`, and a `DaveEngine` layer:
+On Node.js or Bun, provide `VoiceManagerNode` on top of `DiscordGateway` (it bundles `VoiceGatewayTransport.layerWebSocket`, `VoiceUdpTransportNode`, and `DaveEngine.passthrough`; use `makeVoiceManagerNode({ dave })` to supply a custom `libdave` engine or pre-resolved `selfUserId`). Use `voice.joinScoped` to leave automatically when the Effect scope closes:
 
 ```ts
 import { Effect, Layer, Redacted, Stream } from "effect";
@@ -27,12 +27,8 @@ import { DiscordConfig } from "effecord";
 import { DiscordGateway } from "effecord/gateway";
 import { ChannelId, GatewayIntentBitSet, GuildId } from "effecord/model";
 import { DiscordRest } from "effecord/rest";
-import {
-  DaveEngine,
-  VoiceGatewayTransport,
-  VoiceManager,
-} from "effecord/voice";
-import { VoiceUdpTransportNode } from "effecord/voice/node";
+import { VoiceManager } from "effecord/voice";
+import { VoiceManagerNode } from "effecord/voice/node";
 
 const configLayer = DiscordConfig.layer({
   token: Redacted.make(process.env.DISCORD_TOKEN!),
@@ -47,33 +43,26 @@ const gatewayLayer = DiscordGateway.layer.pipe(
   Layer.provide(Layer.mergeAll(configLayer, restLayer)),
 );
 
-const voiceLive = VoiceManager.layer.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      gatewayLayer,
-      VoiceGatewayTransport.layerWebSocket,
-      VoiceUdpTransportNode,
-      DaveEngine.passthrough,
-    ),
-  ),
+const voiceLive = VoiceManagerNode.pipe(Layer.provide(gatewayLayer));
+
+const program = Effect.scoped(
+  Effect.gen(function* () {
+    const voice = yield* VoiceManager;
+
+    const connection = yield* voice.joinScoped({
+      guildId: GuildId.fromUnsafe("100000000000000001"),
+      channelId: ChannelId.fromUnsafe("200000000000000002"),
+    });
+
+    const opusFrames: Stream.Stream<Uint8Array> = Stream.empty;
+    yield* connection.audio.playOpusStream(opusFrames);
+  }),
 );
-
-const program = Effect.gen(function* () {
-  const voice = yield* VoiceManager;
-
-  const connection = yield* voice.join({
-    guildId: GuildId.fromUnsafe("100000000000000001"),
-    channelId: ChannelId.fromUnsafe("200000000000000002"),
-  });
-
-  const opusFrames: Stream.Stream<Uint8Array> = Stream.empty;
-  yield* connection.audio.playOpusStream(opusFrames);
-
-  yield* connection.leave;
-});
 
 await Effect.runPromise(program.pipe(Effect.provide(voiceLive)));
 ```
+
+On non-Node runtimes, compose `VoiceManager.layerWithDefaults` with your custom `VoiceUdpTransport` layer (or `VoiceManager.layerConfig({ selfUserId })` if you build the layer after Gateway `Ready` has already fired).
 
 <Aside type="caution" title="Gateway Intents">
   `VoiceManager.layer` relies on `VOICE_STATE_UPDATE` and `VOICE_SERVER_UPDATE` events from the main Gateway. Always include `GatewayIntentBitSet.of("Guilds", "GuildVoiceStates")` in your `DiscordConfig` intents.
@@ -84,8 +73,9 @@ await Effect.runPromise(program.pipe(Effect.provide(voiceLive)));
 Every `VoiceConnection` exposes a migration-safe `audio` pipeline (`VoiceAudioPipeline.makeFromRef`) that stays alive across `VOICE_SERVER_UPDATE` reconnects:
 
 - **Drift-compensated 20ms pacing**: `playOpusStream(frames)` sets `Speaking(SpeakingFlag.Microphone)`, schedules each Opus packet against a monotonic `Clock.currentTimeMillis` origin at `OPUS_FRAME_DURATION_MILLIS` (`20` ms), and increments 16-bit RTP sequence numbers and 32-bit timestamps (`+960` samples per 20ms at 48 kHz).
-- **Automatic 5-frame silence tail**: On completion or interruption, `Effect.ensuring` transmits `SILENCE_TAIL_FRAME_COUNT` (`5`) Opus silence frames (`[0xF8, 0xFF, 0xFE]`) before clearing `Speaking(SpeakingFlag.None)` so Discord's jitter buffer flushes cleanly without audio artifacts.
-- **SSRC-demultiplexed receive stream**: `connection.audio.receiveStream` listens to `Speaking` and `ClientDisconnect` events to map RTP SSRCs to user IDs, drops RTCP, non-Opus, silence, and corrupt packets, decrypts both AEAD transport and DAVE E2EE layers, and emits `ReceivedAudioFrame` values.
+- **Track playback controls & preemption**: `playOpusStream(frames, options)` automatically interrupts any in-flight track (unless `interrupt: false`), supports custom `speakingFlags`, and exposes `pause`, `resume`, `stop`, and `isPlaying` on `connection.audio`.
+- **Automatic 5-frame silence tail**: On completion or stop, `Effect.ensuring` transmits `SILENCE_TAIL_FRAME_COUNT` (`5`) Opus silence frames (`[0xF8, 0xFF, 0xFE]`) before clearing `Speaking(SpeakingFlag.None)` so Discord's jitter buffer flushes cleanly without audio artifacts.
+- **SSRC-demultiplexed receive stream**: `VoiceGatewaySession` eagerly tracks `Speaking` and `ClientDisconnect` SSRC-to-`UserId` mappings from the start of the session, and `connection.audio.receiveStream` fans out UDP packets cleanly across multiple subscribers, drops RTCP, non-Opus, silence, unmapped DAVE ciphertext, and corrupt packets, and emits `ReceivedAudioFrame` values.
 
 ```ts
 import { Effect, Option, Stream } from "effect";
@@ -121,7 +111,7 @@ Discord can reallocate a guild's voice server mid-call without disconnecting the
 2. **`VOICE_SERVER_UPDATE` with a new `endpoint` or rotated `token`**: Tears down the previous voice session, opens a fresh `VoiceGatewaySession` (`Identify`, not `Resume`) against the new endpoint with the current `sessionId` and `channelId`, and swaps it into `connection.session` and `connection.audio` transparently.
 3. **`VOICE_STATE_UPDATE` for self**: Updates `connection.channelId` and `sessionId` when moved to another channel, or tears down the guild's connection scope when `channelId` becomes `null`.
 
-Observe session swaps directly via `connection.sessionChanges`:
+Observe session swaps via `connection.sessionChanges`, connection state via `connection.state`, and fatal mid-session migration failures via `connection.awaitFailure`:
 
 ```ts
 import { Effect, Option, Stream } from "effect";

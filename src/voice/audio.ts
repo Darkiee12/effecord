@@ -2,30 +2,34 @@
  * Opus audio send/receive pipeline for `effecord/voice`.
  *
  * Provides drift-compensated 20ms RTP pacing, automatic 5-frame silence tails
- * (`[0xF8, 0xFF, 0xFE]`), DAVE E2EE framing integration, and SSRC-to-userId
- * demultiplexed inbound Opus streaming that survives live session migrations
- * and internal UDP reconnects.
+ * (`[0xF8, 0xFF, 0xFE]`), track-level playback control (`stop`, `pause`,
+ * `resume`, `isPlaying`, automatic track preemption), DAVE E2EE framing
+ * integration, and SSRC-to-`UserId` demultiplexed inbound Opus streaming that
+ * survives live session migrations and internal UDP reconnects.
  *
  * @see https://docs.discord.com/developers/topics/voice-connections
  * @module
  */
 import {
   Clock,
+  Deferred,
   Duration,
   Effect,
-  Exit,
+  Fiber,
   Option,
-  Scope,
   Semaphore,
   Stream,
   SubscriptionRef,
 } from "effect";
+import type { UserId } from "#model/user/user";
+import { DaveSessionStatus } from "./dave";
 import { VoiceCryptoError, VoiceProtocolError, VoiceSocketError, VoiceUdpError } from "./error";
-import { VoiceConnectionState, VoiceGatewayEvent, type VoiceGatewaySession } from "./gateway";
+import { VoiceConnectionState, type VoiceGatewaySession } from "./gateway";
 import { SpeakingFlag } from "./protocol";
 import {
   RTP_OPUS_PAYLOAD_TYPE,
   SILENCE_FRAME,
+  hasDaveMagicMarker,
   isRtcpPacket,
   isSilenceFrame,
   nextRtpSequence,
@@ -48,7 +52,7 @@ export const SILENCE_TAIL_FRAME_COUNT = 5 as const;
  * Decrypted inbound Opus audio frame tagged with RTP metadata and resolved user ID.
  */
 export interface ReceivedAudioFrame {
-  readonly userId: Option.Option<string>;
+  readonly userId: Option.Option<UserId>;
   readonly ssrc: number;
   readonly sequence: number;
   readonly timestamp: number;
@@ -56,11 +60,14 @@ export interface ReceivedAudioFrame {
 }
 
 /**
- * Options controlling outbound Opus stream pacing and trailing silence frames.
+ * Options controlling outbound Opus stream pacing, speaking flags, preemption,
+ * and trailing silence frames.
  */
 export interface PlayOpusStreamOptions {
   readonly frameDurationMillis?: number;
   readonly silenceTailFrames?: number;
+  readonly speakingFlags?: number;
+  readonly interrupt?: boolean;
 }
 
 /**
@@ -87,9 +94,13 @@ export interface VoiceAudioPipeline {
     frames: Stream.Stream<Uint8Array, E, R>,
     options?: PlayOpusStreamOptions,
   ) => Effect.Effect<void, E | VoiceAudioSendError, R>;
+  readonly stop: Effect.Effect<void>;
+  readonly pause: Effect.Effect<void>;
+  readonly resume: Effect.Effect<void>;
+  readonly isPlaying: Effect.Effect<boolean>;
   readonly receiveStream: Stream.Stream<ReceivedAudioFrame, VoiceUdpError>;
-  readonly registerSsrc: (ssrc: number, userId: string) => Effect.Effect<void>;
-  readonly resolveUserId: (ssrc: number) => Effect.Effect<Option.Option<string>>;
+  readonly registerSsrc: (ssrc: number, userId: UserId) => Effect.Effect<void>;
+  readonly resolveUserId: (ssrc: number) => Effect.Effect<Option.Option<UserId>>;
 }
 
 interface AudioSessionSource {
@@ -101,8 +112,11 @@ const makeAudioPipelineFromSource = (source: AudioSessionSource): VoiceAudioPipe
   let sequence = 0;
   let timestamp = 0;
   let activeSession: VoiceGatewaySession | undefined;
+  let activePlayGeneration = 0;
+  let activePlayFiber: Option.Option<Fiber.Fiber<void, unknown>> = Option.none();
+  let pauseGate: Option.Option<Deferred.Deferred<void>> = Option.none();
 
-  const ssrcToUser = new Map<number, string>();
+  const ssrcOverrides = new Map<number, UserId>();
   const sendSemaphore = Semaphore.makeUnsafe(1);
 
   const requireActiveSession = (): Effect.Effect<VoiceGatewaySession, VoiceUdpError> =>
@@ -193,40 +207,113 @@ const makeAudioPipelineFromSource = (source: AudioSessionSource): VoiceAudioPipe
   ): Effect.Effect<void, VoiceUdpError | VoiceSocketError | VoiceProtocolError> =>
     requireActiveSession().pipe(Effect.flatMap((session) => session.setSpeaking(speaking, 0)));
 
+  const pause: Effect.Effect<void> = Effect.gen(function* () {
+    if (Option.isNone(pauseGate)) {
+      const gate = yield* Deferred.make<void>();
+      pauseGate = Option.some(gate);
+    }
+  });
+
+  const resume: Effect.Effect<void> = Effect.gen(function* () {
+    if (Option.isSome(pauseGate)) {
+      const gate = pauseGate.value;
+      pauseGate = Option.none();
+      yield* Deferred.succeed(gate, undefined);
+    }
+  });
+
+  const stop: Effect.Effect<void> = Effect.gen(function* () {
+    activePlayGeneration += 1;
+    yield* resume;
+
+    if (Option.isSome(activePlayFiber)) {
+      const fiber = activePlayFiber.value;
+      activePlayFiber = Option.none();
+      yield* Fiber.interrupt(fiber);
+    }
+  });
+
   const playOpusStream: VoiceAudioPipeline["playOpusStream"] = (frames, options) => {
     const frameDurationMillis = options?.frameDurationMillis ?? OPUS_FRAME_DURATION_MILLIS;
     const silenceTailFrames = options?.silenceTailFrames ?? SILENCE_TAIL_FRAME_COUNT;
+    const speakingFlags = options?.speakingFlags ?? SpeakingFlag.Microphone;
+    const shouldInterrupt = options?.interrupt ?? true;
 
     return Effect.gen(function* () {
-      yield* setCurrentSpeaking(SpeakingFlag.Microphone);
+      if (shouldInterrupt && Option.isSome(activePlayFiber)) {
+        const previous = activePlayFiber.value;
+        activePlayGeneration += 1;
+        activePlayFiber = Option.none();
+        yield* resume;
+        yield* Fiber.interrupt(previous);
+      }
 
-      const startAt = yield* Clock.currentTimeMillis;
-      let frameIndex = 0;
+      const myGeneration = activePlayGeneration + 1;
+      activePlayGeneration = myGeneration;
 
-      yield* Stream.runForEach(frames, (frame) =>
-        Effect.gen(function* () {
-          if (frameIndex > 0 && frameDurationMillis > 0) {
-            const targetTime = startAt + frameIndex * frameDurationMillis;
-            const now = yield* Clock.currentTimeMillis;
-            const waitMillis = targetTime - now;
+      const playEffect = Effect.gen(function* () {
+        yield* setCurrentSpeaking(speakingFlags);
 
-            if (waitMillis > 0) {
-              yield* Effect.sleep(Duration.millis(waitMillis));
+        let pacingStartAt = yield* Clock.currentTimeMillis;
+        let pacingIndex = 0;
+
+        yield* Stream.runForEach(frames, (frame) =>
+          Effect.gen(function* () {
+            if (Option.isSome(pauseGate)) {
+              yield* Deferred.await(pauseGate.value);
+              pacingStartAt = yield* Clock.currentTimeMillis;
+              pacingIndex = 0;
             }
-          }
 
-          yield* sendOpusFrame(frame);
-          frameIndex += 1;
-        }),
-      );
-    }).pipe(
-      Effect.ensuring(
-        sendSilenceTail(silenceTailFrames, frameDurationMillis).pipe(
-          Effect.andThen(setCurrentSpeaking(SpeakingFlag.None)),
-          Effect.ignore,
+            if (pacingIndex > 0 && frameDurationMillis > 0) {
+              const targetTime = pacingStartAt + pacingIndex * frameDurationMillis;
+              const now = yield* Clock.currentTimeMillis;
+              const waitMillis = targetTime - now;
+
+              if (waitMillis > 0) {
+                yield* Effect.sleep(Duration.millis(waitMillis));
+              }
+            }
+
+            yield* sendOpusFrame(frame);
+            pacingIndex += 1;
+          }),
+        );
+      }).pipe(
+        Effect.ensuring(
+          Effect.suspend(() => {
+            if (activePlayGeneration === myGeneration) {
+              activePlayFiber = Option.none();
+
+              return sendSilenceTail(silenceTailFrames, frameDurationMillis).pipe(
+                Effect.andThen(setCurrentSpeaking(SpeakingFlag.None)),
+                Effect.ignore,
+              );
+            }
+
+            return Effect.void;
+          }),
         ),
-      ),
-    );
+      );
+
+      const fiber = yield* Effect.forkChild(playEffect);
+      activePlayFiber = Option.some(fiber);
+
+      return yield* Fiber.join(fiber);
+    });
+  };
+
+  const resolveUserIdForSession = (
+    session: VoiceGatewaySession,
+    ssrc: number,
+  ): Effect.Effect<Option.Option<UserId>> => {
+    const override = ssrcOverrides.get(ssrc);
+
+    if (override !== undefined) {
+      return Effect.succeedSome(override);
+    }
+
+    return session.resolveUserId(ssrc);
   };
 
   const decodeInboundPacket = (
@@ -260,9 +347,15 @@ const makeAudioPipelineFromSource = (source: AudioSessionSource): VoiceAudioPipe
         return Option.none();
       }
 
-      const userId = Option.fromUndefinedOr(ssrcToUser.get(header.ssrc));
+      const userId = yield* resolveUserIdForSession(session, header.ssrc);
 
       if (Option.isNone(userId)) {
+        const daveStatus = yield* session.dave.status;
+
+        if (!DaveSessionStatus.$is("Passthrough")(daveStatus) || hasDaveMagicMarker(payload)) {
+          return Option.none();
+        }
+
         return Option.some({
           userId,
           ssrc: header.ssrc,
@@ -290,46 +383,16 @@ const makeAudioPipelineFromSource = (source: AudioSessionSource): VoiceAudioPipe
   const receiveStreamForSession = (
     session: VoiceGatewaySession,
   ): Stream.Stream<ReceivedAudioFrame, VoiceUdpError> =>
-    Stream.unwrap(
-      Effect.gen(function* () {
-        const ssrcSyncStream = Stream.runForEach(session.events, (event) =>
-          VoiceGatewayEvent.$match(event, {
-            Speaking: ({ data }) =>
-              Effect.sync(() => {
-                if (data.userId !== undefined) {
-                  ssrcToUser.set(data.ssrc, data.userId);
-                }
-              }),
-            ClientDisconnect: ({ userId }) =>
-              Effect.sync(() => {
-                for (const [ssrc, mappedUser] of ssrcToUser) {
-                  if (mappedUser === userId) {
-                    ssrcToUser.delete(ssrc);
-                  }
-                }
-              }),
-            StateChanged: () => Effect.void,
-            ClientsConnect: () => Effect.void,
-            DaveStatusChanged: () => Effect.void,
-          }),
-        );
-
-        const scope = yield* Scope.make();
-        yield* Effect.forkIn(ssrcSyncStream, scope);
-
-        return session.udpSocketChanges.pipe(
-          Stream.switchMap((udpOpt) =>
-            Option.isSome(udpOpt)
-              ? udpOpt.value.packets.pipe(
-                  Stream.mapEffect((packet) => decodeInboundPacket(session, packet)),
-                  Stream.filter(Option.isSome),
-                  Stream.map((opt) => opt.value),
-                )
-              : Stream.empty,
-          ),
-          Stream.ensuring(Scope.close(scope, Exit.void)),
-        );
-      }),
+    session.udpSocketChanges.pipe(
+      Stream.switchMap((udpOpt) =>
+        Option.isSome(udpOpt)
+          ? udpOpt.value.packets.pipe(
+              Stream.mapEffect((packet) => decodeInboundPacket(session, packet)),
+              Stream.filter(Option.isSome),
+              Stream.map((opt) => opt.value),
+            )
+          : Stream.empty,
+      ),
     );
 
   const receiveStream: Stream.Stream<ReceivedAudioFrame, VoiceUdpError> = source.sessionStream.pipe(
@@ -338,7 +401,7 @@ const makeAudioPipelineFromSource = (source: AudioSessionSource): VoiceAudioPipe
         const nextSession = Option.getOrUndefined(sessionOpt);
 
         if (activeSession !== undefined && nextSession !== activeSession) {
-          ssrcToUser.clear();
+          ssrcOverrides.clear();
         }
 
         if (nextSession !== undefined) {
@@ -355,12 +418,31 @@ const makeAudioPipelineFromSource = (source: AudioSessionSource): VoiceAudioPipe
     sendOpusFrame,
     sendSilenceTail,
     playOpusStream,
+    stop,
+    pause,
+    resume,
+    isPlaying: Effect.sync(() => Option.isSome(activePlayFiber) && Option.isNone(pauseGate)),
     receiveStream,
     registerSsrc: (ssrc, userId) =>
       Effect.sync(() => {
-        ssrcToUser.set(ssrc, userId);
+        ssrcOverrides.set(ssrc, userId);
       }),
-    resolveUserId: (ssrc) => Effect.sync(() => Option.fromUndefinedOr(ssrcToUser.get(ssrc))),
+    resolveUserId: (ssrc) =>
+      Effect.gen(function* () {
+        const override = ssrcOverrides.get(ssrc);
+
+        if (override !== undefined) {
+          return Option.some(override);
+        }
+
+        const sessionOpt = yield* source.getSession;
+
+        if (Option.isNone(sessionOpt)) {
+          return Option.none();
+        }
+
+        return yield* sessionOpt.value.resolveUserId(ssrc);
+      }),
   };
 };
 

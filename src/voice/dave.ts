@@ -11,6 +11,7 @@
  * @module
  */
 import { Context, Data, Effect, Layer, Option } from "effect";
+import type { UserId } from "#model/user/user";
 import { DaveProtocolError } from "./error";
 import {
   VoiceInboundBinaryFrame,
@@ -85,7 +86,7 @@ export const DaveOutboundAction = Data.taggedEnum<DaveOutboundAction>();
 export interface DaveInitParams {
   readonly protocolVersion: number;
   readonly groupId: bigint;
-  readonly selfUserId: string;
+  readonly selfUserId: UserId;
 }
 
 /**
@@ -94,7 +95,7 @@ export interface DaveInitParams {
 export interface DaveProposalsParams {
   readonly operationType: DaveProposalOperationType;
   readonly proposals: Uint8Array;
-  readonly recognizedUserIds: ReadonlyArray<string>;
+  readonly recognizedUserIds: ReadonlyArray<UserId>;
 }
 
 /**
@@ -102,7 +103,7 @@ export interface DaveProposalsParams {
  */
 export interface DaveWelcomeParams {
   readonly welcome: Uint8Array;
-  readonly recognizedUserIds: ReadonlyArray<string>;
+  readonly recognizedUserIds: ReadonlyArray<UserId>;
 }
 
 /**
@@ -128,10 +129,10 @@ export class DaveEngine extends Context.Service<
     readonly processWelcome: (
       params: DaveWelcomeParams,
     ) => Effect.Effect<DaveWelcomeResult, DaveProtocolError>;
-    readonly canPassthrough: (userId: string) => Effect.Effect<boolean, DaveProtocolError>;
+    readonly canPassthrough: (userId: UserId) => Effect.Effect<boolean, DaveProtocolError>;
     readonly encryptFrame: (opusFrame: Uint8Array) => Effect.Effect<Uint8Array, DaveProtocolError>;
     readonly decryptFrame: (
-      userId: string,
+      userId: UserId,
       daveFrame: Uint8Array,
     ) => Effect.Effect<Uint8Array, DaveProtocolError>;
   }
@@ -163,19 +164,18 @@ export class DaveEngine extends Context.Service<
 }
 
 /**
- * Stateful DAVE/MLS session controller coordinating Voice Gateway opcodes
- * `21`–`31` and frame-level E2EE encrypt/decrypt gating.
+ * Stateful DAVE / MLS session controller owned by a single Voice Gateway session.
  */
 export interface DaveSession {
   readonly status: Effect.Effect<DaveSessionStatus>;
-  readonly recognizedUserIds: Effect.Effect<ReadonlyArray<string>>;
+  readonly recognizedUserIds: Effect.Effect<ReadonlyArray<UserId>>;
   readonly onSessionDescription: (params: {
-    readonly daveProtocolVersion: number;
     readonly groupId: bigint;
-    readonly selfUserId: string;
+    readonly selfUserId: UserId;
+    readonly daveProtocolVersion: number;
   }) => Effect.Effect<ReadonlyArray<DaveOutboundAction>, DaveProtocolError>;
-  readonly onClientsConnect: (userIds: ReadonlyArray<string>) => Effect.Effect<void>;
-  readonly onClientDisconnect: (userId: string) => Effect.Effect<void>;
+  readonly onClientsConnect: (userIds: ReadonlyArray<UserId>) => Effect.Effect<void>;
+  readonly onClientDisconnect: (userId: UserId) => Effect.Effect<void>;
   readonly onPrepareTransition: (
     data: DavePrepareTransitionData,
   ) => Effect.Effect<ReadonlyArray<DaveOutboundAction>, DaveProtocolError>;
@@ -190,7 +190,7 @@ export interface DaveSession {
   ) => Effect.Effect<ReadonlyArray<DaveOutboundAction>, DaveProtocolError>;
   readonly encryptOpus: (opusFrame: Uint8Array) => Effect.Effect<Uint8Array, DaveProtocolError>;
   readonly decryptOpus: (
-    userId: string,
+    userId: UserId,
     payload: Uint8Array,
   ) => Effect.Effect<Uint8Array, DaveProtocolError>;
 }
@@ -200,19 +200,18 @@ interface PendingTransition {
   readonly epoch: number;
 }
 
-const transitionReadyAction = (transitionId: number): DaveOutboundAction =>
-  DaveOutboundAction.SendJson({
-    frame: VoiceOutboundJsonFrame.DaveTransitionReady({
-      data: { transitionId },
-    }),
-  });
+type DaveInternalState = Data.TaggedEnum<{
+  Uninitialized: {};
+  Initialized: {
+    readonly groupId: bigint;
+    readonly selfUserId: UserId;
+    readonly protocolVersion: number;
+    readonly epoch: number;
+    readonly status: DaveSessionStatus;
+  };
+}>;
 
-const invalidCommitWelcomeAction = (transitionId: number): DaveOutboundAction =>
-  DaveOutboundAction.SendJson({
-    frame: VoiceOutboundJsonFrame.DaveMlsInvalidCommitWelcome({
-      data: { transitionId },
-    }),
-  });
+const DaveInternalState = Data.taggedEnum<DaveInternalState>();
 
 const keyPackageAction = (keyPackage: Uint8Array): DaveOutboundAction =>
   DaveOutboundAction.SendBinary({
@@ -224,44 +223,64 @@ const commitWelcomeAction = (commitWelcome: Uint8Array): DaveOutboundAction =>
     frame: VoiceOutboundBinaryFrame.CommitWelcome({ commitWelcome }),
   });
 
+const transitionReadyAction = (transitionId: number): DaveOutboundAction =>
+  DaveOutboundAction.SendJson({
+    frame: VoiceOutboundJsonFrame.DaveTransitionReady({ data: { transitionId } }),
+  });
+
+const invalidCommitWelcomeAction = (transitionId: number): DaveOutboundAction =>
+  DaveOutboundAction.SendJson({
+    frame: VoiceOutboundJsonFrame.DaveMlsInvalidCommitWelcome({ data: { transitionId } }),
+  });
+
 /**
- * Creates a stateful {@link DaveSession} controller backed by `engine`.
+ * Constructs a stateful {@link DaveSession} driven by the supplied {@link DaveEngine}.
  */
 export const makeDaveSession = (engine: DaveEngine["Service"]): DaveSession => {
-  let currentStatus: DaveSessionStatus = DaveSessionStatus.Passthrough();
-  let currentProtocolVersion = 0;
-  let currentEpoch = 0;
-  let groupId: bigint | undefined;
-  let selfUserId: string | undefined;
+  let internal: DaveInternalState = DaveInternalState.Uninitialized();
 
-  const recognizedUsers = new Set<string>();
+  const recognizedUsers = new Set<UserId>();
   const pendingTransitions = new Map<number, PendingTransition>();
+
+  const currentStatus = (): DaveSessionStatus =>
+    DaveInternalState.$match(internal, {
+      Uninitialized: () => DaveSessionStatus.Passthrough(),
+      Initialized: (s) => s.status,
+    });
+
+  const requireInitialized = (
+    context: string,
+  ): Effect.Effect<
+    Extract<DaveInternalState, { readonly _tag: "Initialized" }>,
+    DaveProtocolError
+  > =>
+    DaveInternalState.$match(internal, {
+      Uninitialized: () =>
+        Effect.fail(
+          new DaveProtocolError({
+            reason: `Cannot ${context} before SessionDescription initializes DAVE group context`,
+          }),
+        ),
+      Initialized: (s) => Effect.succeed(s),
+    });
 
   const initAndEmitKeyPackage = (
     protocolVersion: number,
-  ): Effect.Effect<ReadonlyArray<DaveOutboundAction>, DaveProtocolError> => {
-    if (groupId === undefined || selfUserId === undefined) {
-      return Effect.fail(
-        new DaveProtocolError({
-          reason: "Cannot initialize DAVE session before SessionDescription provides group context",
-        }),
-      );
-    }
-
-    const activeGroupId = groupId;
-    const activeUserId = selfUserId;
-
-    return engine
-      .init({
-        protocolVersion,
-        groupId: activeGroupId,
-        selfUserId: activeUserId,
-      })
-      .pipe(
-        Effect.andThen(engine.getKeyPackage),
-        Effect.map((keyPackage) => [keyPackageAction(keyPackage)]),
-      );
-  };
+  ): Effect.Effect<ReadonlyArray<DaveOutboundAction>, DaveProtocolError> =>
+    requireInitialized("initialize DAVE session").pipe(
+      Effect.flatMap((state) =>
+        engine
+          .init({
+            protocolVersion,
+            groupId: state.groupId,
+            selfUserId: state.selfUserId,
+          })
+          .pipe(
+            Effect.andThen(engine.getKeyPackage),
+            Effect.map((keyPackage) => [keyPackageAction(keyPackage)]),
+          ),
+      ),
+    );
 
   const recoverInvalidTransition = (
     transitionId: number,
@@ -270,13 +289,13 @@ export const makeDaveSession = (engine: DaveEngine["Service"]): DaveSession => {
       Effect.andThen(() => {
         pendingTransitions.delete(transitionId);
 
-        if (currentProtocolVersion === 0) {
+        if (!DaveInternalState.$is("Initialized")(internal) || internal.protocolVersion === 0) {
           return Effect.succeed<ReadonlyArray<DaveOutboundAction>>([
             invalidCommitWelcomeAction(transitionId),
           ]);
         }
 
-        return initAndEmitKeyPackage(currentProtocolVersion).pipe(
+        return initAndEmitKeyPackage(internal.protocolVersion).pipe(
           Effect.map((keyPackageActions) => [
             invalidCommitWelcomeAction(transitionId),
             ...keyPackageActions,
@@ -291,23 +310,38 @@ export const makeDaveSession = (engine: DaveEngine["Service"]): DaveSession => {
     nextEpoch: number,
   ): Effect.Effect<DaveSessionStatus, DaveProtocolError> =>
     Effect.gen(function* () {
+      const state = yield* requireInitialized("activate DAVE transition");
+
       pendingTransitions.delete(transitionId);
-      currentProtocolVersion = nextProtocolVersion;
-      currentEpoch = nextEpoch;
 
       if (nextProtocolVersion === 0) {
         yield* engine.reset;
-        currentStatus = DaveSessionStatus.Passthrough();
 
-        return currentStatus;
+        const nextStatus = DaveSessionStatus.Passthrough();
+
+        internal = DaveInternalState.Initialized({
+          ...state,
+          protocolVersion: 0,
+          epoch: nextEpoch,
+          status: nextStatus,
+        });
+
+        return nextStatus;
       }
 
-      currentStatus = DaveSessionStatus.Active({
+      const nextStatus = DaveSessionStatus.Active({
         protocolVersion: nextProtocolVersion,
         epoch: nextEpoch,
       });
 
-      return currentStatus;
+      internal = DaveInternalState.Initialized({
+        ...state,
+        protocolVersion: nextProtocolVersion,
+        epoch: nextEpoch,
+        status: nextStatus,
+      });
+
+      return nextStatus;
     });
 
   const stageOrActivateTransition = (
@@ -319,41 +353,74 @@ export const makeDaveSession = (engine: DaveEngine["Service"]): DaveSession => {
       return activateTransition(transitionId, nextProtocolVersion, nextEpoch).pipe(Effect.as([]));
     }
 
-    pendingTransitions.set(transitionId, {
-      protocolVersion: nextProtocolVersion,
-      epoch: nextEpoch,
-    });
+    return requireInitialized("stage DAVE transition").pipe(
+      Effect.map((state) => {
+        pendingTransitions.set(transitionId, {
+          protocolVersion: nextProtocolVersion,
+          epoch: nextEpoch,
+        });
 
-    currentStatus =
-      nextProtocolVersion === 0
-        ? DaveSessionStatus.PendingDowngrade({ transitionId })
-        : DaveSessionStatus.PendingUpgrade({
-            protocolVersion: nextProtocolVersion,
-            transitionId,
-          });
+        const nextStatus =
+          nextProtocolVersion === 0
+            ? DaveSessionStatus.PendingDowngrade({ transitionId })
+            : DaveSessionStatus.PendingUpgrade({
+                protocolVersion: nextProtocolVersion,
+                transitionId,
+              });
 
-    return Effect.succeed([transitionReadyAction(transitionId)]);
+        internal = DaveInternalState.Initialized({
+          ...state,
+          status: nextStatus,
+        });
+
+        return [transitionReadyAction(transitionId)];
+      }),
+    );
   };
+
+  const requireActiveProtocolVersion = (
+    operation: string,
+  ): Effect.Effect<number, DaveProtocolError> =>
+    requireInitialized(operation).pipe(
+      Effect.flatMap((state) =>
+        state.protocolVersion === 0
+          ? Effect.fail(
+              new DaveProtocolError({
+                reason: `Cannot ${operation} while DAVE protocol version is 0`,
+              }),
+            )
+          : Effect.succeed(state.protocolVersion),
+      ),
+    );
 
   const onSessionDescription: DaveSession["onSessionDescription"] = (params) =>
     Effect.gen(function* () {
-      groupId = params.groupId;
-      selfUserId = params.selfUserId;
       recognizedUsers.add(params.selfUserId);
       pendingTransitions.clear();
-      currentProtocolVersion = params.daveProtocolVersion;
-      currentEpoch = 0;
 
       if (params.daveProtocolVersion === 0) {
         yield* engine.reset;
-        currentStatus = DaveSessionStatus.Passthrough();
+
+        internal = DaveInternalState.Initialized({
+          groupId: params.groupId,
+          selfUserId: params.selfUserId,
+          protocolVersion: 0,
+          epoch: 0,
+          status: DaveSessionStatus.Passthrough(),
+        });
 
         return [];
       }
 
-      currentStatus = DaveSessionStatus.PendingUpgrade({
+      internal = DaveInternalState.Initialized({
+        groupId: params.groupId,
+        selfUserId: params.selfUserId,
         protocolVersion: params.daveProtocolVersion,
-        transitionId: 0,
+        epoch: 0,
+        status: DaveSessionStatus.PendingUpgrade({
+          protocolVersion: params.daveProtocolVersion,
+          transitionId: 0,
+        }),
       });
 
       return yield* initAndEmitKeyPackage(params.daveProtocolVersion);
@@ -372,27 +439,37 @@ export const makeDaveSession = (engine: DaveEngine["Service"]): DaveSession => {
     });
 
   const onPrepareTransition: DaveSession["onPrepareTransition"] = (data) =>
-    stageOrActivateTransition(data.transitionId, data.protocolVersion, currentEpoch);
+    requireInitialized("prepare DAVE transition").pipe(
+      Effect.flatMap((state) =>
+        stageOrActivateTransition(data.transitionId, data.protocolVersion, state.epoch),
+      ),
+    );
 
   const onExecuteTransition: DaveSession["onExecuteTransition"] = (data) => {
     const pending = pendingTransitions.get(data.transitionId);
 
     if (pending === undefined) {
-      return Effect.succeed(currentStatus);
+      return Effect.succeed(currentStatus());
     }
 
     return activateTransition(data.transitionId, pending.protocolVersion, pending.epoch);
   };
 
-  const onPrepareEpoch: DaveSession["onPrepareEpoch"] = (data) => {
-    currentProtocolVersion = data.protocolVersion;
+  const onPrepareEpoch: DaveSession["onPrepareEpoch"] = (data) =>
+    Effect.gen(function* () {
+      const state = yield* requireInitialized("prepare DAVE epoch");
 
-    if (data.epoch !== 1 || data.protocolVersion === 0) {
-      return Effect.succeed([]);
-    }
+      internal = DaveInternalState.Initialized({
+        ...state,
+        protocolVersion: data.protocolVersion,
+      });
 
-    return initAndEmitKeyPackage(data.protocolVersion);
-  };
+      if (data.epoch !== 1 || data.protocolVersion === 0) {
+        return [];
+      }
+
+      return yield* initAndEmitKeyPackage(data.protocolVersion);
+    });
 
   const onBinaryFrame: DaveSession["onBinaryFrame"] = (frame) =>
     VoiceInboundBinaryFrame.$match(frame, {
@@ -420,10 +497,10 @@ export const makeDaveSession = (engine: DaveEngine["Service"]): DaveSession => {
           Effect.flatMap((result) =>
             DaveCommitResult.$match(result, {
               Applied: ({ epoch }) =>
-                stageOrActivateTransition(
-                  transitionId,
-                  currentProtocolVersion === 0 ? 1 : currentProtocolVersion,
-                  epoch,
+                requireActiveProtocolVersion("apply MLS commit transition").pipe(
+                  Effect.flatMap((protocolVersion) =>
+                    stageOrActivateTransition(transitionId, protocolVersion, epoch),
+                  ),
                 ),
               Ignored: () => Effect.succeed([]),
               Failed: () => recoverInvalidTransition(transitionId),
@@ -441,10 +518,10 @@ export const makeDaveSession = (engine: DaveEngine["Service"]): DaveSession => {
             Effect.flatMap((result) =>
               DaveWelcomeResult.$match(result, {
                 Joined: ({ epoch }) =>
-                  stageOrActivateTransition(
-                    transitionId,
-                    currentProtocolVersion === 0 ? 1 : currentProtocolVersion,
-                    epoch,
+                  requireActiveProtocolVersion("apply MLS welcome transition").pipe(
+                    Effect.flatMap((protocolVersion) =>
+                      stageOrActivateTransition(transitionId, protocolVersion, epoch),
+                    ),
                   ),
                 Failed: () => recoverInvalidTransition(transitionId),
               }),
@@ -453,7 +530,7 @@ export const makeDaveSession = (engine: DaveEngine["Service"]): DaveSession => {
     });
 
   const encryptOpus: DaveSession["encryptOpus"] = (opusFrame) => {
-    if (isSilenceFrame(opusFrame) || DaveSessionStatus.$is("Passthrough")(currentStatus)) {
+    if (isSilenceFrame(opusFrame) || DaveSessionStatus.$is("Passthrough")(currentStatus())) {
       return Effect.succeed(opusFrame);
     }
 
@@ -465,7 +542,7 @@ export const makeDaveSession = (engine: DaveEngine["Service"]): DaveSession => {
       return Effect.succeed(payload);
     }
 
-    if (DaveSessionStatus.$is("Passthrough")(currentStatus)) {
+    if (DaveSessionStatus.$is("Passthrough")(currentStatus())) {
       return Effect.succeed(payload);
     }
 
@@ -487,7 +564,7 @@ export const makeDaveSession = (engine: DaveEngine["Service"]): DaveSession => {
   };
 
   return {
-    status: Effect.sync(() => currentStatus),
+    status: Effect.sync(currentStatus),
     recognizedUserIds: Effect.sync(() => Array.from(recognizedUsers)),
     onSessionDescription,
     onClientsConnect,

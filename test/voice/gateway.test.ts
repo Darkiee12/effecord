@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { Effect, Layer, Option, Predicate, Queue, Redacted, Result, Stream } from "effect";
 import { Socket } from "effect/socket";
+import { VoiceServerToken } from "#model/gateway/event-payloads";
+import { GuildId } from "#model/guild/id";
+import { UserId } from "#model/user/user";
 import {
   DaveEngine,
   IP_DISCOVERY_BODY_LENGTH,
@@ -205,10 +208,10 @@ describe("VoiceGatewaySession state machine", () => {
       Effect.gen(function* () {
         const session = yield* connectVoiceGatewaySession({
           endpoint: "us-east1.discord.media",
-          serverId: "100",
-          userId: "200",
+          serverId: GuildId.fromUnsafe("100"),
+          userId: UserId.fromUnsafe("200"),
           sessionId: "sess-1",
-          token: Redacted.make("secret-voice-token"),
+          token: VoiceServerToken.make(Redacted.make("secret-voice-token")),
         });
 
         const ready = yield* session.awaitReady;
@@ -276,10 +279,10 @@ describe("VoiceGatewaySession state machine", () => {
       Effect.gen(function* () {
         const session = yield* connectVoiceGatewaySession({
           endpoint: "us-east1.discord.media",
-          serverId: "100",
-          userId: "200",
+          serverId: GuildId.fromUnsafe("100"),
+          userId: UserId.fromUnsafe("200"),
           sessionId: "sess-1",
-          token: Redacted.make("bad-token"),
+          token: VoiceServerToken.make(Redacted.make("bad-token")),
         });
 
         return yield* Effect.result(session.awaitFailure);
@@ -344,10 +347,10 @@ describe("VoiceGatewaySession state machine", () => {
       Effect.gen(function* () {
         const session = yield* connectVoiceGatewaySession({
           endpoint: "us-east1.discord.media",
-          serverId: "100",
-          userId: "200",
+          serverId: GuildId.fromUnsafe("100"),
+          userId: UserId.fromUnsafe("200"),
           sessionId: "sess-4014",
-          token: Redacted.make("tok-4014"),
+          token: VoiceServerToken.make(Redacted.make("tok-4014")),
         });
 
         yield* session.awaitReady;
@@ -429,10 +432,10 @@ describe("VoiceGatewaySession state machine", () => {
       Effect.gen(function* () {
         const session = yield* connectVoiceGatewaySession({
           endpoint: "us-east1.discord.media",
-          serverId: "100",
-          userId: "200",
+          serverId: GuildId.fromUnsafe("100"),
+          userId: UserId.fromUnsafe("200"),
           sessionId: "sess-resume",
-          token: Redacted.make("tok-resume"),
+          token: VoiceServerToken.make(Redacted.make("tok-resume")),
           reconnectDelayMillis: 10,
         });
 
@@ -513,10 +516,10 @@ describe("VoiceGatewaySession state machine", () => {
       Effect.gen(function* () {
         const session = yield* connectVoiceGatewaySession({
           endpoint: "eu-central1.discord.media",
-          serverId: "100",
-          userId: "200",
+          serverId: GuildId.fromUnsafe("100"),
+          userId: UserId.fromUnsafe("200"),
           sessionId: "sess-xchacha",
-          token: Redacted.make("tok-xchacha"),
+          token: VoiceServerToken.make(Redacted.make("tok-xchacha")),
         });
 
         const ready = yield* session.awaitReady;
@@ -556,6 +559,145 @@ describe("VoiceGatewaySession state machine", () => {
           mode: "aead_xchacha20_poly1305_rtpsize",
         },
       },
+    });
+  });
+
+  test("fails setSpeaking with VoiceProtocolError before Ready assigns an SSRC", async () => {
+    const wsLayer = makeMockVoiceGatewayTransport((conn) =>
+      conn.push(
+        JSON.stringify({
+          op: VoiceOpcode.Hello,
+          d: { v: 8, heartbeat_interval: 60_000 },
+        }),
+      ),
+    );
+
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const session = yield* connectVoiceGatewaySession({
+          endpoint: "us-east1.discord.media",
+          serverId: GuildId.fromUnsafe("100"),
+          userId: UserId.fromUnsafe("200"),
+          sessionId: "sess-pre-ready",
+          token: VoiceServerToken.make(Redacted.make("tok-pre-ready")),
+        });
+
+        yield* Effect.sleep("15 millis");
+
+        return yield* Effect.result(session.setSpeaking(SpeakingFlag.Microphone, 0));
+      }),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(wsLayer, makeMockUdpTransport("203.0.113.7", 54321), DaveEngine.passthrough),
+      ),
+    );
+
+    const result = await Effect.runPromise(program);
+
+    expect(Result.isFailure(result)).toBe(true);
+
+    if (Result.isFailure(result)) {
+      expect(result.failure._tag).toBe("VoiceProtocolError");
+    }
+  });
+
+  test("eagerly tracks SSRC-to-UserId mappings from Speaking/ClientDisconnect and resolves awaitTerminated level-triggered", async () => {
+    const peerUserId = UserId.fromUnsafe("555555555555555555");
+
+    const wsLayer = makeMockVoiceGatewayTransport((conn) =>
+      Effect.gen(function* () {
+        yield* conn.push(
+          JSON.stringify({
+            op: VoiceOpcode.Hello,
+            d: { v: 8, heartbeat_interval: 60_000 },
+          }),
+        );
+        yield* Effect.sleep("10 millis");
+        yield* conn.push(
+          JSON.stringify({
+            op: VoiceOpcode.Ready,
+            seq: 1,
+            d: {
+              ssrc: 3100,
+              ip: "198.51.100.33",
+              port: 50033,
+              modes: ["aead_aes256_gcm_rtpsize"],
+            },
+          }),
+        );
+        yield* Effect.sleep("15 millis");
+        yield* conn.push(
+          JSON.stringify({
+            op: VoiceOpcode.SessionDescription,
+            seq: 2,
+            d: {
+              mode: "aead_aes256_gcm_rtpsize",
+              secret_key: testSecretKey,
+              dave_protocol_version: 0,
+            },
+          }),
+        );
+        yield* Effect.sleep("10 millis");
+        yield* conn.push(
+          JSON.stringify({
+            op: VoiceOpcode.Speaking,
+            seq: 3,
+            d: {
+              speaking: SpeakingFlag.Microphone,
+              ssrc: 7788,
+              user_id: String(peerUserId),
+            },
+          }),
+        );
+        yield* Effect.sleep("25 millis");
+        yield* conn.push(
+          JSON.stringify({
+            op: VoiceOpcode.ClientDisconnect,
+            seq: 4,
+            d: {
+              user_id: String(peerUserId),
+            },
+          }),
+        );
+        yield* Effect.sleep("25 millis");
+        yield* conn.closeWith(VoiceCloseCode.Disconnected);
+      }),
+    );
+
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const session = yield* connectVoiceGatewaySession({
+          endpoint: "us-east1.discord.media",
+          serverId: GuildId.fromUnsafe("100"),
+          userId: UserId.fromUnsafe("200"),
+          sessionId: "sess-eager",
+          token: VoiceServerToken.make(Redacted.make("tok-eager")),
+        });
+
+        yield* session.awaitReady;
+        yield* Effect.sleep("20 millis");
+        const resolvedDuringSpeaking = yield* session.resolveUserId(7788);
+
+        yield* Effect.sleep("30 millis");
+        const resolvedAfterDisconnect = yield* session.resolveUserId(7788);
+
+        yield* Effect.sleep("40 millis");
+        yield* session.awaitTerminated;
+
+        return { resolvedDuringSpeaking, resolvedAfterDisconnect, terminated: true };
+      }),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(wsLayer, makeMockUdpTransport("203.0.113.7", 54321), DaveEngine.passthrough),
+      ),
+    );
+
+    const result = await Effect.runPromise(program);
+
+    expect(result).toEqual({
+      resolvedDuringSpeaking: Option.some(peerUserId),
+      resolvedAfterDisconnect: Option.none(),
+      terminated: true,
     });
   });
 });

@@ -693,4 +693,245 @@ describe("VoiceManager", () => {
       hasActive: false,
     });
   });
+
+  test("surfaces fatal migration failure on connection.awaitFailure and evicts guild", async () => {
+    const guildId = GuildId.fromUnsafe("100000000000000091");
+    const channelId = ChannelId.fromUnsafe("200000000000000092");
+    const selfUserId = UserId.fromUnsafe("300000000000000093");
+
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const stateQueue = yield* Queue.unbounded<VoiceState>();
+        const serverQueue = yield* Queue.unbounded<VoiceServerUpdate>();
+
+        const signaling: VoiceGatewaySignaling = {
+          selfUserId: Effect.succeed(selfUserId),
+          updateVoiceState: (input) =>
+            Effect.gen(function* () {
+              if (input.channelId !== null) {
+                yield* Queue.offer(stateQueue, {
+                  guildId: input.guildId,
+                  channelId: input.channelId,
+                  userId: selfUserId,
+                  sessionId: "sess-mig-fail-1",
+                  deaf: false,
+                  mute: false,
+                  selfDeaf: false,
+                  selfMute: false,
+                  selfVideo: false,
+                  suppress: false,
+                });
+
+                yield* Queue.offer(serverQueue, {
+                  guildId: input.guildId,
+                  endpoint: "us-east1.discord.media",
+                  token: VoiceServerToken.make(Redacted.make("tok-mig-1")),
+                });
+              }
+            }),
+          voiceStateUpdates: Stream.fromQueue(stateQueue),
+          voiceServerUpdates: Stream.fromQueue(serverQueue),
+        };
+
+        let attemptCount = 0;
+
+        const wsTransport = Layer.succeed(VoiceGatewayTransport, {
+          connect: () =>
+            Effect.gen(function* () {
+              attemptCount += 1;
+              const currentAttempt = attemptCount;
+              const inbound = yield* Queue.unbounded<string | Uint8Array, Socket.SocketError>();
+
+              yield* Effect.forkDetach(
+                Effect.gen(function* () {
+                  if (currentAttempt === 2) {
+                    yield* Queue.fail(
+                      inbound,
+                      new Socket.SocketError({
+                        reason: new Socket.SocketCloseError({
+                          code: VoiceCloseCode.AuthenticationFailed,
+                          closeReason: "bad migrated token",
+                        }),
+                      }),
+                    );
+
+                    return;
+                  }
+
+                  yield* Queue.offer(
+                    inbound,
+                    JSON.stringify({
+                      op: VoiceOpcode.Hello,
+                      d: { v: 8, heartbeat_interval: 60_000 },
+                    }),
+                  );
+                  yield* Effect.sleep("10 millis");
+                  yield* Queue.offer(
+                    inbound,
+                    JSON.stringify({
+                      op: VoiceOpcode.Ready,
+                      seq: 1,
+                      d: {
+                        ssrc: 5001,
+                        ip: "198.51.100.44",
+                        port: 50044,
+                        modes: ["aead_aes256_gcm_rtpsize"],
+                      },
+                    }),
+                  );
+                  yield* Effect.sleep("15 millis");
+                  yield* Queue.offer(
+                    inbound,
+                    JSON.stringify({
+                      op: VoiceOpcode.SessionDescription,
+                      seq: 2,
+                      d: {
+                        mode: "aead_aes256_gcm_rtpsize",
+                        secret_key: testSecretKey,
+                        dave_protocol_version: 0,
+                      },
+                    }),
+                  );
+                }),
+              );
+
+              return Socket.make({
+                reader: Effect.succeed({
+                  pull: Queue.take(inbound).pipe(Effect.map((frame) => [frame] as const)),
+                  upgrade: Socket.SocketUpgradeError.unsupported,
+                }),
+                writer: Effect.succeed({
+                  write: () => Effect.void,
+                  writeAll: () => Effect.void,
+                }),
+              });
+            }),
+        });
+
+        const udpTransport = Layer.succeed(VoiceUdpTransport, {
+          open: (remote) =>
+            Effect.gen(function* () {
+              const incoming = yield* Queue.unbounded<Uint8Array>();
+
+              return {
+                remote,
+                send: (packet: Uint8Array) =>
+                  Effect.gen(function* () {
+                    if (packet.byteLength === IP_DISCOVERY_PACKET_SIZE) {
+                      const ssrc = new DataView(
+                        packet.buffer,
+                        packet.byteOffset,
+                        packet.byteLength,
+                      ).getUint32(4, false);
+
+                      yield* Queue.offer(incoming, makeDiscoveryReply(ssrc, "203.0.113.88", 55555));
+                    }
+                  }),
+                packets: Stream.fromQueue(incoming),
+              };
+            }),
+        });
+
+        const managerLayer = VoiceManager.layerFromSignaling(signaling).pipe(
+          Layer.provide(Layer.mergeAll(wsTransport, udpTransport, DaveEngine.passthrough)),
+        );
+
+        return yield* Effect.gen(function* () {
+          const manager = yield* VoiceManager;
+          const connection = yield* manager.join({ guildId, channelId });
+
+          yield* Queue.offer(serverQueue, {
+            guildId,
+            endpoint: "eu-west1.discord.media",
+            token: VoiceServerToken.make(Redacted.make("tok-mig-bad")),
+          });
+
+          const failureResult = yield* Effect.result(connection.awaitFailure);
+          const remaining = yield* manager.get(guildId);
+
+          return {
+            failureTag: Result.isFailure(failureResult) ? failureResult.failure._tag : undefined,
+            remaining: Option.isSome(remaining),
+          };
+        }).pipe(Effect.provide(managerLayer));
+      }),
+    );
+
+    const result = await Effect.runPromise(program);
+
+    expect(result).toEqual({
+      failureTag: "VoiceFatalCloseError",
+      remaining: false,
+    });
+  });
+
+  test("joinScoped automatically leaves voice channel when scope closes", async () => {
+    const guildId = GuildId.fromUnsafe("100000000000000095");
+    const channelId = ChannelId.fromUnsafe("200000000000000096");
+    const selfUserId = UserId.fromUnsafe("300000000000000097");
+    const sentStateUpdates: Array<ChannelId | null> = [];
+
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const stateQueue = yield* Queue.unbounded<VoiceState>();
+        const serverQueue = yield* Queue.unbounded<VoiceServerUpdate>();
+
+        const signaling: VoiceGatewaySignaling = {
+          selfUserId: Effect.succeed(selfUserId),
+          updateVoiceState: (input) =>
+            Effect.gen(function* () {
+              sentStateUpdates.push(input.channelId);
+
+              if (input.channelId !== null) {
+                yield* Queue.offer(stateQueue, {
+                  guildId: input.guildId,
+                  channelId: input.channelId,
+                  userId: selfUserId,
+                  sessionId: "sess-scoped-1",
+                  deaf: false,
+                  mute: false,
+                  selfDeaf: false,
+                  selfMute: false,
+                  selfVideo: false,
+                  suppress: false,
+                });
+
+                yield* Queue.offer(serverQueue, {
+                  guildId: input.guildId,
+                  endpoint: "us-central1.discord.media",
+                  token: VoiceServerToken.make(Redacted.make("tok-scoped")),
+                });
+              }
+            }),
+          voiceStateUpdates: Stream.fromQueue(stateQueue),
+          voiceServerUpdates: Stream.fromQueue(serverQueue),
+        };
+
+        const managerLayer = VoiceManager.layerFromSignaling(signaling).pipe(
+          Layer.provide(makeMockVoiceLayers()),
+        );
+
+        return yield* Effect.gen(function* () {
+          const manager = yield* VoiceManager;
+
+          const activeInside = yield* Effect.scoped(
+            Effect.gen(function* () {
+              yield* manager.joinScoped({ guildId, channelId });
+
+              return Option.isSome(yield* manager.get(guildId));
+            }),
+          );
+
+          const activeAfter = Option.isSome(yield* manager.get(guildId));
+
+          return { activeInside, activeAfter };
+        }).pipe(Effect.provide(managerLayer));
+      }),
+    );
+
+    const result = await Effect.runPromise(program);
+
+    expect(result).toEqual({ activeInside: true, activeAfter: false });
+    expect(sentStateUpdates).toEqual([channelId, null]);
+  });
 });

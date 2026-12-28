@@ -1,14 +1,13 @@
 /**
- * Discord Voice Gateway v8 WebSocket transport (`VoiceGatewayTransport`) and
- * scoped connection state machine (`connectVoiceGatewaySession`).
+ * Discord Voice Gateway v8 WebSocket state machine.
  *
- * Orchestrates the full Voice Gateway v8 handshake (`Hello` -> `Identify`/`Resume`
- * -> `Ready` -> UDP IP Discovery -> `SelectProtocol` -> `SessionDescription`),
- * `seq_ack` heartbeat tracking across both JSON and binary frames, close-code
- * recovery (`4001`–`4022`), and DAVE/MLS transition routing.
+ * Orchestrates the full Voice connection lifecycle:
+ * `Connecting -> Identifying -> DiscoveringIp -> SelectingProtocol -> Ready`
+ * plus `seq_ack` heartbeats, close-code classification (`Resume` vs `Reconnect`
+ * vs `Disconnected` vs `Fatal`), AEAD transport cipher creation
+ * (`aead_aes256_gcm_rtpsize` with `aead_xchacha20_poly1305_rtpsize` fallback),
+ * eager SSRC-to-user tracking, and DAVE/MLS transition routing.
  *
- * @see https://docs.discord.com/developers/topics/voice-connections
- * @see https://daveprotocol.com/
  * @module
  */
 import {
@@ -24,13 +23,16 @@ import {
   Option,
   Predicate,
   PubSub,
-  Redacted,
   Result,
   Scope,
   Stream,
   SubscriptionRef,
 } from "effect";
 import { Socket } from "effect/socket";
+import type { ChannelId } from "#model/channel/channel";
+import type { VoiceServerToken } from "#model/gateway/event-payloads";
+import type { GuildId } from "#model/guild/id";
+import type { UserId } from "#model/user/user";
 import { VoiceTransportCipher } from "./cipher";
 import { DaveEngine, DaveOutboundAction, DaveSession, type DaveSessionStatus } from "./dave";
 import {
@@ -68,66 +70,73 @@ import {
 import type { IpDiscoveryResult } from "./ip-discovery";
 
 /**
- * Normalizes a Discord Voice server endpoint (such as `us-east123.discord.media`
- * or `wss://us-east123.discord.media:443`) to a secure `wss://` Voice Gateway v8 URL.
+ * Validates and normalizes a Discord Voice server endpoint (such as
+ * `us-east123.discord.media` or `wss://us-east123.discord.media:443`) to a
+ * secure `wss://` Voice Gateway v8 URL in the typed {@link VoiceProtocolError}
+ * channel.
+ */
+export const parseVoiceGatewayUrl = (endpoint: string): Effect.Effect<string, VoiceProtocolError> =>
+  Effect.suspend(() => {
+    const trimmed = endpoint.trim();
+
+    if (trimmed.length === 0) {
+      return Effect.fail(
+        new VoiceProtocolError({
+          reason: "Voice Gateway endpoint must not be empty",
+        }),
+      );
+    }
+
+    if (trimmed.includes("://") && !trimmed.startsWith("wss://")) {
+      return Effect.fail(
+        new VoiceProtocolError({
+          reason: `Voice Gateway endpoint must use wss:// (received "${trimmed}")`,
+        }),
+      );
+    }
+
+    const normalized = trimmed.startsWith("wss://") ? trimmed : `wss://${trimmed}`;
+
+    return Effect.try({
+      try: () => new URL(normalized),
+      catch: (cause) =>
+        new VoiceProtocolError({
+          reason: `Invalid Voice Gateway endpoint "${trimmed}"`,
+          cause,
+        }),
+    }).pipe(
+      Effect.flatMap((url) => {
+        if (url.protocol !== "wss:" || url.hostname.length === 0) {
+          return Effect.fail(
+            new VoiceProtocolError({
+              reason: `Voice Gateway endpoint must be a valid wss:// URL (received "${trimmed}")`,
+            }),
+          );
+        }
+
+        url.searchParams.set("v", String(VOICE_GATEWAY_VERSION));
+
+        return Effect.succeed(url.href);
+      }),
+    );
+  });
+
+/**
+ * Synchronous convenience wrapper around {@link parseVoiceGatewayUrl} that
+ * normalizes a Discord Voice server endpoint to a secure `wss://` v8 URL.
  *
  * Throws {@link VoiceProtocolError} for plaintext `ws://`, other non-`wss://`
  * schemes, or malformed endpoints.
  */
 export const formatVoiceGatewayUrl = (endpoint: string): string => {
-  const trimmed = endpoint.trim();
+  const result = Effect.runSync(Effect.result(parseVoiceGatewayUrl(endpoint)));
 
-  if (trimmed.length === 0) {
-    throw new VoiceProtocolError({
-      reason: "Voice Gateway endpoint must not be empty",
-    });
+  if (Result.isFailure(result)) {
+    throw result.failure;
   }
 
-  if (trimmed.includes("://") && !trimmed.startsWith("wss://")) {
-    throw new VoiceProtocolError({
-      reason: `Voice Gateway endpoint must use wss:// (received "${trimmed}")`,
-    });
-  }
-
-  const normalized = trimmed.startsWith("wss://") ? trimmed : `wss://${trimmed}`;
-
-  let url: URL;
-
-  try {
-    url = new URL(normalized);
-  } catch (cause) {
-    throw new VoiceProtocolError({
-      reason: `Invalid Voice Gateway endpoint "${trimmed}"`,
-      cause,
-    });
-  }
-
-  if (url.protocol !== "wss:" || url.hostname.length === 0) {
-    throw new VoiceProtocolError({
-      reason: `Voice Gateway endpoint must be a valid wss:// URL (received "${trimmed}")`,
-    });
-  }
-
-  url.searchParams.set("v", String(VOICE_GATEWAY_VERSION));
-
-  return url.href;
+  return result.success;
 };
-
-/**
- * Effect wrapper around {@link formatVoiceGatewayUrl} that surfaces invalid or
- * non-`wss://` endpoints in the typed {@link VoiceProtocolError} channel.
- */
-export const parseVoiceGatewayUrl = (endpoint: string): Effect.Effect<string, VoiceProtocolError> =>
-  Effect.try({
-    try: () => formatVoiceGatewayUrl(endpoint),
-    catch: (cause) =>
-      cause instanceof VoiceProtocolError
-        ? cause
-        : new VoiceProtocolError({
-            reason: `Invalid Voice Gateway endpoint "${endpoint}"`,
-            cause,
-          }),
-  });
 
 /**
  * Converts an Effect `Socket.SocketError` into a typed {@link VoiceSocketError},
@@ -208,8 +217,8 @@ export type VoiceReadyState = Extract<VoiceConnectionState, { readonly _tag: "Re
 export type VoiceGatewayEvent = Data.TaggedEnum<{
   StateChanged: { readonly state: VoiceConnectionState };
   Speaking: { readonly data: VoiceSpeakingData };
-  ClientsConnect: { readonly userIds: ReadonlyArray<string> };
-  ClientDisconnect: { readonly userId: string };
+  ClientsConnect: { readonly userIds: ReadonlyArray<UserId> };
+  ClientDisconnect: { readonly userId: UserId };
   DaveStatusChanged: { readonly status: DaveSessionStatus };
 }>;
 
@@ -223,11 +232,11 @@ export const VoiceGatewayEvent = Data.taggedEnum<VoiceGatewayEvent>();
  */
 export interface VoiceGatewaySessionConfig {
   readonly endpoint: string;
-  readonly serverId: string;
-  readonly channelId?: string;
-  readonly userId: string;
+  readonly serverId: GuildId;
+  readonly channelId?: ChannelId;
+  readonly userId: UserId;
   readonly sessionId: string;
-  readonly token: Redacted.Redacted<string>;
+  readonly token: VoiceServerToken;
   readonly ipDiscoveryTimeoutMillis?: number;
   readonly helloTimeoutMillis?: number;
   readonly reconnectDelayMillis?: number;
@@ -256,26 +265,32 @@ export interface VoiceGatewaySession {
   readonly udpSocket: Effect.Effect<Option.Option<VoiceUdpSocket>>;
   readonly udpSocketChanges: Stream.Stream<Option.Option<VoiceUdpSocket>>;
   readonly lastSeq: Effect.Effect<Option.Option<number>>;
+  readonly resolveUserId: (ssrc: number) => Effect.Effect<Option.Option<UserId>>;
   readonly setSpeaking: (
     speaking: number,
     delay?: number,
   ) => Effect.Effect<void, VoiceSocketError | VoiceProtocolError>;
   readonly awaitReady: Effect.Effect<VoiceReadyState, VoiceSessionFailure>;
   readonly awaitFailure: Effect.Effect<never, VoiceSessionFailure>;
+  readonly awaitTerminated: Effect.Effect<void>;
 }
 
 const DEFAULT_HELLO_TIMEOUT_MILLIS = 10_000 as const;
 const DEFAULT_RECONNECT_DELAY_MILLIS = 500 as const;
 
-const parseGroupId = (snowflake: string): bigint => {
-  try {
-    return BigInt(snowflake);
-  } catch {
-    return 0n;
-  }
-};
-
 type SocketWriter = Socket.Writer;
+
+type SessionMediaPhase = Data.TaggedEnum<{
+  Unallocated: {};
+  Discovering: { readonly ssrc: number; readonly udpScope: Scope.Closeable };
+  Ready: {
+    readonly ssrc: number;
+    readonly udpScope: Scope.Closeable;
+    readonly cipher: VoiceTransportCipher["Service"];
+  };
+}>;
+
+const SessionMediaPhase = Data.taggedEnum<SessionMediaPhase>();
 
 const writeJsonFrame = (
   writer: SocketWriter,
@@ -306,7 +321,7 @@ const dispatchDaveActions = (
  * Manages WebSocket connection, `Hello` + `Identify`/`Resume`, `seq_ack`
  * heartbeats, UDP IP Discovery, `SelectProtocol`, AEAD transport cipher
  * initialization (`aead_aes256_gcm_rtpsize` / `aead_xchacha20_poly1305_rtpsize`),
- * DAVE/MLS transition routing, and close-code recovery.
+ * eager SSRC-to-user tracking, DAVE/MLS transition routing, and close-code recovery.
  */
 export const connectVoiceGatewaySession = (
   config: VoiceGatewaySessionConfig,
@@ -328,12 +343,12 @@ export const connectVoiceGatewaySession = (
     const eventsPubSub = yield* PubSub.unbounded<VoiceGatewayEvent>();
     const readyDeferred = yield* Deferred.make<VoiceReadyState, VoiceSessionFailure>();
     const failureDeferred = yield* Deferred.make<never, VoiceSessionFailure>();
-
-    let currentSsrc: Option.Option<number> = Option.none();
-    let currentSeq: Option.Option<number> = Option.none();
+    const terminatedDeferred = yield* Deferred.make<void>();
     const udpSocketRef = yield* SubscriptionRef.make<Option.Option<VoiceUdpSocket>>(Option.none());
-    let currentCipher: Option.Option<VoiceTransportCipher["Service"]> = Option.none();
-    let currentUdpScope: Option.Option<Scope.Closeable> = Option.none();
+    const ssrcToUser = new Map<number, UserId>();
+
+    let mediaPhase: SessionMediaPhase = SessionMediaPhase.Unallocated();
+    let currentSeq: Option.Option<number> = Option.none();
     let activeWriter: Option.Option<SocketWriter> = Option.none();
     let shouldResume = false;
 
@@ -354,10 +369,16 @@ export const connectVoiceGatewaySession = (
       Effect.gen(function* () {
         yield* SubscriptionRef.set(udpSocketRef, Option.none());
 
-        if (Option.isSome(currentUdpScope)) {
-          const scopeToClose = currentUdpScope.value;
-          currentUdpScope = Option.none();
-          yield* Scope.close(scopeToClose, Exit.void).pipe(Effect.ignore);
+        const scopeToClose = SessionMediaPhase.$match(mediaPhase, {
+          Unallocated: () => Option.none<Scope.Closeable>(),
+          Discovering: ({ udpScope }) => Option.some(udpScope),
+          Ready: ({ udpScope }) => Option.some(udpScope),
+        });
+
+        mediaPhase = SessionMediaPhase.Unallocated();
+
+        if (Option.isSome(scopeToClose)) {
+          yield* Scope.close(scopeToClose.value, Exit.void).pipe(Effect.ignore);
         }
       });
 
@@ -378,14 +399,17 @@ export const connectVoiceGatewaySession = (
         }
 
         const remote: VoiceUdpEndpoint = { address: readyData.ip, port: readyData.port };
-        currentSsrc = Option.some(readyData.ssrc);
 
         yield* setState(VoiceConnectionState.DiscoveringIp({ ssrc: readyData.ssrc, remote }));
 
         yield* closeUdpScope();
 
         const udpScope = yield* Scope.make();
-        currentUdpScope = Option.some(udpScope);
+
+        mediaPhase = SessionMediaPhase.Discovering({
+          ssrc: readyData.ssrc,
+          udpScope,
+        });
 
         const udp = yield* udpTransport
           .open(remote)
@@ -424,25 +448,42 @@ export const connectVoiceGatewaySession = (
       VoiceSocketError | VoiceProtocolError | VoiceCryptoError | DaveProtocolError
     > =>
       Effect.gen(function* () {
+        const activeAllocation = SessionMediaPhase.$match(mediaPhase, {
+          Unallocated: () =>
+            Option.none<{ readonly ssrc: number; readonly udpScope: Scope.Closeable }>(),
+          Discovering: ({ ssrc, udpScope }) => Option.some({ ssrc, udpScope }),
+          Ready: ({ ssrc, udpScope }) => Option.some({ ssrc, udpScope }),
+        });
+
+        if (Option.isNone(activeAllocation)) {
+          return yield* new VoiceProtocolError({
+            reason: "Received SessionDescription before Ready allocated an SSRC and UDP transport",
+          });
+        }
+
         const cipher = yield* VoiceTransportCipher.create(
           data.mode,
           new Uint8Array(data.secretKey),
         );
 
-        currentCipher = Option.some(cipher);
+        mediaPhase = SessionMediaPhase.Ready({
+          ssrc: activeAllocation.value.ssrc,
+          udpScope: activeAllocation.value.udpScope,
+          cipher,
+        });
 
         const daveVersion = data.daveProtocolVersion ?? 0;
 
         const daveActions = yield* dave.onSessionDescription({
           daveProtocolVersion: daveVersion,
-          groupId: parseGroupId(config.channelId ?? config.serverId),
+          groupId: config.channelId ?? config.serverId,
           selfUserId: config.userId,
         });
 
         yield* dispatchDaveActions(writer, daveActions);
         yield* emitDaveStatus();
 
-        const ssrc = Option.getOrElse(currentSsrc, () => 0);
+        const ssrc = activeAllocation.value.ssrc;
 
         const readyState: VoiceReadyState =
           data.mediaSessionId === undefined
@@ -526,7 +567,12 @@ export const connectVoiceGatewaySession = (
                   Ready: ({ data }) => openUdpAndDiscover(writer, data),
                   SessionDescription: ({ data }) => handleSessionDescription(writer, data),
                   Resumed: () => Effect.void,
-                  Speaking: ({ data }) => emitEvent(VoiceGatewayEvent.Speaking({ data })),
+                  Speaking: ({ data }) =>
+                    Effect.sync(() => {
+                      if (data.userId !== undefined) {
+                        ssrcToUser.set(data.ssrc, data.userId);
+                      }
+                    }).pipe(Effect.andThen(emitEvent(VoiceGatewayEvent.Speaking({ data })))),
                   ClientsConnect: ({ data }) =>
                     dave
                       .onClientsConnect(data.userIds)
@@ -536,13 +582,18 @@ export const connectVoiceGatewaySession = (
                         ),
                       ),
                   ClientDisconnect: ({ data }) =>
-                    dave
-                      .onClientDisconnect(data.userId)
-                      .pipe(
-                        Effect.andThen(
-                          emitEvent(VoiceGatewayEvent.ClientDisconnect({ userId: data.userId })),
-                        ),
+                    Effect.sync(() => {
+                      for (const [ssrc, mappedUserId] of ssrcToUser.entries()) {
+                        if (mappedUserId === data.userId) {
+                          ssrcToUser.delete(ssrc);
+                        }
+                      }
+                    }).pipe(
+                      Effect.andThen(dave.onClientDisconnect(data.userId)),
+                      Effect.andThen(
+                        emitEvent(VoiceGatewayEvent.ClientDisconnect({ userId: data.userId })),
                       ),
+                    ),
                   DavePrepareTransition: ({ data }) =>
                     dave.onPrepareTransition(data).pipe(
                       Effect.flatMap((actions) => dispatchDaveActions(writer, actions)),
@@ -607,13 +658,13 @@ export const connectVoiceGatewaySession = (
                     ? {
                         serverId: config.serverId,
                         sessionId: config.sessionId,
-                        token: Redacted.value(config.token),
+                        token: config.token,
                         seqAck: currentSeq.value,
                       }
                     : {
                         serverId: config.serverId,
                         sessionId: config.sessionId,
-                        token: Redacted.value(config.token),
+                        token: config.token,
                       },
                 }),
               );
@@ -626,7 +677,7 @@ export const connectVoiceGatewaySession = (
                     serverId: config.serverId,
                     userId: config.userId,
                     sessionId: config.sessionId,
-                    token: Redacted.value(config.token),
+                    token: config.token,
                     maxDaveProtocolVersion: daveEngine.maxProtocolVersion,
                   },
                 }),
@@ -653,6 +704,7 @@ export const connectVoiceGatewaySession = (
         Effect.andThen(setState(VoiceConnectionState.Closed())),
         Effect.andThen(Deferred.fail(readyDeferred, error)),
         Effect.andThen(Deferred.fail(failureDeferred, error)),
+        Effect.andThen(Deferred.succeed(terminatedDeferred, undefined)),
         Effect.asVoid,
       );
 
@@ -665,12 +717,16 @@ export const connectVoiceGatewaySession = (
         const exit = yield* Effect.exit(runSingleConnection());
 
         if (Exit.isSuccess(exit)) {
+          yield* Deferred.succeed(terminatedDeferred, undefined);
+
           return;
         }
 
         const failure = yield* Effect.result(Effect.failCause(exit.cause));
 
         if (Result.isSuccess(failure)) {
+          yield* Deferred.succeed(terminatedDeferred, undefined);
+
           return;
         }
 
@@ -685,13 +741,20 @@ export const connectVoiceGatewaySession = (
             Disconnected: ({ code, reason }) =>
               closeUdpScope().pipe(
                 Effect.andThen(setState(VoiceConnectionState.Disconnected({ code, reason }))),
+                Effect.andThen(Deferred.succeed(terminatedDeferred, undefined)),
                 Effect.as(false),
               ),
             Reconnect: () =>
-              Effect.sync(() => {
-                shouldResume = false;
-                currentSeq = Option.none();
-              }).pipe(Effect.andThen(Effect.sleep(reconnectDelay)), Effect.as(true)),
+              closeUdpScope().pipe(
+                Effect.andThen(
+                  Effect.sync(() => {
+                    shouldResume = false;
+                    currentSeq = Option.none();
+                  }),
+                ),
+                Effect.andThen(Effect.sleep(reconnectDelay)),
+                Effect.as(true),
+              ),
             Resume: () => Effect.sleep(reconnectDelay).pipe(Effect.as(true)),
           });
 
@@ -714,6 +777,7 @@ export const connectVoiceGatewaySession = (
       Fiber.interrupt(supervisorFiber).pipe(
         Effect.andThen(closeUdpScope()),
         Effect.andThen(SubscriptionRef.set(stateRef, VoiceConnectionState.Closed())),
+        Effect.andThen(Deferred.succeed(terminatedDeferred, undefined)),
         Effect.andThen(PubSub.shutdown(eventsPubSub)),
       ),
     );
@@ -726,12 +790,22 @@ export const connectVoiceGatewaySession = (
           });
         }
 
-        const ssrc = Option.getOrElse(currentSsrc, () => 0);
+        const maybeSsrc = SessionMediaPhase.$match(mediaPhase, {
+          Unallocated: () => Option.none<number>(),
+          Discovering: ({ ssrc }) => Option.some(ssrc),
+          Ready: ({ ssrc }) => Option.some(ssrc),
+        });
+
+        if (Option.isNone(maybeSsrc)) {
+          return yield* new VoiceProtocolError({
+            reason: "Cannot send Speaking payload before Voice Ready assigns an SSRC",
+          });
+        }
 
         yield* writeJsonFrame(
           activeWriter.value,
           VoiceOutboundJsonFrame.Speaking({
-            data: { speaking, delay, ssrc },
+            data: { speaking, delay, ssrc: maybeSsrc.value },
           }),
         );
       });
@@ -740,12 +814,16 @@ export const connectVoiceGatewaySession = (
       state: SubscriptionRef.get(stateRef),
       events: Stream.fromPubSub(eventsPubSub),
       dave,
-      cipher: Effect.sync(() => currentCipher),
+      cipher: Effect.sync(() =>
+        SessionMediaPhase.$is("Ready")(mediaPhase) ? Option.some(mediaPhase.cipher) : Option.none(),
+      ),
       udpSocket: SubscriptionRef.get(udpSocketRef),
       udpSocketChanges: SubscriptionRef.changes(udpSocketRef),
       lastSeq: Effect.sync(() => currentSeq),
+      resolveUserId: (ssrc) => Effect.sync(() => Option.fromNullishOr(ssrcToUser.get(ssrc))),
       setSpeaking,
       awaitReady: Deferred.await(readyDeferred),
       awaitFailure: Deferred.await(failureDeferred),
+      awaitTerminated: Deferred.await(terminatedDeferred),
     };
   });
