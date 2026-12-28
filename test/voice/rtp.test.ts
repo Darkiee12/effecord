@@ -167,6 +167,11 @@ describe("RTP v2 parser and framing", () => {
     expect(isRtcpPacket(new Uint8Array([0x80, 200, 0x00, 0x01]))).toBe(true);
     expect(isRtcpPacket(new Uint8Array([0x80, 201, 0x00, 0x01]))).toBe(true);
     expect(isRtcpPacket(new Uint8Array([0x80, 204, 0x00, 0x01]))).toBe(true);
+    expect(isRtcpPacket(new Uint8Array([0x80, 72, 0x00, 0x01]))).toBe(true);
+    expect(isRtcpPacket(new Uint8Array([0x80, 76, 0x00, 0x01]))).toBe(true);
+    expect(isRtcpPacket(new Uint8Array([0x00, 200, 0x00, 0x01]))).toBe(false);
+    expect(isRtcpPacket(new Uint8Array([0x80]))).toBe(false);
+    expect(isRtcpPacket(new Uint8Array())).toBe(false);
     expect(isRtcpPacket(new Uint8Array([0x80, RTP_OPUS_PAYLOAD_TYPE, 0x00, 0x01]))).toBe(false);
 
     expect(isSilenceFrame(SILENCE_FRAME)).toBe(true);

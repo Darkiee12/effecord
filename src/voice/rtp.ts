@@ -82,8 +82,9 @@ export interface SerializeRtpHeaderParams {
 }
 
 /**
- * Returns `true` when `packet` is an RTCP control packet (RTP v2 with payload
- * type `200`–`204` per RFC 5761) multiplexed on the same UDP socket.
+ * Returns `true` when `packet` is an RTCP control packet (RTP v2 with 7-bit
+ * payload type `72`–`76`, covering RTCP packet types `200`–`204` per RFC 5761)
+ * multiplexed on the same UDP socket.
  */
 export const isRtcpPacket = (packet: Uint8Array): boolean => {
   if (packet.byteLength < 2) {
@@ -100,9 +101,7 @@ export const isRtcpPacket = (packet: Uint8Array): boolean => {
   const version = (first >>> 6) & 0x03;
   const payloadType = second & 0x7f;
 
-  return version === RTP_VERSION && payloadType >= 72 && payloadType <= 76
-    ? true
-    : version === RTP_VERSION && second >= 200 && second <= 204;
+  return version === RTP_VERSION && payloadType >= 72 && payloadType <= 76;
 };
 
 /**

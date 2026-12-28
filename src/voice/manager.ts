@@ -34,6 +34,7 @@ import { DaveEngine, DaveSession } from "./dave";
 import { VoiceProtocolError, VoiceSocketError } from "./error";
 import {
   VoiceConnectionState,
+  VoiceGatewayEvent,
   VoiceGatewayTransport,
   connectVoiceGatewaySession,
   type VoiceGatewaySession,
@@ -86,6 +87,35 @@ export interface VoiceConnection {
  */
 export type VoiceJoinError = VoiceSessionFailure | GatewaySendError | GatewaySocketError;
 
+const makeDelegatingDave = (
+  sessionRef: SubscriptionRef.SubscriptionRef<Option.Option<VoiceGatewaySession>>,
+  fallbackDave: DaveSession,
+): DaveSession => {
+  const withDave = <A, E>(fn: (dave: DaveSession) => Effect.Effect<A, E>): Effect.Effect<A, E> =>
+    SubscriptionRef.get(sessionRef).pipe(
+      Effect.flatMap(
+        Option.match({
+          onSome: (session) => fn(session.dave),
+          onNone: () => fn(fallbackDave),
+        }),
+      ),
+    );
+
+  return {
+    status: withDave((dave) => dave.status),
+    recognizedUserIds: withDave((dave) => dave.recognizedUserIds),
+    onSessionDescription: (params) => withDave((dave) => dave.onSessionDescription(params)),
+    onClientsConnect: (userIds) => withDave((dave) => dave.onClientsConnect(userIds)),
+    onClientDisconnect: (userId) => withDave((dave) => dave.onClientDisconnect(userId)),
+    onPrepareTransition: (data) => withDave((dave) => dave.onPrepareTransition(data)),
+    onExecuteTransition: (data) => withDave((dave) => dave.onExecuteTransition(data)),
+    onPrepareEpoch: (data) => withDave((dave) => dave.onPrepareEpoch(data)),
+    onBinaryFrame: (frame) => withDave((dave) => dave.onBinaryFrame(frame)),
+    encryptOpus: (opusFrame) => withDave((dave) => dave.encryptOpus(opusFrame)),
+    decryptOpus: (userId, payload) => withDave((dave) => dave.decryptOpus(userId, payload)),
+  };
+};
+
 const makeDelegatingSession = (
   sessionRef: SubscriptionRef.SubscriptionRef<Option.Option<VoiceGatewaySession>>,
   fallbackDave: DaveSession,
@@ -103,7 +133,7 @@ const makeDelegatingSession = (
       Option.isSome(sessionOpt) ? sessionOpt.value.events : Stream.empty,
     ),
   ),
-  dave: fallbackDave,
+  dave: makeDelegatingDave(sessionRef, fallbackDave),
   cipher: SubscriptionRef.get(sessionRef).pipe(
     Effect.flatMap(
       Option.match({
@@ -118,6 +148,11 @@ const makeDelegatingSession = (
         onSome: (session) => session.udpSocket,
         onNone: () => Effect.succeedNone,
       }),
+    ),
+  ),
+  udpSocketChanges: SubscriptionRef.changes(sessionRef).pipe(
+    Stream.switchMap((sessionOpt) =>
+      Option.isSome(sessionOpt) ? sessionOpt.value.udpSocketChanges : Stream.make(Option.none()),
     ),
   ),
   lastSeq: SubscriptionRef.get(sessionRef).pipe(
@@ -215,13 +250,17 @@ export class VoiceManager extends Context.Service<
           channelId: ChannelId;
           sessionId: string;
           lastEndpoint: string | null;
-          lastToken: string;
+          lastToken: Redacted.Redacted<string>;
           generation: number;
         }
 
         interface PendingHandshake {
           readonly sessionId: Deferred.Deferred<string, VoiceProtocolError>;
           readonly server: Deferred.Deferred<VoiceServerUpdate, VoiceProtocolError>;
+          disconnected: boolean;
+          latestChannelId: ChannelId;
+          latestSessionId: Option.Option<string>;
+          latestServer: Option.Option<VoiceServerUpdate>;
         }
 
         const active = new Map<GuildId, ManagedConnection>();
@@ -293,6 +332,37 @@ export class VoiceManager extends Context.Service<
             );
           });
 
+        const watchSessionTermination = (
+          managed: ManagedConnection,
+          session: VoiceGatewaySession,
+          sessionScope: Scope.Closeable,
+          expectedGeneration: number,
+        ): Effect.Effect<void> => {
+          const waitForDisconnect = session.events.pipe(
+            Stream.filter(
+              (event) =>
+                VoiceGatewayEvent.$is("StateChanged")(event) &&
+                VoiceConnectionState.$is("Disconnected")(event.state),
+            ),
+            Stream.runHead,
+            Effect.asVoid,
+          );
+
+          const waitForFailure = session.awaitFailure.pipe(Effect.ignore);
+
+          return Effect.raceFirst(waitForDisconnect, waitForFailure).pipe(
+            Effect.andThen(
+              Effect.suspend(() =>
+                active.get(managed.guildId) === managed && managed.generation === expectedGeneration
+                  ? closeGuildConnection(managed.guildId)
+                  : Effect.void,
+              ),
+            ),
+            Effect.forkIn(sessionScope),
+            Effect.asVoid,
+          );
+        };
+
         const migrateGuildServer = (
           managed: ManagedConnection,
           server: VoiceServerUpdate,
@@ -311,11 +381,9 @@ export class VoiceManager extends Context.Service<
                 return;
               }
 
-              const nextToken = Redacted.value(server.token);
-
               if (
                 managed.lastEndpoint === server.endpoint &&
-                managed.lastToken === nextToken &&
+                Redacted.value(managed.lastToken) === Redacted.value(server.token) &&
                 Option.isSome(managed.sessionScope)
               ) {
                 return;
@@ -324,7 +392,7 @@ export class VoiceManager extends Context.Service<
               const expectedGeneration = managed.generation + 1;
               managed.generation = expectedGeneration;
               managed.lastEndpoint = server.endpoint;
-              managed.lastToken = nextToken;
+              managed.lastToken = server.token;
 
               yield* closeSessionOnly(managed);
 
@@ -352,6 +420,12 @@ export class VoiceManager extends Context.Service<
 
               managed.sessionScope = Option.some(openedOpt.value.sessionScope);
               yield* SubscriptionRef.set(managed.sessionRef, Option.some(openedOpt.value.session));
+              yield* watchSessionTermination(
+                managed,
+                openedOpt.value.session,
+                openedOpt.value.sessionScope,
+                expectedGeneration,
+              );
             }),
           );
 
@@ -371,6 +445,8 @@ export class VoiceManager extends Context.Service<
 
             if (slot !== undefined) {
               if (voiceState.channelId === null) {
+                slot.disconnected = true;
+
                 const disconnectError = new VoiceProtocolError({
                   reason: "Voice connection disconnected before handshake completed",
                 });
@@ -381,6 +457,11 @@ export class VoiceManager extends Context.Service<
                 return;
               }
 
+              if (voiceState.channelId !== undefined) {
+                slot.latestChannelId = voiceState.channelId;
+              }
+
+              slot.latestSessionId = Option.some(voiceState.sessionId);
               yield* Deferred.succeed(slot.sessionId, voiceState.sessionId);
 
               return;
@@ -411,6 +492,8 @@ export class VoiceManager extends Context.Service<
             const slot = pending.get(server.guildId);
 
             if (slot !== undefined) {
+              slot.latestServer = Option.some(server);
+
               if (server.endpoint !== null) {
                 yield* Deferred.succeed(slot.server, server);
               }
@@ -457,6 +540,10 @@ export class VoiceManager extends Context.Service<
             const slot: PendingHandshake = {
               sessionId: yield* Deferred.make<string, VoiceProtocolError>(),
               server: yield* Deferred.make<VoiceServerUpdate, VoiceProtocolError>(),
+              disconnected: false,
+              latestChannelId: options.channelId,
+              latestSessionId: Option.none(),
+              latestServer: Option.none(),
             };
 
             pending.set(options.guildId, slot);
@@ -499,11 +586,20 @@ export class VoiceManager extends Context.Service<
               const { session, sessionScope } = yield* openVoiceSession({
                 endpoint: server.endpoint,
                 guildId: options.guildId,
-                channelId: options.channelId,
+                channelId: slot.latestChannelId,
                 selfUserId,
-                sessionId,
+                sessionId: Option.getOrElse(slot.latestSessionId, () => sessionId),
                 token: server.token,
               }).pipe(Effect.tapError(() => Scope.close(connectionScope, Exit.void)));
+
+              if (slot.disconnected) {
+                yield* Scope.close(sessionScope, Exit.void).pipe(Effect.ignore);
+                yield* Scope.close(connectionScope, Exit.void).pipe(Effect.ignore);
+
+                return yield* new VoiceProtocolError({
+                  reason: "Voice connection disconnected before handshake completed",
+                });
+              }
 
               const sessionRef = yield* SubscriptionRef.make<Option.Option<VoiceGatewaySession>>(
                 Option.some(session),
@@ -520,10 +616,10 @@ export class VoiceManager extends Context.Service<
                 sessionRef,
                 semaphore: Semaphore.makeUnsafe(1),
                 sessionScope: Option.some(sessionScope),
-                channelId: options.channelId,
-                sessionId,
+                channelId: slot.latestChannelId,
+                sessionId: Option.getOrElse(slot.latestSessionId, () => sessionId),
                 lastEndpoint: server.endpoint,
-                lastToken: Redacted.value(server.token),
+                lastToken: server.token,
                 generation: 0,
                 connection: {
                   guildId: options.guildId,
@@ -539,6 +635,19 @@ export class VoiceManager extends Context.Service<
               };
 
               active.set(options.guildId, managed);
+              yield* cleanupPending;
+              yield* watchSessionTermination(managed, session, sessionScope, 0);
+
+              if (
+                Option.isSome(slot.latestServer) &&
+                (slot.latestServer.value.endpoint !== server.endpoint ||
+                  Redacted.value(slot.latestServer.value.token) !== Redacted.value(server.token))
+              ) {
+                yield* Effect.forkIn(
+                  migrateGuildServer(managed, slot.latestServer.value),
+                  connectionScope,
+                );
+              }
 
               return managed.connection;
             }).pipe(Effect.ensuring(cleanupPending));

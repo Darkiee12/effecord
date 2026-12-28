@@ -22,9 +22,11 @@ Compose `VoiceManager.layer` on top of `DiscordGateway`, `VoiceGatewayTransport.
 
 ```ts
 import { Effect, Layer, Redacted, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { DiscordConfig } from "effecord";
-import { DiscordGateway, GatewayIntents } from "effecord/gateway";
-import { ChannelId, GuildId } from "effecord/model";
+import { DiscordGateway } from "effecord/gateway";
+import { ChannelId, GatewayIntentBitSet, GuildId } from "effecord/model";
+import { DiscordRest } from "effecord/rest";
 import {
   DaveEngine,
   VoiceGatewayTransport,
@@ -32,20 +34,27 @@ import {
 } from "effecord/voice";
 import { VoiceUdpTransportNode } from "effecord/voice/node";
 
+const configLayer = DiscordConfig.layer({
+  token: Redacted.make(process.env.DISCORD_TOKEN!),
+  intents: GatewayIntentBitSet.of("Guilds", "GuildVoiceStates"),
+});
+
+const restLayer = DiscordRest.layerConfig.pipe(
+  Layer.provide(Layer.mergeAll(configLayer, FetchHttpClient.layer)),
+);
+
+const gatewayLayer = DiscordGateway.layer.pipe(
+  Layer.provide(Layer.mergeAll(configLayer, restLayer)),
+);
+
 const voiceLive = VoiceManager.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
-      DiscordGateway.layer,
+      gatewayLayer,
       VoiceGatewayTransport.layerWebSocket,
       VoiceUdpTransportNode,
       DaveEngine.passthrough,
     ),
-  ),
-  Layer.provide(
-    DiscordConfig.layer({
-      token: Redacted.make(process.env.DISCORD_TOKEN!),
-      intents: GatewayIntents.Guilds | GatewayIntents.GuildVoiceStates,
-    }),
   ),
 );
 
@@ -67,7 +76,7 @@ await Effect.runPromise(program.pipe(Effect.provide(voiceLive)));
 ```
 
 <Aside type="caution" title="Gateway Intents">
-  `VoiceManager.layer` relies on `VOICE_STATE_UPDATE` and `VOICE_SERVER_UPDATE` events from the main Gateway. Always include `GatewayIntents.GuildVoiceStates` in your `DiscordConfig` intents.
+  `VoiceManager.layer` relies on `VOICE_STATE_UPDATE` and `VOICE_SERVER_UPDATE` events from the main Gateway. Always include `GatewayIntentBitSet.of("Guilds", "GuildVoiceStates")` in your `DiscordConfig` intents.
 </Aside>
 
 ## Audio Pipeline (`VoiceAudioPipeline`)

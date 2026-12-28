@@ -69,17 +69,65 @@ import type { IpDiscoveryResult } from "./ip-discovery";
 
 /**
  * Normalizes a Discord Voice server endpoint (such as `us-east123.discord.media`
- * or `wss://us-east123.discord.media:443`) to a Voice Gateway v8 WebSocket URL.
+ * or `wss://us-east123.discord.media:443`) to a secure `wss://` Voice Gateway v8 URL.
+ *
+ * Throws {@link VoiceProtocolError} for plaintext `ws://`, other non-`wss://`
+ * schemes, or malformed endpoints.
  */
 export const formatVoiceGatewayUrl = (endpoint: string): string => {
-  const normalized =
-    endpoint.startsWith("wss://") || endpoint.startsWith("ws://") ? endpoint : `wss://${endpoint}`;
+  const trimmed = endpoint.trim();
 
-  const url = new URL(normalized);
+  if (trimmed.length === 0) {
+    throw new VoiceProtocolError({
+      reason: "Voice Gateway endpoint must not be empty",
+    });
+  }
+
+  if (trimmed.includes("://") && !trimmed.startsWith("wss://")) {
+    throw new VoiceProtocolError({
+      reason: `Voice Gateway endpoint must use wss:// (received "${trimmed}")`,
+    });
+  }
+
+  const normalized = trimmed.startsWith("wss://") ? trimmed : `wss://${trimmed}`;
+
+  let url: URL;
+
+  try {
+    url = new URL(normalized);
+  } catch (cause) {
+    throw new VoiceProtocolError({
+      reason: `Invalid Voice Gateway endpoint "${trimmed}"`,
+      cause,
+    });
+  }
+
+  if (url.protocol !== "wss:" || url.hostname.length === 0) {
+    throw new VoiceProtocolError({
+      reason: `Voice Gateway endpoint must be a valid wss:// URL (received "${trimmed}")`,
+    });
+  }
+
   url.searchParams.set("v", String(VOICE_GATEWAY_VERSION));
 
   return url.href;
 };
+
+/**
+ * Effect wrapper around {@link formatVoiceGatewayUrl} that surfaces invalid or
+ * non-`wss://` endpoints in the typed {@link VoiceProtocolError} channel.
+ */
+export const parseVoiceGatewayUrl = (endpoint: string): Effect.Effect<string, VoiceProtocolError> =>
+  Effect.try({
+    try: () => formatVoiceGatewayUrl(endpoint),
+    catch: (cause) =>
+      cause instanceof VoiceProtocolError
+        ? cause
+        : new VoiceProtocolError({
+            reason: `Invalid Voice Gateway endpoint "${endpoint}"`,
+            cause,
+          }),
+  });
 
 /**
  * Converts an Effect `Socket.SocketError` into a typed {@link VoiceSocketError},
@@ -206,6 +254,7 @@ export interface VoiceGatewaySession {
   readonly dave: DaveSession;
   readonly cipher: Effect.Effect<Option.Option<VoiceTransportCipher["Service"]>>;
   readonly udpSocket: Effect.Effect<Option.Option<VoiceUdpSocket>>;
+  readonly udpSocketChanges: Stream.Stream<Option.Option<VoiceUdpSocket>>;
   readonly lastSeq: Effect.Effect<Option.Option<number>>;
   readonly setSpeaking: (
     speaking: number,
@@ -282,8 +331,8 @@ export const connectVoiceGatewaySession = (
 
     let currentSsrc: Option.Option<number> = Option.none();
     let currentSeq: Option.Option<number> = Option.none();
+    const udpSocketRef = yield* SubscriptionRef.make<Option.Option<VoiceUdpSocket>>(Option.none());
     let currentCipher: Option.Option<VoiceTransportCipher["Service"]> = Option.none();
-    let currentUdpSocket: Option.Option<VoiceUdpSocket> = Option.none();
     let currentUdpScope: Option.Option<Scope.Closeable> = Option.none();
     let activeWriter: Option.Option<SocketWriter> = Option.none();
     let shouldResume = false;
@@ -303,10 +352,11 @@ export const connectVoiceGatewaySession = (
 
     const closeUdpScope = (): Effect.Effect<void> =>
       Effect.gen(function* () {
+        yield* SubscriptionRef.set(udpSocketRef, Option.none());
+
         if (Option.isSome(currentUdpScope)) {
           const scopeToClose = currentUdpScope.value;
           currentUdpScope = Option.none();
-          currentUdpSocket = Option.none();
           yield* Scope.close(scopeToClose, Exit.void).pipe(Effect.ignore);
         }
       });
@@ -332,12 +382,7 @@ export const connectVoiceGatewaySession = (
 
         yield* setState(VoiceConnectionState.DiscoveringIp({ ssrc: readyData.ssrc, remote }));
 
-        if (Option.isSome(currentUdpScope)) {
-          const previous = currentUdpScope.value;
-          currentUdpScope = Option.none();
-          currentUdpSocket = Option.none();
-          yield* Scope.close(previous, Exit.void);
-        }
+        yield* closeUdpScope();
 
         const udpScope = yield* Scope.make();
         currentUdpScope = Option.some(udpScope);
@@ -346,7 +391,7 @@ export const connectVoiceGatewaySession = (
           .open(remote)
           .pipe(Effect.provideService(Scope.Scope, udpScope));
 
-        currentUdpSocket = Option.some(udp);
+        yield* SubscriptionRef.set(udpSocketRef, Option.some(udp));
 
         const local = yield* performIpDiscovery(
           udp,
@@ -427,7 +472,7 @@ export const connectVoiceGatewaySession = (
               : VoiceConnectionState.Connecting(),
           );
 
-          const url = formatVoiceGatewayUrl(config.endpoint);
+          const url = yield* parseVoiceGatewayUrl(config.endpoint);
           const socket = yield* wsTransport.connect(url);
           const reader = yield* socket.reader.pipe(Effect.mapError(voiceSocketError));
           const writer = yield* socket.writer;
@@ -604,7 +649,8 @@ export const connectVoiceGatewaySession = (
       );
 
     const failSession = (error: VoiceSessionFailure): Effect.Effect<void> =>
-      setState(VoiceConnectionState.Closed()).pipe(
+      closeUdpScope().pipe(
+        Effect.andThen(setState(VoiceConnectionState.Closed())),
         Effect.andThen(Deferred.fail(readyDeferred, error)),
         Effect.andThen(Deferred.fail(failureDeferred, error)),
         Effect.asVoid,
@@ -637,7 +683,10 @@ export const connectVoiceGatewaySession = (
             Fatal: ({ code, reason }) =>
               failSession(new VoiceFatalCloseError({ code, reason })).pipe(Effect.as(false)),
             Disconnected: ({ code, reason }) =>
-              setState(VoiceConnectionState.Disconnected({ code, reason })).pipe(Effect.as(false)),
+              closeUdpScope().pipe(
+                Effect.andThen(setState(VoiceConnectionState.Disconnected({ code, reason }))),
+                Effect.as(false),
+              ),
             Reconnect: () =>
               Effect.sync(() => {
                 shouldResume = false;
@@ -692,7 +741,8 @@ export const connectVoiceGatewaySession = (
       events: Stream.fromPubSub(eventsPubSub),
       dave,
       cipher: Effect.sync(() => currentCipher),
-      udpSocket: Effect.sync(() => currentUdpSocket),
+      udpSocket: SubscriptionRef.get(udpSocketRef),
+      udpSocketChanges: SubscriptionRef.changes(udpSocketRef),
       lastSeq: Effect.sync(() => currentSeq),
       setSpeaking,
       awaitReady: Deferred.await(readyDeferred),

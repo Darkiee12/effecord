@@ -3,12 +3,23 @@
  *
  * Provides drift-compensated 20ms RTP pacing, automatic 5-frame silence tails
  * (`[0xF8, 0xFF, 0xFE]`), DAVE E2EE framing integration, and SSRC-to-userId
- * demultiplexed inbound Opus streaming that survives live session migrations.
+ * demultiplexed inbound Opus streaming that survives live session migrations
+ * and internal UDP reconnects.
  *
  * @see https://docs.discord.com/developers/topics/voice-connections
  * @module
  */
-import { Clock, Duration, Effect, Exit, Option, Scope, Stream, SubscriptionRef } from "effect";
+import {
+  Clock,
+  Duration,
+  Effect,
+  Exit,
+  Option,
+  Scope,
+  Semaphore,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 import { VoiceCryptoError, VoiceProtocolError, VoiceSocketError, VoiceUdpError } from "./error";
 import { VoiceConnectionState, VoiceGatewayEvent, type VoiceGatewaySession } from "./gateway";
 import { SpeakingFlag } from "./protocol";
@@ -89,8 +100,10 @@ interface AudioSessionSource {
 const makeAudioPipelineFromSource = (source: AudioSessionSource): VoiceAudioPipeline => {
   let sequence = 0;
   let timestamp = 0;
+  let activeSession: VoiceGatewaySession | undefined;
 
   const ssrcToUser = new Map<number, string>();
+  const sendSemaphore = Semaphore.makeUnsafe(1);
 
   const requireActiveSession = (): Effect.Effect<VoiceGatewaySession, VoiceUdpError> =>
     source.getSession.pipe(
@@ -140,24 +153,26 @@ const makeAudioPipelineFromSource = (source: AudioSessionSource): VoiceAudioPipe
     });
 
   const sendOpusFrame: VoiceAudioPipeline["sendOpusFrame"] = (opusFrame) =>
-    Effect.gen(function* () {
-      const { session, ssrc, cipher, udp } = yield* requireReadyTransport();
-      const payload = yield* session.dave.encryptOpus(opusFrame);
+    sendSemaphore.withPermits(1)(
+      Effect.gen(function* () {
+        const { session, ssrc, cipher, udp } = yield* requireReadyTransport();
+        const payload = yield* session.dave.encryptOpus(opusFrame);
 
-      const header = serializeRtpHeader({
-        sequence,
-        timestamp,
-        ssrc,
-        payloadType: RTP_OPUS_PAYLOAD_TYPE,
-      });
+        const header = serializeRtpHeader({
+          sequence,
+          timestamp,
+          ssrc,
+          payloadType: RTP_OPUS_PAYLOAD_TYPE,
+        });
 
-      const encrypted = yield* cipher.encrypt(header, payload);
+        const encrypted = yield* cipher.encrypt(header, payload);
 
-      yield* udp.send(encrypted);
+        yield* udp.send(encrypted);
 
-      sequence = nextRtpSequence(sequence);
-      timestamp = nextRtpTimestamp(timestamp);
-    });
+        sequence = nextRtpSequence(sequence);
+        timestamp = nextRtpTimestamp(timestamp);
+      }),
+    );
 
   const sendSilenceTail: VoiceAudioPipeline["sendSilenceTail"] = (
     count = SILENCE_TAIL_FRAME_COUNT,
@@ -277,12 +292,6 @@ const makeAudioPipelineFromSource = (source: AudioSessionSource): VoiceAudioPipe
   ): Stream.Stream<ReceivedAudioFrame, VoiceUdpError> =>
     Stream.unwrap(
       Effect.gen(function* () {
-        const udpOpt = yield* session.udpSocket;
-
-        if (Option.isNone(udpOpt)) {
-          return Stream.empty;
-        }
-
         const ssrcSyncStream = Stream.runForEach(session.events, (event) =>
           VoiceGatewayEvent.$match(event, {
             Speaking: ({ data }) =>
@@ -308,16 +317,35 @@ const makeAudioPipelineFromSource = (source: AudioSessionSource): VoiceAudioPipe
         const scope = yield* Scope.make();
         yield* Effect.forkIn(ssrcSyncStream, scope);
 
-        return udpOpt.value.packets.pipe(
-          Stream.mapEffect((packet) => decodeInboundPacket(session, packet)),
-          Stream.filter(Option.isSome),
-          Stream.map((opt) => opt.value),
+        return session.udpSocketChanges.pipe(
+          Stream.switchMap((udpOpt) =>
+            Option.isSome(udpOpt)
+              ? udpOpt.value.packets.pipe(
+                  Stream.mapEffect((packet) => decodeInboundPacket(session, packet)),
+                  Stream.filter(Option.isSome),
+                  Stream.map((opt) => opt.value),
+                )
+              : Stream.empty,
+          ),
           Stream.ensuring(Scope.close(scope, Exit.void)),
         );
       }),
     );
 
   const receiveStream: Stream.Stream<ReceivedAudioFrame, VoiceUdpError> = source.sessionStream.pipe(
+    Stream.tap((sessionOpt) =>
+      Effect.sync(() => {
+        const nextSession = Option.getOrUndefined(sessionOpt);
+
+        if (activeSession !== undefined && nextSession !== activeSession) {
+          ssrcToUser.clear();
+        }
+
+        if (nextSession !== undefined) {
+          activeSession = nextSession;
+        }
+      }),
+    ),
     Stream.switchMap((sessionOpt) =>
       Option.isSome(sessionOpt) ? receiveStreamForSession(sessionOpt.value) : Stream.empty,
     ),

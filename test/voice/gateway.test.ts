@@ -11,6 +11,7 @@ import {
   VoiceConnectionState,
   VoiceGatewayTransport,
   VoiceOpcode,
+  VoiceProtocolError,
   VoiceUdpTransport,
   connectVoiceGatewaySession,
   formatVoiceGatewayUrl,
@@ -90,11 +91,15 @@ const makeMockVoiceGatewayTransport = (
   });
 };
 
-const makeMockUdpTransport = (externalIp: string, externalPort: number) =>
+const makeMockUdpTransport = (externalIp: string, externalPort: number, onClose?: () => void) =>
   Layer.succeed(VoiceUdpTransport, {
     open: (remote) =>
       Effect.gen(function* () {
         const incoming = yield* Queue.unbounded<Uint8Array>();
+
+        if (onClose !== undefined) {
+          yield* Effect.addFinalizer(() => Effect.sync(onClose));
+        }
 
         const socket: VoiceUdpSocket = {
           remote,
@@ -120,13 +125,34 @@ const makeMockUdpTransport = (externalIp: string, externalPort: number) =>
 const testSecretKey = Array.from({ length: 32 }, (_, i) => i + 1);
 
 describe("VoiceGatewaySession state machine", () => {
-  test("normalizes Voice Gateway v8 URLs cleanly", () => {
+  test("normalizes Voice Gateway v8 URLs cleanly and rejects insecure or malformed endpoints", () => {
     expect(formatVoiceGatewayUrl("us-east123.discord.media")).toBe(
       "wss://us-east123.discord.media/?v=8",
     );
     expect(formatVoiceGatewayUrl("wss://us-east123.discord.media:443")).toBe(
       "wss://us-east123.discord.media/?v=8",
     );
+
+    const invalidEndpoints = [
+      "",
+      "   ",
+      "ws://us-east123.discord.media",
+      "http://us-east123.discord.media",
+      "https://us-east123.discord.media",
+      "://not-a-url",
+    ];
+
+    for (const endpoint of invalidEndpoints) {
+      let caught: unknown;
+
+      try {
+        formatVoiceGatewayUrl(endpoint);
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(caught).toBeInstanceOf(VoiceProtocolError);
+    }
   });
 
   test("completes full v8 handshake: Hello -> Identify -> Ready -> IP Discovery -> SelectProtocol -> SessionDescription", async () => {
@@ -271,6 +297,84 @@ describe("VoiceGatewaySession state machine", () => {
     if (Result.isFailure(result)) {
       expect(result.failure._tag).toBe("VoiceFatalCloseError");
     }
+  });
+
+  test("closes UDP scope immediately on Disconnected close code 4014", async () => {
+    let udpClosed = false;
+
+    const wsLayer = makeMockVoiceGatewayTransport((conn) =>
+      Effect.gen(function* () {
+        yield* conn.push(
+          JSON.stringify({
+            op: VoiceOpcode.Hello,
+            d: { v: 8, heartbeat_interval: 60_000 },
+          }),
+        );
+        yield* Effect.sleep("10 millis");
+        yield* conn.push(
+          JSON.stringify({
+            op: VoiceOpcode.Ready,
+            seq: 1,
+            d: {
+              ssrc: 3003,
+              ip: "198.51.100.33",
+              port: 50033,
+              modes: ["aead_aes256_gcm_rtpsize"],
+            },
+          }),
+        );
+        yield* Effect.sleep("20 millis");
+        yield* conn.push(
+          JSON.stringify({
+            op: VoiceOpcode.SessionDescription,
+            seq: 2,
+            d: {
+              mode: "aead_aes256_gcm_rtpsize",
+              secret_key: testSecretKey,
+              dave_protocol_version: 0,
+            },
+          }),
+        );
+        yield* Effect.sleep("20 millis");
+        yield* conn.closeWith(VoiceCloseCode.Disconnected);
+      }),
+    );
+
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const session = yield* connectVoiceGatewaySession({
+          endpoint: "us-east1.discord.media",
+          serverId: "100",
+          userId: "200",
+          sessionId: "sess-4014",
+          token: Redacted.make("tok-4014"),
+        });
+
+        yield* session.awaitReady;
+        yield* Effect.sleep("50 millis");
+
+        const finalState = yield* session.state;
+        const udpOpt = yield* session.udpSocket;
+
+        return { finalState, hasUdp: Option.isSome(udpOpt), closedBeforeScopeExit: udpClosed };
+      }),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          wsLayer,
+          makeMockUdpTransport("203.0.113.7", 54321, () => {
+            udpClosed = true;
+          }),
+          DaveEngine.passthrough,
+        ),
+      ),
+    );
+
+    const result = await Effect.runPromise(program);
+
+    expect(result.finalState._tag).toBe("Disconnected");
+    expect(result.hasUdp).toBe(false);
+    expect(result.closedBeforeScopeExit).toBe(true);
   });
 
   test("resumes with seq_ack after resumable close code 4015", async () => {

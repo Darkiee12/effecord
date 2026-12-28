@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Effect, Layer, Option, Queue, Redacted, Stream } from "effect";
+import { Effect, Layer, Option, Queue, Redacted, Result, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { ChannelId } from "#model/channel/channel";
 import { VoiceServerToken, type VoiceServerUpdate } from "#model/gateway/event-payloads";
@@ -7,10 +7,14 @@ import { GuildId } from "#model/guild/id";
 import { UserId } from "#model/user/user";
 import type { VoiceState } from "#model/voice/voice-state";
 import {
+  DaveCommitResult,
   DaveEngine,
+  DaveSessionStatus,
+  DaveWelcomeResult,
   IP_DISCOVERY_BODY_LENGTH,
   IP_DISCOVERY_PACKET_SIZE,
   IP_DISCOVERY_RESPONSE_TYPE,
+  VoiceCloseCode,
   VoiceConnectionState,
   VoiceGatewayTransport,
   VoiceManager,
@@ -37,7 +41,19 @@ const makeDiscoveryReply = (ssrc: number, address: string, port: number): Uint8A
 
 const testSecretKey = Array.from({ length: 32 }, (_, i) => i + 1);
 
-const makeMockVoiceLayers = (onUrl?: (url: string, attempt: number) => void) => {
+interface MockVoiceLayerOptions {
+  readonly onUrl?: (url: string, attempt: number) => void;
+  readonly daveProtocolVersion?: number;
+  readonly daveLayer?: Layer.Layer<DaveEngine>;
+  readonly readyDelayMillis?: number;
+  readonly onSessionDescriptionSent?: (
+    attempt: number,
+    closeWith: (code: number) => Effect.Effect<void>,
+  ) => Effect.Effect<void>;
+  readonly onAttemptStart?: (attempt: number) => Effect.Effect<void>;
+}
+
+const makeMockVoiceLayers = (options?: MockVoiceLayerOptions) => {
   let attempt = 0;
 
   const wsTransport = Layer.succeed(VoiceGatewayTransport, {
@@ -45,12 +61,24 @@ const makeMockVoiceLayers = (onUrl?: (url: string, attempt: number) => void) => 
       Effect.gen(function* () {
         attempt += 1;
         const currentAttempt = attempt;
-        onUrl?.(url, currentAttempt);
+        options?.onUrl?.(url, currentAttempt);
 
         const inbound = yield* Queue.unbounded<string | Uint8Array, Socket.SocketError>();
 
+        const closeWith = (code: number): Effect.Effect<void> =>
+          Queue.fail(
+            inbound,
+            new Socket.SocketError({
+              reason: new Socket.SocketCloseError({ code, closeReason: "mock close" }),
+            }),
+          ).pipe(Effect.asVoid);
+
         yield* Effect.forkDetach(
           Effect.gen(function* () {
+            if (options?.onAttemptStart !== undefined) {
+              yield* options.onAttemptStart(currentAttempt);
+            }
+
             yield* Queue.offer(
               inbound,
               JSON.stringify({
@@ -58,7 +86,7 @@ const makeMockVoiceLayers = (onUrl?: (url: string, attempt: number) => void) => 
                 d: { v: 8, heartbeat_interval: 60_000 },
               }),
             );
-            yield* Effect.sleep("10 millis");
+            yield* Effect.sleep(`${options?.readyDelayMillis ?? 10} millis`);
             yield* Queue.offer(
               inbound,
               JSON.stringify({
@@ -81,10 +109,14 @@ const makeMockVoiceLayers = (onUrl?: (url: string, attempt: number) => void) => 
                 d: {
                   mode: "aead_aes256_gcm_rtpsize",
                   secret_key: testSecretKey,
-                  dave_protocol_version: 0,
+                  dave_protocol_version: options?.daveProtocolVersion ?? 0,
                 },
               }),
             );
+
+            if (options?.onSessionDescriptionSent !== undefined) {
+              yield* options.onSessionDescriptionSent(currentAttempt, closeWith);
+            }
           }),
         );
 
@@ -129,7 +161,7 @@ const makeMockVoiceLayers = (onUrl?: (url: string, attempt: number) => void) => 
       }),
   });
 
-  return Layer.mergeAll(wsTransport, udpTransport, DaveEngine.passthrough);
+  return Layer.mergeAll(wsTransport, udpTransport, options?.daveLayer ?? DaveEngine.passthrough);
 };
 
 describe("VoiceManager", () => {
@@ -252,7 +284,11 @@ describe("VoiceManager", () => {
         };
 
         const managerLayer = VoiceManager.layerFromSignaling(signaling).pipe(
-          Layer.provide(makeMockVoiceLayers((url) => connectedUrls.push(url))),
+          Layer.provide(
+            makeMockVoiceLayers({
+              onUrl: (url) => connectedUrls.push(url),
+            }),
+          ),
         );
 
         return yield* Effect.gen(function* () {
@@ -335,5 +371,326 @@ describe("VoiceManager", () => {
       "wss://eu-west1.discord.media/?v=8",
     ]);
     expect(sentStateUpdates).toEqual([channelId]);
+  });
+
+  test("delegates connection.session.dave to the live active VoiceGatewaySession DAVE engine", async () => {
+    const guildId = GuildId.fromUnsafe("100000000000000031");
+    const channelId = ChannelId.fromUnsafe("200000000000000032");
+    const selfUserId = UserId.fromUnsafe("300000000000000033");
+
+    const customDaveLayer = Layer.succeed(DaveEngine, {
+      maxProtocolVersion: 1,
+      init: () => Effect.void,
+      reset: Effect.void,
+      setExternalSender: () => Effect.void,
+      getKeyPackage: Effect.succeed(new Uint8Array([0x01, 0x02])),
+      processProposals: () => Effect.succeedNone,
+      processCommit: () => Effect.succeed(DaveCommitResult.Applied({ epoch: 1 })),
+      processWelcome: () => Effect.succeed(DaveWelcomeResult.Joined({ epoch: 1 })),
+      canPassthrough: () => Effect.succeed(false),
+      encryptFrame: (frame) => Effect.succeed(new Uint8Array([...frame, 0xfa, 0xfa])),
+      decryptFrame: (_userId, frame) => Effect.succeed(frame.subarray(0, frame.byteLength - 2)),
+    });
+
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const stateQueue = yield* Queue.unbounded<VoiceState>();
+        const serverQueue = yield* Queue.unbounded<VoiceServerUpdate>();
+
+        const signaling: VoiceGatewaySignaling = {
+          selfUserId: Effect.succeed(selfUserId),
+          updateVoiceState: (input) =>
+            Effect.gen(function* () {
+              if (input.channelId !== null) {
+                yield* Queue.offer(stateQueue, {
+                  guildId: input.guildId,
+                  channelId: input.channelId,
+                  userId: selfUserId,
+                  sessionId: "sess-dave-1",
+                  deaf: false,
+                  mute: false,
+                  selfDeaf: false,
+                  selfMute: false,
+                  selfVideo: false,
+                  suppress: false,
+                });
+
+                yield* Queue.offer(serverQueue, {
+                  guildId: input.guildId,
+                  endpoint: "us-west1.discord.media",
+                  token: VoiceServerToken.make(Redacted.make("tok-dave-1")),
+                });
+              }
+            }),
+          voiceStateUpdates: Stream.fromQueue(stateQueue),
+          voiceServerUpdates: Stream.fromQueue(serverQueue),
+        };
+
+        const managerLayer = VoiceManager.layerFromSignaling(signaling).pipe(
+          Layer.provide(
+            makeMockVoiceLayers({
+              daveProtocolVersion: 1,
+              daveLayer: customDaveLayer,
+            }),
+          ),
+        );
+
+        return yield* Effect.gen(function* () {
+          const manager = yield* VoiceManager;
+          const connection = yield* manager.join({ guildId, channelId });
+          const daveStatus = yield* connection.session.dave.status;
+
+          const encrypted = yield* connection.session.dave.encryptOpus(
+            new Uint8Array([0xaa, 0xbb]),
+          );
+
+          return { daveStatus, encrypted };
+        }).pipe(Effect.provide(managerLayer));
+      }),
+    );
+
+    const { daveStatus, encrypted } = await Effect.runPromise(program);
+
+    expect(DaveSessionStatus.$is("PendingUpgrade")(daveStatus)).toBe(true);
+    expect(encrypted).toEqual(new Uint8Array([0xaa, 0xbb, 0xfa, 0xfa]));
+  });
+
+  test("evicts active guild connection from VoiceManager when Voice WS closes with 4014 Disconnected", async () => {
+    const guildId = GuildId.fromUnsafe("100000000000000041");
+    const channelId = ChannelId.fromUnsafe("200000000000000042");
+    const selfUserId = UserId.fromUnsafe("300000000000000043");
+
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const stateQueue = yield* Queue.unbounded<VoiceState>();
+        const serverQueue = yield* Queue.unbounded<VoiceServerUpdate>();
+
+        const signaling: VoiceGatewaySignaling = {
+          selfUserId: Effect.succeed(selfUserId),
+          updateVoiceState: (input) =>
+            Effect.gen(function* () {
+              if (input.channelId !== null) {
+                yield* Queue.offer(stateQueue, {
+                  guildId: input.guildId,
+                  channelId: input.channelId,
+                  userId: selfUserId,
+                  sessionId: "sess-close-4014",
+                  deaf: false,
+                  mute: false,
+                  selfDeaf: false,
+                  selfMute: false,
+                  selfVideo: false,
+                  suppress: false,
+                });
+
+                yield* Queue.offer(serverQueue, {
+                  guildId: input.guildId,
+                  endpoint: "us-east2.discord.media",
+                  token: VoiceServerToken.make(Redacted.make("tok-4014")),
+                });
+              }
+            }),
+          voiceStateUpdates: Stream.fromQueue(stateQueue),
+          voiceServerUpdates: Stream.fromQueue(serverQueue),
+        };
+
+        const managerLayer = VoiceManager.layerFromSignaling(signaling).pipe(
+          Layer.provide(
+            makeMockVoiceLayers({
+              onSessionDescriptionSent: (_attempt, closeWith) =>
+                Effect.sleep("25 millis").pipe(
+                  Effect.andThen(closeWith(VoiceCloseCode.Disconnected)),
+                ),
+            }),
+          ),
+        );
+
+        return yield* Effect.gen(function* () {
+          const manager = yield* VoiceManager;
+
+          yield* manager.join({ guildId, channelId });
+
+          const beforeClose = yield* manager.get(guildId);
+
+          yield* Effect.sleep("80 millis");
+
+          const afterClose = yield* manager.get(guildId);
+
+          return {
+            beforeClose: Option.isSome(beforeClose),
+            afterClose: Option.isSome(afterClose),
+          };
+        }).pipe(Effect.provide(managerLayer));
+      }),
+    );
+
+    const result = await Effect.runPromise(program);
+
+    expect(result).toEqual({
+      beforeClose: true,
+      afterClose: false,
+    });
+  });
+
+  test("reconciles a newer VOICE_SERVER_UPDATE arriving while initial join handshake is in flight", async () => {
+    const guildId = GuildId.fromUnsafe("100000000000000051");
+    const channelId = ChannelId.fromUnsafe("200000000000000052");
+    const selfUserId = UserId.fromUnsafe("300000000000000053");
+    const connectedUrls: Array<string> = [];
+
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const stateQueue = yield* Queue.unbounded<VoiceState>();
+        const serverQueue = yield* Queue.unbounded<VoiceServerUpdate>();
+
+        const signaling: VoiceGatewaySignaling = {
+          selfUserId: Effect.succeed(selfUserId),
+          updateVoiceState: (input) =>
+            Effect.gen(function* () {
+              if (input.channelId !== null) {
+                yield* Queue.offer(stateQueue, {
+                  guildId: input.guildId,
+                  channelId: input.channelId,
+                  userId: selfUserId,
+                  sessionId: "sess-race-1",
+                  deaf: false,
+                  mute: false,
+                  selfDeaf: false,
+                  selfMute: false,
+                  selfVideo: false,
+                  suppress: false,
+                });
+
+                yield* Queue.offer(serverQueue, {
+                  guildId: input.guildId,
+                  endpoint: "us-east1.discord.media",
+                  token: VoiceServerToken.make(Redacted.make("tok-initial")),
+                });
+              }
+            }),
+          voiceStateUpdates: Stream.fromQueue(stateQueue),
+          voiceServerUpdates: Stream.fromQueue(serverQueue),
+        };
+
+        const managerLayer = VoiceManager.layerFromSignaling(signaling).pipe(
+          Layer.provide(
+            makeMockVoiceLayers({
+              readyDelayMillis: 30,
+              onUrl: (url) => connectedUrls.push(url),
+              onAttemptStart: (attempt) =>
+                attempt === 1
+                  ? Queue.offer(serverQueue, {
+                      guildId,
+                      endpoint: "ap-southeast1.discord.media",
+                      token: VoiceServerToken.make(Redacted.make("tok-newer")),
+                    }).pipe(Effect.asVoid)
+                  : Effect.void,
+            }),
+          ),
+        );
+
+        return yield* Effect.gen(function* () {
+          const manager = yield* VoiceManager;
+
+          yield* manager.join({ guildId, channelId });
+          yield* Effect.sleep("120 millis");
+
+          const active = yield* manager.get(guildId);
+
+          return Option.isSome(active);
+        }).pipe(Effect.provide(managerLayer));
+      }),
+    );
+
+    const stillActive = await Effect.runPromise(program);
+
+    expect(stillActive).toBe(true);
+    expect(connectedUrls).toEqual([
+      "wss://us-east1.discord.media/?v=8",
+      "wss://ap-southeast1.discord.media/?v=8",
+    ]);
+  });
+
+  test("aborts join cleanly if VOICE_STATE_UPDATE(channel_id: null) arrives while voice handshake is in flight", async () => {
+    const guildId = GuildId.fromUnsafe("100000000000000061");
+    const channelId = ChannelId.fromUnsafe("200000000000000062");
+    const selfUserId = UserId.fromUnsafe("300000000000000063");
+
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const stateQueue = yield* Queue.unbounded<VoiceState>();
+        const serverQueue = yield* Queue.unbounded<VoiceServerUpdate>();
+
+        const signaling: VoiceGatewaySignaling = {
+          selfUserId: Effect.succeed(selfUserId),
+          updateVoiceState: (input) =>
+            Effect.gen(function* () {
+              if (input.channelId !== null) {
+                yield* Queue.offer(stateQueue, {
+                  guildId: input.guildId,
+                  channelId: input.channelId,
+                  userId: selfUserId,
+                  sessionId: "sess-abort-1",
+                  deaf: false,
+                  mute: false,
+                  selfDeaf: false,
+                  selfMute: false,
+                  selfVideo: false,
+                  suppress: false,
+                });
+
+                yield* Queue.offer(serverQueue, {
+                  guildId: input.guildId,
+                  endpoint: "us-east1.discord.media",
+                  token: VoiceServerToken.make(Redacted.make("tok-abort")),
+                });
+              }
+            }),
+          voiceStateUpdates: Stream.fromQueue(stateQueue),
+          voiceServerUpdates: Stream.fromQueue(serverQueue),
+        };
+
+        const managerLayer = VoiceManager.layerFromSignaling(signaling).pipe(
+          Layer.provide(
+            makeMockVoiceLayers({
+              readyDelayMillis: 30,
+              onAttemptStart: (attempt) =>
+                attempt === 1
+                  ? Queue.offer(stateQueue, {
+                      guildId,
+                      channelId: null,
+                      userId: selfUserId,
+                      sessionId: "sess-abort-1",
+                      deaf: false,
+                      mute: false,
+                      selfDeaf: false,
+                      selfMute: false,
+                      selfVideo: false,
+                      suppress: false,
+                    }).pipe(Effect.asVoid)
+                  : Effect.void,
+            }),
+          ),
+        );
+
+        return yield* Effect.gen(function* () {
+          const manager = yield* VoiceManager;
+          const joinResult = yield* Effect.result(manager.join({ guildId, channelId }));
+          const active = yield* manager.get(guildId);
+
+          return {
+            failedTag: Result.isFailure(joinResult) ? joinResult.failure._tag : undefined,
+            hasActive: Option.isSome(active),
+          };
+        }).pipe(Effect.provide(managerLayer));
+      }),
+    );
+
+    const result = await Effect.runPromise(program);
+
+    expect(result).toEqual({
+      failedTag: "VoiceProtocolError",
+      hasActive: false,
+    });
   });
 });

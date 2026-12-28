@@ -7,12 +7,14 @@
  * @module
  */
 import { createSocket } from "node:dgram";
+import { isIPv6 } from "node:net";
 import { Cause, Effect, Layer, Queue, Stream } from "effect";
 import { VoiceUdpError } from "./error";
 import { VoiceUdpTransport, type VoiceUdpSocket } from "./udp";
 
 /**
- * Node.js / Bun `node:dgram` UDP4 transport layer for {@link VoiceUdpTransport}.
+ * Node.js / Bun `node:dgram` UDP transport layer (`udp4` / `udp6`) for
+ * {@link VoiceUdpTransport}.
  */
 export const VoiceUdpTransportNode: Layer.Layer<VoiceUdpTransport> = Layer.succeed(
   VoiceUdpTransport,
@@ -21,7 +23,23 @@ export const VoiceUdpTransportNode: Layer.Layer<VoiceUdpTransport> = Layer.succe
       Effect.acquireRelease(
         Effect.gen(function* () {
           const incoming = yield* Queue.unbounded<Uint8Array, VoiceUdpError>();
-          const socket = createSocket("udp4");
+          const socket = createSocket(isIPv6(remote.address) ? "udp6" : "udp4");
+
+          yield* Effect.callback<void, VoiceUdpError>((resume) => {
+            const onError = (cause: Error) => {
+              socket.off("listening", onListening);
+              resume(Effect.fail(new VoiceUdpError({ operation: "bind", cause })));
+            };
+
+            const onListening = () => {
+              socket.off("error", onError);
+              resume(Effect.void);
+            };
+
+            socket.once("error", onError);
+            socket.once("listening", onListening);
+            socket.bind(0);
+          });
 
           socket.on("message", (msg) => {
             const copy = new Uint8Array(msg.byteLength);
@@ -39,22 +57,6 @@ export const VoiceUdpTransportNode: Layer.Layer<VoiceUdpTransport> = Layer.succe
                 }),
               ),
             );
-          });
-
-          yield* Effect.callback<void, VoiceUdpError>((resume) => {
-            const onError = (cause: Error) => {
-              socket.off("listening", onListening);
-              resume(Effect.fail(new VoiceUdpError({ operation: "bind", cause })));
-            };
-
-            const onListening = () => {
-              socket.off("error", onError);
-              resume(Effect.void);
-            };
-
-            socket.once("error", onError);
-            socket.once("listening", onListening);
-            socket.bind(0);
           });
 
           const handle: VoiceUdpSocket = {
