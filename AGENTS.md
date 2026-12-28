@@ -11,6 +11,15 @@ Run the narrowest check while iterating, and all checks before finishing:
 - Test (single file): `bun test path/to/file.test.ts`
 - Lint & format check: `bun run check`
 
+## Release, Docs & TSDoc Checklist
+
+Before bumping `package.json` / `CHANGELOG.md` for a release:
+
+- **New features — docs sections & code snippets**: Check whether new features deserve a dedicated section and runnable TypeScript example in `docs/src/content/docs/reference/*.mdx` (plus `README.md` subpath summaries and `.agents/skills/effecord/`). Both `docs/` and `.agents/skills/effecord/` automatically feed `llms.txt` and `llms-full.txt` via `docs/llms-txt-integration.mjs`.
+- **Changed APIs — stale docs audit**: Whenever a change modifies an existing public API, option shape, return type, or function signature, search `docs/`, `README.md`, and `.agents/skills/effecord/` for the affected symbols and update any stale signatures, examples, or descriptions.
+- **JSDoc / TSDoc for Starlight TypeDoc**: Ensure every new public `export` (functions, schemas, interfaces, types, and interface methods) in `src/` has a concise `/** ... */` TSDoc block (with `@see` / `@example` where helpful) so Starlight's TypeDoc generator reads and cross-links them cleanly.
+- **Pre-commit hook**: `.githooks/pre-commit` enforces docs updates, checks TSDoc on new `src/` exports, and flags modified public export signatures whenever `CHANGELOG.md` is staged (bypass with `SKIP_DOCS_CHECK=1` only for pure internal/bugfix releases with no public API or doc impact).
+
 ## Decision & Pushback Protocol
 
 - **Diagnose root cause (Y) before implementing a proposed fix (X).** If a user request asks for a workaround, patches a symptom, breaks Effect v4 structured concurrency, violates Discord v10 rate-limit/gateway rules, or introduces unnecessary complexity: **stop before editing**, explain the concrete flaw with file/type evidence, and propose the better alternative.

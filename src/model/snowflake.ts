@@ -125,6 +125,11 @@ export const Snowflake = Schema.BigInt.check(
   }),
 ).pipe(Schema.brand("Snowflake"));
 
+/**
+ * Branded 64-bit unsigned Discord Snowflake `bigint` (`1n <= id <= (1n << 64n) - 1n`).
+ *
+ * @see https://discord.com/developers/docs/reference#snowflakes
+ */
 export type Snowflake = typeof Snowflake.Type;
 
 /**
