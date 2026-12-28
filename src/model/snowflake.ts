@@ -1,6 +1,6 @@
 /**
  * Discord 64-bit Snowflake ID schema, string-to-bigint codec, branded ID factory,
- * and timestamp extractors.
+ * ordering/equality helpers, and timestamp/bit-field extractors.
  *
  * Discord Snowflakes encode milliseconds since {@link DISCORD_GENESIS_EPOCH}
  * (`1420070400000`, `2015-01-01T00:00:00.000Z`) in their upper 42 bits (`id >> 22n`).
@@ -20,10 +20,14 @@
  * @module
  */
 import {
+  BigInt as EffectBigInt,
   type Brand,
   DateTime,
   type Effect,
-  type Option,
+  type Equivalence as EffectEquivalence,
+  Function,
+  Option,
+  type Order as EffectOrder,
   Predicate,
   type Result,
   Schema,
@@ -45,8 +49,20 @@ const MAX_SNOWFLAKE = (1n << 64n) - 1n;
 export type SnowflakeInput = string | bigint;
 
 /**
- * Companion constructor and validation helpers attached to every branded Snowflake schema
- * created with {@link branded}.
+ * Bit-field components unpacked from a 64-bit Discord {@link Snowflake}.
+ *
+ * @see https://discord.com/developers/docs/reference#snowflakes
+ */
+export interface DeconstructedSnowflake {
+  readonly timestamp: DateTime.Utc;
+  readonly workerId: number;
+  readonly processId: number;
+  readonly increment: number;
+}
+
+/**
+ * Companion constructor, validation, ordering, and equality helpers attached to every
+ * branded Snowflake schema created with {@link branded}.
  */
 export interface SnowflakeIdHelpers<Id extends Snowflake> {
   /**
@@ -70,6 +86,21 @@ export interface SnowflakeIdHelpers<Id extends Snowflake> {
    * Type guard checking whether a value is a valid Snowflake `bigint` within `[1n, 2n**64n - 1n]`.
    */
   readonly is: (value: unknown) => value is Id;
+  /**
+   * Brand-preserving chronological `Order` for this Snowflake ID type.
+   */
+  readonly Order: EffectOrder.Order<Id>;
+  /**
+   * Brand-preserving `Equivalence` for this Snowflake ID type.
+   */
+  readonly Equivalence: EffectEquivalence.Equivalence<Id>;
+  /**
+   * Brand-preserving dual equality predicate (data-first or data-last for pipes and filters).
+   */
+  readonly equals: {
+    (that: Id): (self: Id) => boolean;
+    (self: Id, that: Id): boolean;
+  };
 }
 
 /**
@@ -94,7 +125,7 @@ export const Snowflake = Schema.BigInt.check(
   }),
 ).pipe(Schema.brand("Snowflake"));
 
-type Snowflake = typeof Snowflake.Type;
+export type Snowflake = typeof Snowflake.Type;
 
 /**
  * Effect `Schema` codec transforming a decimal Snowflake string (as serialized by
@@ -122,7 +153,8 @@ export const fromString = Schema.String.check(Schema.isPattern(CANONICAL_SNOWFLA
 
 /**
  * Create a branded Snowflake `Schema` codec (JSON decimal string ↔ branded `bigint`)
- * with companion `from`, `fromOption`, `fromResult`, `fromUnsafe`, and `is` helpers.
+ * with companion `from`, `fromOption`, `fromResult`, `fromUnsafe`, `is`, `Order`,
+ * `Equivalence`, and `equals` helpers.
  *
  * @example
  * ```ts
@@ -136,6 +168,11 @@ export const fromString = Schema.String.check(Schema.isPattern(CANONICAL_SNOWFLA
  */
 export type BrandedSnowflakeSchema<B extends string> = Schema.brand<typeof fromString, B> &
   SnowflakeIdHelpers<Snowflake & Brand.Brand<B>>;
+
+const baseEquals: {
+  (that: bigint): (self: bigint) => boolean;
+  (self: bigint, that: bigint): boolean;
+} = Function.dual(2, (self: bigint, that: bigint) => self === that);
 
 const makeHelpers = <Id extends Snowflake>(
   stringSchema: Schema.Codec<Id, string>,
@@ -161,12 +198,16 @@ const makeHelpers = <Id extends Snowflake>(
     fromUnsafe: (input) =>
       Predicate.isBigInt(input) ? decodeBigIntSync(input) : decodeStringSync(input),
     is: (value): value is Id => isId(value),
+    Order: EffectBigInt.Order,
+    Equivalence: EffectBigInt.Equivalence,
+    equals: baseEquals,
   };
 };
 
 const baseHelpers = makeHelpers(fromString, Snowflake);
 
-export const { from, fromOption, fromResult, fromUnsafe, is } = baseHelpers;
+export const { from, fromOption, fromResult, fromUnsafe, is, Order, Equivalence, equals } =
+  baseHelpers;
 
 export const branded = <const B extends string>(
   brandName: B & Parameters<typeof Schema.brand<B>>[0],
@@ -212,3 +253,51 @@ export const getTimestamp = (id: Snowflake): DateTime.Utc =>
  * @see https://discord.com/developers/docs/reference#snowflakes
  */
 export const getNativeDate = (id: Snowflake): Date => DateTime.toDateUtc(getTimestamp(id));
+
+/**
+ * Unpack a Discord {@link Snowflake} into its UTC `timestamp`, 5-bit `workerId`,
+ * 5-bit `processId`, and 12-bit `increment`.
+ *
+ * @see https://discord.com/developers/docs/reference#snowflakes
+ */
+export const deconstruct = (id: Snowflake): DeconstructedSnowflake => ({
+  timestamp: getTimestamp(id),
+  workerId: Number((id & 0x3e0000n) >> 17n),
+  processId: Number((id & 0x1f000n) >> 12n),
+  increment: Number(id & 0xfffn),
+});
+
+const toEpochMillis = (timestamp: DateTime.DateTime | Date | number): number =>
+  DateTime.isDateTime(timestamp)
+    ? DateTime.toEpochMillis(timestamp)
+    : Predicate.isDate(timestamp)
+      ? timestamp.getTime()
+      : timestamp;
+
+/**
+ * Construct the lowest boundary {@link Snowflake} for a given timestamp (`DateTime`,
+ * `Date`, or Unix epoch milliseconds) for `before`/`after` pagination cursors.
+ *
+ * Returns `Option.none()` when the timestamp is non-finite, at or before
+ * {@link DISCORD_GENESIS_EPOCH} (which would produce `0n` or a negative value), or
+ * exceeds the 42-bit millisecond range of a 64-bit Snowflake.
+ *
+ * @see https://discord.com/developers/docs/reference#snowflakes
+ */
+export const fromTimestamp = (
+  timestamp: DateTime.DateTime | Date | number,
+): Option.Option<Snowflake> => {
+  const ms = toEpochMillis(timestamp);
+
+  if (!Number.isFinite(ms)) {
+    return Option.none();
+  }
+
+  const delta = Math.trunc(ms) - DISCORD_GENESIS_EPOCH;
+
+  if (!Number.isSafeInteger(delta) || delta < 0) {
+    return Option.none();
+  }
+
+  return fromOption(BigInt(delta) << 22n);
+};

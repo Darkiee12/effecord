@@ -188,7 +188,7 @@ export type ResolvedMember = typeof GatewayPartialMember.Type;
 /**
  * Branded Discord snowflake ID extracted for mentionable command options.
  */
-export type MentionableSnowflake = typeof Snowflake.Snowflake.Type;
+export type MentionableSnowflake = Snowflake.Snowflake;
 
 /**
  * Resolved value for a `.user(...)` option, combining the `UserId` with optional `resolved` user and member payloads.
