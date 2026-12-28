@@ -806,6 +806,7 @@ const interactionBaseFields = {
   applicationId: ApplicationId,
   token: InteractionToken,
   version: Schema.Literal(1),
+  /** Bitwise set of permissions the bot/application has in the source channel (wire `app_permissions`). */
   appPermissions: Schema.optionalKey(PermissionFlags),
   entitlements: Schema.optionalKey(Schema.Array(Entitlement)),
   authorizingIntegrationOwners: Schema.optionalKey(AuthorizingIntegrationOwners),
@@ -822,9 +823,11 @@ const interactionBaseKeys = {
 const interactionContextFields = {
   ...interactionBaseFields,
   guild: Schema.optionalKey(PartialInteractionGuild),
+  /** Guild where the interaction was invoked (wire `guild_id`); absent in DMs and group DMs. */
   guildId: Schema.optionalKey(GuildId),
   channel: Schema.optionalKey(Channel),
   channelId: Schema.optionalKey(ChannelId),
+  /** Invoking guild member (present in guild interactions; `member.permissions` holds effective channel permissions). */
   member: Schema.optionalKey(GuildMember),
   user: Schema.optionalKey(User),
   locale: Schema.optionalKey(Schema.String),

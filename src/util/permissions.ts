@@ -174,6 +174,19 @@ export const computeOverwrites = (
 
 /**
  * Compute effective Discord v10 permissions for a member in a guild channel.
+ *
+ * Shares {@link BasePermissionsInput} (`guildId`, `ownerId`, `roles`, `memberRoleIds`, `userId`)
+ * with {@link computeBasePermissions}, OR-ing `@everyone` (`role.id === guildId`) with all
+ * assigned member roles before applying channel `overwrites`.
+ *
+ * @example
+ * ```ts
+ * import { computeBasePermissions, computeChannelPermissions } from "effecord/util";
+ *
+ * const baseInput = { guildId, ownerId, roles: guild.roles, memberRoleIds: member.roles, userId };
+ * const base = computeBasePermissions(baseInput);
+ * const effective = computeChannelPermissions({ ...baseInput, overwrites: channel.permissionOverwrites });
+ * ```
  */
 export const computeChannelPermissions = (input: ChannelPermissionsInput): PermissionBitSet => {
   const basePermissions = computeBasePermissions(input);

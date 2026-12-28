@@ -75,24 +75,42 @@ export interface ChannelPermissionsInput extends BasePermissionsInput {
 }
 ```
 
-### Computing Effective Channel Permissions
+### Computing Base & Effective Channel Permissions
+
+`ChannelPermissionsInput` extends `BasePermissionsInput`, so `computeChannelPermissions` shares the exact same guild/role inputs (`guildId`, `ownerId`, `roles`, `memberRoleIds`, `userId`) with `computeBasePermissions` and adds optional channel `overwrites`.
+
+Internally, `computeBasePermissions` bitwise-ORs the `@everyone` role (`role.id === guildId`) with every role in `roles` whose `id` appears in `memberRoleIds` (short-circuiting to `ALL_PERMISSIONS` for `ownerId === userId` or `Administrator`). `computeChannelPermissions` calls `computeBasePermissions(input)` first and then applies channel `overwrites` via `computeOverwrites`.
 
 Always pass the **full** guild role list (`guild.roles` from `rest.guilds.get({ guildId })`) as `roles` and `ctx.member.roles` (`ReadonlyArray<RoleId>`) as `memberRoleIds`. Do **not** pre-filter `guild.roles` to `memberRoleIds`—Discord never lists `@everyone` (`role.id === guildId`) in `member.roles`, and `computeBasePermissions` looks it up inside `roles`.
 
 ```ts
-import { computeChannelPermissions, hasEffectivePermission, hasEffectivePermissions } from "effecord/util";
+import {
+  type BasePermissionsInput,
+  computeBasePermissions,
+  computeChannelPermissions,
+  hasEffectivePermission,
+  hasEffectivePermissions,
+} from "effecord/util";
 
-const effective = computeChannelPermissions({
+const baseInput: BasePermissionsInput = {
   guildId: ctx.guildId,
   ownerId: guild.ownerId,
-  roles: guild.roles,            // Full guild role list (includes @everyone)
-  memberRoleIds: ctx.member.roles, // ReadonlyArray<RoleId>
+  roles: guild.roles, // Full guild role list (includes @everyone where role.id === guildId)
+  memberRoleIds: ctx.member.roles, // Every matching role's bits are OR-ed with @everyone
   userId: ctx.user.id,
+};
+
+// Guild-wide base permissions (@everyone | member roles):
+const base = computeBasePermissions(baseInput);
+
+// Effective channel permissions (reuses baseInput + applies channel overwrites):
+const effective = computeChannelPermissions({
+  ...baseInput,
   overwrites: channel.permissionOverwrites,
 });
 
-const canBan = hasEffectivePermission(effective, "BanMembers");
-const canModerate = hasEffectivePermissions(effective, ["BanMembers", "ManageMessages"]);
+const canBan = hasEffectivePermission(base, "BanMembers");
+const canModerateHere = hasEffectivePermissions(effective, ["BanMembers", "ManageMessages"]);
 ```
 
 ## Formatting, CDN, OAuth2 & Primitives
