@@ -11,10 +11,10 @@ Every Discord v10 entity in effecord is defined with **Effect Schema**, decoding
 
 Discord IDs are 64-bit unsigned integers transmitted as canonical decimal strings (`1n <= id <= 2n**64n - 1n`). effecord decodes them into branded `bigint`s (`Snowflake`, plus entity-branded IDs like `GuildId`, `ChannelId`, `UserId`, `RoleId`, `MessageId`, `InteractionId`, `CommandId`, `ApplicationId`).
 
-Every branded Snowflake schema created with `Snowflake.branded(...)` exposes companion helpers accepting `string | bigint`: `from` (`Effect`), `fromOption` (`Option`), `fromResult` (`Result`), `fromUnsafe` (sync throwing), and `is` (type guard).
+Every branded Snowflake schema created with `Snowflake.branded(...)` (as well as `Snowflake` itself) exposes companion helpers accepting `string | bigint`: `from` (`Effect`), `fromOption` (`Option`), `fromResult` (`Result`), `fromUnsafe` (sync throwing), `is` (type guard), plus brand-preserving `Order`, `Equivalence`, and dual `equals` (preventing cross-brand comparisons like `ChannelId` vs. `GuildId` at compile time).
 
 ```ts
-import { Effect } from "effect";
+import { Array as Arr, pipe } from "effect";
 import { ChannelId, GuildId, UserId } from "effecord/model";
 import * as Snowflake from "effecord/model/snowflake";
 
@@ -26,7 +26,19 @@ const parseUser = UserId.from("175928847299117063"); // Effect<UserId, SchemaErr
 if (GuildId.is(guildId)) {
   const createdAt = Snowflake.getTimestamp(guildId); // DateTime.Utc
   const nativeDate = Snowflake.getNativeDate(guildId); // Date
+  const { workerId, processId, increment } = Snowflake.deconstruct(guildId);
 }
+
+// Chronological ordering, deduplication, and brand-safe equality:
+const a = ChannelId.fromUnsafe("175928847299117063");
+const b = ChannelId.fromUnsafe("175928847299117064");
+const sorted = Arr.sort([b, a], ChannelId.Order);
+const unique = Arr.dedupeWith([a, b, a], ChannelId.Equivalence);
+const matches = [a, b].filter(ChannelId.equals(a));
+const isSame = pipe(a, ChannelId.equals(b)); // false
+
+// Build a boundary Snowflake cursor from a DateTime, Date, or epoch ms:
+const cursor = Snowflake.fromTimestamp(new Date("2026-01-01T00:00:00.000Z")); // Option<Snowflake>
 
 // Define your own branded Snowflake schema with the same helpers:
 const CustomId = Snowflake.branded("CustomId");
@@ -47,11 +59,14 @@ modPerms.missing(["BanMembers", "KickMembers"]); // ["BanMembers"]
 
 const withoutKick = modPerms.without("KickMembers");
 const combined = modPerms.union(Permission.of("BanMembers"));
+withoutKick.isSubsetOf(modPerms); // true
+Permission.empty.isEmpty(); // true
+modPerms.equals(Permission.of("KickMembers", "ManageMessages", "ModerateMembers")); // true
 
 const intents = GatewayIntentBitSet.of("Guilds", "GuildMessages");
 ```
 
-Every `BitSet` instance provides immutable operations: `has`, `any`, `all`, `missing`, `toArray`, `add`, `remove`, `without`, `difference`, `union`, `intersect`, plus static `.empty`, `.all`, `.of(...)`, `.except(...)`, and `.flags`.
+Every `BitSet` instance provides immutable operations: `isEmpty`, `equals`, `isSubsetOf`, `has`, `any`, `all`, `missing`, `toArray`, `add`, `remove`, `without`, `difference`, `union`, `intersect`, plus static `.empty`, `.all`, `.of(...)`, `.except(...)`, and `.flags`. Both `equals` and `isSubsetOf` are family-typed so comparing different bitsets (e.g. `MessageBitSet` vs. `Permission`) fails at compile time.
 
 `PermissionFlag` uses **PascalCase** matching Discord's permission names (e.g. `ATTACH_FILES` -> `"AttachFiles"`, `MANAGE_MESSAGES` -> `"ManageMessages"`, `USE_EXTERNAL_APPS` -> `"UseExternalApps"`). Commonly used flags:
 
