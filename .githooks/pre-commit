@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "${SKIP_DOCS_CHECK:-0}" == "1" ]]; then
+  exit 0
+fi
+
+staged_files="$(git diff --cached --name-only --diff-filter=ACMR)"
+
+if ! printf '%s\n' "${staged_files}" | grep -qx 'CHANGELOG\.md'; then
+  exit 0
+fi
+
+branch_files=""
+base_ref=""
+if git rev-parse --verify --quiet origin/main >/dev/null 2>&1; then
+  base_ref="origin/main"
+elif git rev-parse --verify --quiet main >/dev/null 2>&1; then
+  base_ref="main"
+fi
+
+if [[ -n "${base_ref}" ]]; then
+  branch_files="$(git diff --name-only --diff-filter=ACMR "${base_ref}...HEAD" 2>/dev/null || true)"
+fi
+
+all_changed="$(printf '%s\n%s\n' "${staged_files}" "${branch_files}")"
+
+if printf '%s\n' "${all_changed}" | grep -Eq '^(docs/|README\.md$|\.agents/skills/effecord/)'; then
+  exit 0
+fi
+
+cat >&2 <<'EOF'
+pre-commit: CHANGELOG.md is staged, but no documentation updates were found in this commit or branch.
+
+Check whether any of these should be updated for this release:
+  - docs/src/content/docs/...
+  - README.md
+  - .agents/skills/effecord/
+
+If this release is purely internal or a bugfix with no doc impact, bypass with:
+  SKIP_DOCS_CHECK=1 git commit ...
+EOF
+exit 1

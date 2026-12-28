@@ -101,7 +101,7 @@
     "fmt": "oxfmt --write .",
     "fmt:check": "oxfmt --check .",
     "check": "bun run typecheck && bun run lint && bun run fmt:check",
-    "prepare": "[ -x ./node_modules/.bin/effect-tsgo ] && ./node_modules/.bin/effect-tsgo patch --typescript --oxlint || true",
+    "prepare": "([ ! -d .git ] || git config core.hooksPath .githooks) && ([ -x ./node_modules/.bin/effect-tsgo ] && ./node_modules/.bin/effect-tsgo patch --typescript --oxlint || true)",
     "validate": "bun run check && bun test",
     "test:types": "tstyche --root .",
     "test:pack": "bun ./scripts/smoke-pack.ts",
