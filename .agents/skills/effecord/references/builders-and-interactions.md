@@ -13,6 +13,7 @@
   - Passing `{ required: true }` types the option as **`T`** (e.g. `string`, `number`) — do **not** wrap required options in `Option.getOrElse`.
   - Omitting the 3rd arg or passing `{ required: false }` types the option as **`Option.Option<T>`** (unwrap with `Option.getOrElse(options.duration, () => 60)`).
   - Option builders: `.string`, `.integer`, `.number`, `.boolean`, `.user`, `.channel`, `.role`, `.attachment`, `.mentionable`.
+  - **Entity option shapes & `.channel` filter**: `.channel(name, desc, { required?, channelTypes?: [ChannelType.enums.GuildVoice] })` decodes to `{ id: ChannelId, channel: Option.Option<ResolvedChannel> }`; `.user` decodes to `{ id: UserId, user: Option.Option<User>, member: Option.Option<ResolvedMember> }`; `.role` decodes to `{ id: RoleId, role: Option.Option<Role> }`.
   - **`choices` shape**: Pass `choices: [{ name: "Low", value: "low" }, { name: "High", value: "high" }]` (array of `{ name: string, value: string | number }`). String options also accept `{ minLength, maxLength, autocomplete }`; numeric options accept `{ minValue, maxValue }`.
 - **`.handle(...)` vs `.build()`**:
   - Leaf commands end with `.handle((ctx, options) => ...)` — this directly returns a `CommandRoute` (do **not** call `.build()`).

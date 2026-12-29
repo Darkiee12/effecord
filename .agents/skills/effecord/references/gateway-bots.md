@@ -114,7 +114,12 @@ await Effect.runPromise(DiscordClient.supervise(bot).pipe(Effect.provide(live)))
 - **`"Ready"` in `eventTypes`:** Shards always decode `READY`/`RESUMED` internally for `ShardStateStore` resume state, but `options.onEvent` only emits when `eventTypes` includes `"Ready"`. Omitting `"Ready"` means `gateway.handleEvent("Ready", ...)` silently never fires.
 - **`Effect.runPromise` + `Effect.provide`:** Always pipe `Effect.provide(live)` **inside** `Effect.runPromise(DiscordClient.supervise(bot).pipe(Effect.provide(live)))`, never onto the returned `Promise`.
 - **Redis cache layer order:** `redisCacheDriversLayer` requires `DiscordCacheSettings`—provide `redisCacheDriversLayer(...)`, then `DiscordCacheSettings.layer(cacheOptions)`, then `Layer.provideMerge(baseClient)`, then `Layer.provide(FetchHttpClient.layer)`.
-- **Layer values vs. factory functions:** `DiscordGateway.layer` and `DiscordRest.layerConfig` are `Layer` values (not callable), while `DiscordConfig.layer(opts)`, `DiscordConfig.fromEnv(opts?)`, and `DiscordRest.layer(token, opts?)` are functions returning `Layer`.
+- **Layer values vs. factory functions (manual composition without `DiscordClient.layer`):** `DiscordGateway.layer` and `DiscordRest.layerConfig` are `Layer` values (not callable), while `DiscordConfig.layer(opts)`, `DiscordConfig.fromEnv(opts?)`, and `DiscordRest.layer(token, opts?)` are functions returning `Layer`:
+  ```ts
+  const configLayer = DiscordConfig.layer({ token, intents, eventTypes });
+  const restLayer = DiscordRest.layerConfig.pipe(Layer.provide(Layer.mergeAll(configLayer, FetchHttpClient.layer)));
+  const gatewayLayer = DiscordGateway.layer.pipe(Layer.provideMerge(restLayer), Layer.provide(configLayer));
+  ```
 - **Voice bots (`effecord/voice` & `effecord/voice/node`):** When connecting to voice channels, read `references/voice.md`. Always include `"GuildVoiceStates"` in `intents`, keep `"Ready"`, `"VoiceStateUpdate"`, and `"VoiceServerUpdate"` in `eventTypes` (unless passing `selfUserId` explicitly), and compose `VoiceManagerNode` via `Layer.provideMerge`.
 - **Narrow `eventTypes` with `DiscordCache`:** Dropping cache-populating events (`GuildCreate`, `ChannelCreate`, etc.) leaves those stores empty unless you widen `eventTypes` or use `cache.readThrough.getGuild` / `getChannel` / `getUser`.
 
