@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Effect, Option, Result } from "effect";
+import { Effect, Option, Predicate, Result } from "effect";
 import { UserId } from "#model/user/user";
 import {
   DaveCommitResult,
@@ -303,8 +303,8 @@ describe("DAVE / MLS session lifecycle", () => {
     const { engine } = makeStubDaveEngine();
     const session = makeDaveSession(engine);
 
-    const uninitResult = await Effect.runPromise(
-      Effect.result(
+    const uninitFailure = await Effect.runPromise(
+      Effect.flip(
         session.onBinaryFrame(
           VoiceInboundBinaryFrame.AnnounceCommitTransition({
             seq: 1,
@@ -315,11 +315,7 @@ describe("DAVE / MLS session lifecycle", () => {
       ),
     );
 
-    expect(Result.isFailure(uninitResult)).toBe(true);
-
-    if (Result.isFailure(uninitResult)) {
-      expect(uninitResult.failure._tag).toBe("DaveProtocolError");
-    }
+    expect(Predicate.isTagged(uninitFailure, "DaveProtocolError")).toBe(true);
 
     await Effect.runPromise(
       session.onSessionDescription({
@@ -329,8 +325,8 @@ describe("DAVE / MLS session lifecycle", () => {
       }),
     );
 
-    const zeroVersionResult = await Effect.runPromise(
-      Effect.result(
+    const zeroVersionFailure = await Effect.runPromise(
+      Effect.flip(
         session.onBinaryFrame(
           VoiceInboundBinaryFrame.Welcome({
             seq: 2,
@@ -341,10 +337,6 @@ describe("DAVE / MLS session lifecycle", () => {
       ),
     );
 
-    expect(Result.isFailure(zeroVersionResult)).toBe(true);
-
-    if (Result.isFailure(zeroVersionResult)) {
-      expect(zeroVersionResult.failure._tag).toBe("DaveProtocolError");
-    }
+    expect(Predicate.isTagged(zeroVersionFailure, "DaveProtocolError")).toBe(true);
   });
 });

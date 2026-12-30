@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Effect, Result } from "effect";
+import { Effect, Predicate, Result } from "effect";
 import {
   AES_256_GCM_TAG_SIZE,
   RTPSIZE_NONCE_SUFFIX_SIZE,
@@ -129,15 +129,11 @@ describe("aead_aes256_gcm_rtpsize VoiceTransportCipher", () => {
   });
 
   test("rejects wrong secret key length", async () => {
-    const result = await Effect.runPromise(
-      Effect.result(makeAes256GcmRtpSizeCipher(new Uint8Array(16))),
+    const failure = await Effect.runPromise(
+      Effect.flip(makeAes256GcmRtpSizeCipher(new Uint8Array(16))),
     );
 
-    expect(Result.isFailure(result)).toBe(true);
-
-    if (Result.isFailure(result)) {
-      expect(result.failure._tag).toBe("VoiceCryptoError");
-    }
+    expect(Predicate.isTagged(failure, "VoiceCryptoError")).toBe(true);
   });
 
   test("provides VoiceTransportCipher via Effect Layer", async () => {

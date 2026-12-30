@@ -12,10 +12,12 @@
  */
 import {
   Clock,
+  Data,
   Deferred,
   Duration,
   Effect,
   Fiber,
+  HashMap,
   Option,
   Semaphore,
   Stream,
@@ -108,32 +110,63 @@ interface AudioSessionSource {
   readonly sessionStream: Stream.Stream<Option.Option<VoiceGatewaySession>>;
 }
 
+interface ActiveTrack {
+  readonly generation: number;
+  readonly fiber: Fiber.Fiber<void, unknown>;
+}
+
+type PlaybackState = Data.TaggedEnum<{
+  Idle: {};
+  Playing: { readonly active: ActiveTrack };
+  Paused: {
+    readonly gate: Deferred.Deferred<void>;
+    readonly active: Option.Option<ActiveTrack>;
+  };
+}>;
+
+const PlaybackState = Data.taggedEnum<PlaybackState>();
+
+const describeConnectionState = (state: VoiceConnectionState): string =>
+  VoiceConnectionState.$match(state, {
+    Connecting: () => "Connecting",
+    Identifying: () => "Identifying",
+    DiscoveringIp: () => "DiscoveringIp",
+    SelectingProtocol: () => "SelectingProtocol",
+    Ready: () => "Ready",
+    Resuming: () => "Resuming",
+    Disconnected: () => "Disconnected",
+    Closed: () => "Closed",
+  });
+
 const makeAudioPipelineFromSource = (source: AudioSessionSource): VoiceAudioPipeline => {
   let sequence = 0;
   let timestamp = 0;
-  let activeSession: VoiceGatewaySession | undefined;
+  let activeSession: Option.Option<VoiceGatewaySession> = Option.none();
   let activePlayGeneration = 0;
-  let activePlayFiber: Option.Option<Fiber.Fiber<void, unknown>> = Option.none();
-  let pauseGate: Option.Option<Deferred.Deferred<void>> = Option.none();
-
-  const ssrcOverrides = new Map<number, UserId>();
+  let playbackState: PlaybackState = PlaybackState.Idle();
+  let ssrcOverrides = HashMap.empty<number, UserId>();
   const sendSemaphore = Semaphore.makeUnsafe(1);
 
+  const currentActiveTrack = (): Option.Option<ActiveTrack> =>
+    PlaybackState.$match(playbackState, {
+      Idle: () => Option.none(),
+      Playing: ({ active }) => Option.some(active),
+      Paused: ({ active }) => active,
+    });
+
   const requireActiveSession = (): Effect.Effect<VoiceGatewaySession, VoiceUdpError> =>
-    source.getSession.pipe(
-      Effect.flatMap(
-        Option.match({
-          onSome: Effect.succeed,
-          onNone: () =>
-            Effect.fail(
-              new VoiceUdpError({
-                operation: "send",
-                cause: "Voice session is currently reallocating or disconnected",
-              }),
-            ),
-        }),
-      ),
-    );
+    Effect.gen(function* () {
+      const sessionOpt = yield* source.getSession;
+
+      if (Option.isNone(sessionOpt)) {
+        return yield* new VoiceUdpError({
+          operation: "send",
+          cause: "Voice session is currently reallocating or disconnected",
+        });
+      }
+
+      return sessionOpt.value;
+    });
 
   const requireReadyTransport = () =>
     Effect.gen(function* () {
@@ -143,7 +176,7 @@ const makeAudioPipelineFromSource = (source: AudioSessionSource): VoiceAudioPipe
       if (!VoiceConnectionState.$is("Ready")(state)) {
         return yield* new VoiceUdpError({
           operation: "send",
-          cause: `Voice session is not Ready (current state: ${state._tag})`,
+          cause: `Voice session is not Ready (current state: ${describeConnectionState(state)})`,
         });
       }
 
@@ -205,31 +238,52 @@ const makeAudioPipelineFromSource = (source: AudioSessionSource): VoiceAudioPipe
   const setCurrentSpeaking = (
     speaking: number,
   ): Effect.Effect<void, VoiceUdpError | VoiceSocketError | VoiceProtocolError> =>
-    requireActiveSession().pipe(Effect.flatMap((session) => session.setSpeaking(speaking, 0)));
+    Effect.gen(function* () {
+      const session = yield* requireActiveSession();
+
+      yield* session.setSpeaking(speaking, 0);
+    });
 
   const pause: Effect.Effect<void> = Effect.gen(function* () {
-    if (Option.isNone(pauseGate)) {
-      const gate = yield* Deferred.make<void>();
-      pauseGate = Option.some(gate);
+    const current = playbackState;
+
+    if (PlaybackState.$is("Paused")(current)) {
+      return;
     }
+
+    const gate = yield* Deferred.make<void>();
+
+    playbackState = PlaybackState.$match(current, {
+      Idle: () => PlaybackState.Paused({ gate, active: Option.none() }),
+      Playing: ({ active }) => PlaybackState.Paused({ gate, active: Option.some(active) }),
+      Paused: (state) => state,
+    });
   });
 
   const resume: Effect.Effect<void> = Effect.gen(function* () {
-    if (Option.isSome(pauseGate)) {
-      const gate = pauseGate.value;
-      pauseGate = Option.none();
-      yield* Deferred.succeed(gate, undefined);
+    const current = playbackState;
+
+    if (!PlaybackState.$is("Paused")(current)) {
+      return;
     }
+
+    playbackState = Option.match(current.active, {
+      onNone: () => PlaybackState.Idle(),
+      onSome: (active) => PlaybackState.Playing({ active }),
+    });
+
+    yield* Deferred.succeed(current.gate, undefined);
   });
 
   const stop: Effect.Effect<void> = Effect.gen(function* () {
     activePlayGeneration += 1;
-    yield* resume;
 
-    if (Option.isSome(activePlayFiber)) {
-      const fiber = activePlayFiber.value;
-      activePlayFiber = Option.none();
-      yield* Fiber.interrupt(fiber);
+    const previous = currentActiveTrack();
+    yield* resume;
+    playbackState = PlaybackState.Idle();
+
+    if (Option.isSome(previous)) {
+      yield* Fiber.interrupt(previous.value.fiber);
     }
   });
 
@@ -240,12 +294,13 @@ const makeAudioPipelineFromSource = (source: AudioSessionSource): VoiceAudioPipe
     const shouldInterrupt = options?.interrupt ?? true;
 
     return Effect.gen(function* () {
-      if (shouldInterrupt && Option.isSome(activePlayFiber)) {
-        const previous = activePlayFiber.value;
+      const previous = currentActiveTrack();
+
+      if (shouldInterrupt && Option.isSome(previous)) {
         activePlayGeneration += 1;
-        activePlayFiber = Option.none();
         yield* resume;
-        yield* Fiber.interrupt(previous);
+        playbackState = PlaybackState.Idle();
+        yield* Fiber.interrupt(previous.value.fiber);
       }
 
       const myGeneration = activePlayGeneration + 1;
@@ -259,8 +314,10 @@ const makeAudioPipelineFromSource = (source: AudioSessionSource): VoiceAudioPipe
 
         yield* Stream.runForEach(frames, (frame) =>
           Effect.gen(function* () {
-            if (Option.isSome(pauseGate)) {
-              yield* Deferred.await(pauseGate.value);
+            const current = playbackState;
+
+            if (PlaybackState.$is("Paused")(current)) {
+              yield* Deferred.await(current.gate);
               pacingStartAt = yield* Clock.currentTimeMillis;
               pacingIndex = 0;
             }
@@ -283,7 +340,11 @@ const makeAudioPipelineFromSource = (source: AudioSessionSource): VoiceAudioPipe
         Effect.ensuring(
           Effect.suspend(() => {
             if (activePlayGeneration === myGeneration) {
-              activePlayFiber = Option.none();
+              playbackState = PlaybackState.$match(playbackState, {
+                Idle: () => PlaybackState.Idle(),
+                Playing: () => PlaybackState.Idle(),
+                Paused: ({ gate }) => PlaybackState.Paused({ gate, active: Option.none() }),
+              });
 
               return sendSilenceTail(silenceTailFrames, frameDurationMillis).pipe(
                 Effect.andThen(setCurrentSpeaking(SpeakingFlag.None)),
@@ -297,7 +358,13 @@ const makeAudioPipelineFromSource = (source: AudioSessionSource): VoiceAudioPipe
       );
 
       const fiber = yield* Effect.forkChild(playEffect);
-      activePlayFiber = Option.some(fiber);
+      const track: ActiveTrack = { generation: myGeneration, fiber };
+
+      playbackState = PlaybackState.$match(playbackState, {
+        Idle: () => PlaybackState.Playing({ active: track }),
+        Playing: () => PlaybackState.Playing({ active: track }),
+        Paused: ({ gate }) => PlaybackState.Paused({ gate, active: Option.some(track) }),
+      });
 
       return yield* Fiber.join(fiber);
     });
@@ -307,10 +374,10 @@ const makeAudioPipelineFromSource = (source: AudioSessionSource): VoiceAudioPipe
     session: VoiceGatewaySession,
     ssrc: number,
   ): Effect.Effect<Option.Option<UserId>> => {
-    const override = ssrcOverrides.get(ssrc);
+    const override = HashMap.get(ssrcOverrides, ssrc);
 
-    if (override !== undefined) {
-      return Effect.succeedSome(override);
+    if (Option.isSome(override)) {
+      return Effect.succeed(override);
     }
 
     return session.resolveUserId(ssrc);
@@ -398,14 +465,15 @@ const makeAudioPipelineFromSource = (source: AudioSessionSource): VoiceAudioPipe
   const receiveStream: Stream.Stream<ReceivedAudioFrame, VoiceUdpError> = source.sessionStream.pipe(
     Stream.tap((sessionOpt) =>
       Effect.sync(() => {
-        const nextSession = Option.getOrUndefined(sessionOpt);
-
-        if (activeSession !== undefined && nextSession !== activeSession) {
-          ssrcOverrides.clear();
+        if (
+          Option.isSome(activeSession) &&
+          (!Option.isSome(sessionOpt) || sessionOpt.value !== activeSession.value)
+        ) {
+          ssrcOverrides = HashMap.empty<number, UserId>();
         }
 
-        if (nextSession !== undefined) {
-          activeSession = nextSession;
+        if (Option.isSome(sessionOpt)) {
+          activeSession = sessionOpt;
         }
       }),
     ),
@@ -421,18 +489,18 @@ const makeAudioPipelineFromSource = (source: AudioSessionSource): VoiceAudioPipe
     stop,
     pause,
     resume,
-    isPlaying: Effect.sync(() => Option.isSome(activePlayFiber) && Option.isNone(pauseGate)),
+    isPlaying: Effect.sync(() => PlaybackState.$is("Playing")(playbackState)),
     receiveStream,
     registerSsrc: (ssrc, userId) =>
       Effect.sync(() => {
-        ssrcOverrides.set(ssrc, userId);
+        ssrcOverrides = HashMap.set(ssrcOverrides, ssrc, userId);
       }),
     resolveUserId: (ssrc) =>
       Effect.gen(function* () {
-        const override = ssrcOverrides.get(ssrc);
+        const override = HashMap.get(ssrcOverrides, ssrc);
 
-        if (override !== undefined) {
-          return Option.some(override);
+        if (Option.isSome(override)) {
+          return override;
         }
 
         const sessionOpt = yield* source.getSession;

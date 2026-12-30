@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Effect, Layer, Option, Queue, Redacted, Result, Stream } from "effect";
+import { Effect, Layer, Option, Predicate, Queue, Redacted, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { ChannelId } from "#model/channel/channel";
 import { VoiceServerToken, type VoiceServerUpdate } from "#model/gateway/event-payloads";
@@ -675,11 +675,11 @@ describe("VoiceManager", () => {
 
         return yield* Effect.gen(function* () {
           const manager = yield* VoiceManager;
-          const joinResult = yield* Effect.result(manager.join({ guildId, channelId }));
+          const failure = yield* Effect.flip(manager.join({ guildId, channelId }));
           const active = yield* manager.get(guildId);
 
           return {
-            failedTag: Result.isFailure(joinResult) ? joinResult.failure._tag : undefined,
+            isProtocolError: Predicate.isTagged(failure, "VoiceProtocolError"),
             hasActive: Option.isSome(active),
           };
         }).pipe(Effect.provide(managerLayer));
@@ -689,7 +689,7 @@ describe("VoiceManager", () => {
     const result = await Effect.runPromise(program);
 
     expect(result).toEqual({
-      failedTag: "VoiceProtocolError",
+      isProtocolError: true,
       hasActive: false,
     });
   });
@@ -846,11 +846,11 @@ describe("VoiceManager", () => {
             token: VoiceServerToken.make(Redacted.make("tok-mig-bad")),
           });
 
-          const failureResult = yield* Effect.result(connection.awaitFailure);
+          const failure = yield* Effect.flip(connection.awaitFailure);
           const remaining = yield* manager.get(guildId);
 
           return {
-            failureTag: Result.isFailure(failureResult) ? failureResult.failure._tag : undefined,
+            isFatalCloseError: Predicate.isTagged(failure, "VoiceFatalCloseError"),
             remaining: Option.isSome(remaining),
           };
         }).pipe(Effect.provide(managerLayer));
@@ -860,7 +860,7 @@ describe("VoiceManager", () => {
     const result = await Effect.runPromise(program);
 
     expect(result).toEqual({
-      failureTag: "VoiceFatalCloseError",
+      isFatalCloseError: true,
       remaining: false,
     });
   });

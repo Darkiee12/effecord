@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Effect, Queue, Result, Stream } from "effect";
+import { Effect, Predicate, Queue, Stream } from "effect";
 import {
   IP_DISCOVERY_BODY_LENGTH,
   IP_DISCOVERY_PACKET_SIZE,
@@ -66,16 +66,12 @@ describe("VoiceUdpTransport and performIpDiscovery", () => {
         packets: Stream.fromQueue(incoming),
       };
 
-      return yield* Effect.result(performIpDiscovery(socket, 1, 25));
+      return yield* Effect.flip(performIpDiscovery(socket, 1, 25));
     });
 
-    const result = await Effect.runPromise(program);
+    const failure = await Effect.runPromise(program);
 
-    expect(Result.isFailure(result)).toBe(true);
-
-    if (Result.isFailure(result)) {
-      expect(result.failure._tag).toBe("VoiceIpDiscoveryError");
-    }
+    expect(Predicate.isTagged(failure, "VoiceIpDiscoveryError")).toBe(true);
   });
 
   test("propagates VoiceUdpError when send fails", async () => {
@@ -91,12 +87,8 @@ describe("VoiceUdpTransport and performIpDiscovery", () => {
       packets: Stream.empty,
     };
 
-    const result = await Effect.runPromise(Effect.result(performIpDiscovery(socket, 1, 100)));
+    const failure = await Effect.runPromise(Effect.flip(performIpDiscovery(socket, 1, 100)));
 
-    expect(Result.isFailure(result)).toBe(true);
-
-    if (Result.isFailure(result)) {
-      expect(result.failure._tag).toBe("VoiceUdpError");
-    }
+    expect(Predicate.isTagged(failure, "VoiceUdpError")).toBe(true);
   });
 });

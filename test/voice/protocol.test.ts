@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Effect, Option, Redacted, Result } from "effect";
+import { Effect, Option, Predicate, Redacted, Result } from "effect";
 import { VoiceServerToken } from "#model/gateway/event-payloads";
 import { GuildId } from "#model/guild/id";
 import { UserId } from "#model/user/user";
@@ -7,6 +7,7 @@ import {
   DaveProposalOperationType,
   SpeakingFlag,
   VOICE_GATEWAY_VERSION,
+  VoiceCloseAction,
   VoiceCloseCode,
   VoiceInboundBinaryFrame,
   VoiceInboundJsonFrame,
@@ -47,16 +48,24 @@ describe("Voice Gateway v8 protocol", () => {
     ];
 
     for (const code of fatalCodes) {
-      expect(classifyVoiceCloseCode(code)._tag).toBe("Fatal");
+      expect(VoiceCloseAction.$is("Fatal")(classifyVoiceCloseCode(code))).toBe(true);
     }
 
-    expect(classifyVoiceCloseCode(VoiceCloseCode.Disconnected)._tag).toBe("Disconnected");
-    expect(classifyVoiceCloseCode(VoiceCloseCode.DisconnectedCallTerminated)._tag).toBe(
-      "Disconnected",
-    );
-    expect(classifyVoiceCloseCode(VoiceCloseCode.SessionTimeout)._tag).toBe("Reconnect");
-    expect(classifyVoiceCloseCode(VoiceCloseCode.VoiceServerCrashed)._tag).toBe("Resume");
-    expect(classifyVoiceCloseCode(1006)._tag).toBe("Resume");
+    expect(
+      VoiceCloseAction.$is("Disconnected")(classifyVoiceCloseCode(VoiceCloseCode.Disconnected)),
+    ).toBe(true);
+    expect(
+      VoiceCloseAction.$is("Disconnected")(
+        classifyVoiceCloseCode(VoiceCloseCode.DisconnectedCallTerminated),
+      ),
+    ).toBe(true);
+    expect(
+      VoiceCloseAction.$is("Reconnect")(classifyVoiceCloseCode(VoiceCloseCode.SessionTimeout)),
+    ).toBe(true);
+    expect(
+      VoiceCloseAction.$is("Resume")(classifyVoiceCloseCode(VoiceCloseCode.VoiceServerCrashed)),
+    ).toBe(true);
+    expect(VoiceCloseAction.$is("Resume")(classifyVoiceCloseCode(1006))).toBe(true);
   });
 
   test("selects preferred AEAD encryption mode", () => {
@@ -231,13 +240,9 @@ describe("Voice Gateway v8 protocol", () => {
   });
 
   test("rejects malformed JSON envelopes with VoiceProtocolError", async () => {
-    const result = await Effect.runPromise(Effect.result(decodeVoiceJsonFrame("{not-json")));
+    const failure = await Effect.runPromise(Effect.flip(decodeVoiceJsonFrame("{not-json")));
 
-    expect(Result.isFailure(result)).toBe(true);
-
-    if (Result.isFailure(result)) {
-      expect(result.failure._tag).toBe("VoiceProtocolError");
-    }
+    expect(Predicate.isTagged(failure, "VoiceProtocolError")).toBe(true);
   });
 
   test("decodes inbound DAVE binary frames without byte-0 opcode sniffing collisions", async () => {
@@ -356,8 +361,8 @@ describe("Voice Gateway v8 protocol", () => {
   });
 
   test("rejects Hello payloads with non-positive heartbeat_interval", async () => {
-    const result = await Effect.runPromise(
-      Effect.result(
+    const failure = await Effect.runPromise(
+      Effect.flip(
         decodeVoiceJsonFrame(
           JSON.stringify({
             op: VoiceOpcode.Hello,
@@ -367,10 +372,6 @@ describe("Voice Gateway v8 protocol", () => {
       ),
     );
 
-    expect(Result.isFailure(result)).toBe(true);
-
-    if (Result.isFailure(result)) {
-      expect(result.failure._tag).toBe("VoiceProtocolError");
-    }
+    expect(Predicate.isTagged(failure, "VoiceProtocolError")).toBe(true);
   });
 });

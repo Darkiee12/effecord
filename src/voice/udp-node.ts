@@ -9,7 +9,7 @@
  */
 import { createSocket } from "node:dgram";
 import { isIPv6 } from "node:net";
-import { Effect, Layer, PubSub, Stream } from "effect";
+import { Effect, Layer, Option, PubSub, Stream } from "effect";
 import type { DiscordGateway } from "#gateway/client";
 import { VoiceUdpError } from "./error";
 import { VoiceManager, type VoiceManagerDefaultsOptions } from "./manager";
@@ -19,12 +19,7 @@ const DEFAULT_UDP_SLIDING_CAPACITY = 512 as const;
 
 const closeSocketSafely = (socket: ReturnType<typeof createSocket>): void => {
   socket.removeAllListeners();
-
-  try {
-    socket.close();
-  } catch {
-    return;
-  }
+  Option.liftThrowable(() => socket.close())();
 };
 
 /**

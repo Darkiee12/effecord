@@ -533,23 +533,67 @@ export type VoiceOutboundJsonFrame = Data.TaggedEnum<{
 export const VoiceOutboundJsonFrame = Data.taggedEnum<VoiceOutboundJsonFrame>();
 
 const VoiceJsonEnvelopeFromString = Schema.fromJsonString(VoiceJsonEnvelope);
-const decodeEnvelopeSync = Schema.decodeUnknownEffect(VoiceJsonEnvelopeFromString);
+const decodeEnvelope = Schema.decodeUnknownEffect(VoiceJsonEnvelopeFromString);
 
-const decodePayload = <A, E>(
+const makePayloadDecoder = <A, E>(
   schema: Schema.Codec<A, E>,
-  input: typeof VoiceJsonEnvelope.Type.d,
-  opcode: number,
-): Effect.Effect<A, VoiceProtocolError> =>
-  Schema.decodeUnknownEffect(schema)(input).pipe(
-    Effect.mapError(
-      (cause) =>
-        new VoiceProtocolError({
-          reason: `Failed to decode Voice Gateway payload for opcode ${String(opcode)}`,
-          opcode,
-          cause,
-        }),
-    ),
-  );
+  opcode: VoiceOpcode,
+): ((input: typeof VoiceJsonEnvelope.Type.d) => Effect.Effect<A, VoiceProtocolError>) => {
+  const decode = Schema.decodeUnknownEffect(schema);
+
+  return (input) =>
+    decode(input).pipe(
+      Effect.mapError(
+        (cause) =>
+          new VoiceProtocolError({
+            reason: `Failed to decode Voice Gateway payload for opcode ${String(opcode)}`,
+            opcode,
+            cause,
+          }),
+      ),
+    );
+};
+
+const decodeReadyPayload = makePayloadDecoder(VoiceReadyData, VoiceOpcode.Ready);
+
+const decodeSessionDescriptionPayload = makePayloadDecoder(
+  VoiceSessionDescriptionData,
+  VoiceOpcode.SessionDescription,
+);
+
+const decodeSpeakingPayload = makePayloadDecoder(VoiceSpeakingData, VoiceOpcode.Speaking);
+
+const decodeHeartbeatAckPayload = makePayloadDecoder(
+  VoiceHeartbeatAckData,
+  VoiceOpcode.HeartbeatAck,
+);
+
+const decodeHelloPayload = makePayloadDecoder(VoiceHelloData, VoiceOpcode.Hello);
+
+const decodeClientsConnectPayload = makePayloadDecoder(
+  VoiceClientsConnectData,
+  VoiceOpcode.ClientsConnect,
+);
+
+const decodeClientDisconnectPayload = makePayloadDecoder(
+  VoiceClientDisconnectData,
+  VoiceOpcode.ClientDisconnect,
+);
+
+const decodeDavePrepareTransitionPayload = makePayloadDecoder(
+  DavePrepareTransitionData,
+  VoiceOpcode.DavePrepareTransition,
+);
+
+const decodeDaveExecuteTransitionPayload = makePayloadDecoder(
+  DaveExecuteTransitionData,
+  VoiceOpcode.DaveExecuteTransition,
+);
+
+const decodeDavePrepareEpochPayload = makePayloadDecoder(
+  DavePrepareEpochData,
+  VoiceOpcode.DavePrepareEpoch,
+);
 
 const withOptionalSeq = <A extends Record<string, unknown>>(
   base: A,
@@ -563,85 +607,108 @@ const withOptionalSeq = <A extends Record<string, unknown>>(
 export const decodeVoiceJsonFrame = (
   raw: string,
 ): Effect.Effect<VoiceInboundJsonFrame, VoiceProtocolError> =>
-  decodeEnvelopeSync(raw).pipe(
-    Effect.mapError(
-      (cause) =>
-        new VoiceProtocolError({
-          reason: "Failed to parse Voice Gateway JSON envelope",
-          cause,
-        }),
-    ),
-    Effect.flatMap((envelope): Effect.Effect<VoiceInboundJsonFrame, VoiceProtocolError> => {
-      switch (envelope.op) {
-        case VoiceOpcode.Ready:
-          return Effect.map(decodePayload(VoiceReadyData, envelope.d, envelope.op), (data) =>
-            VoiceInboundJsonFrame.Ready(withOptionalSeq({ data }, envelope.seq)),
-          );
-        case VoiceOpcode.SessionDescription:
-          return Effect.map(
-            decodePayload(VoiceSessionDescriptionData, envelope.d, envelope.op),
-            (data) =>
-              VoiceInboundJsonFrame.SessionDescription(withOptionalSeq({ data }, envelope.seq)),
-          );
-        case VoiceOpcode.Speaking:
-          return Effect.map(decodePayload(VoiceSpeakingData, envelope.d, envelope.op), (data) =>
-            VoiceInboundJsonFrame.Speaking(withOptionalSeq({ data }, envelope.seq)),
-          );
-        case VoiceOpcode.HeartbeatAck:
-          return Effect.map(decodePayload(VoiceHeartbeatAckData, envelope.d, envelope.op), (data) =>
-            VoiceInboundJsonFrame.HeartbeatAck(withOptionalSeq({ data }, envelope.seq)),
-          );
-        case VoiceOpcode.Hello:
-          return Effect.map(decodePayload(VoiceHelloData, envelope.d, envelope.op), (data) =>
-            VoiceInboundJsonFrame.Hello(withOptionalSeq({ data }, envelope.seq)),
-          );
-        case VoiceOpcode.Resumed:
-          return Effect.succeed(
-            VoiceInboundJsonFrame.Resumed(envelope.seq === undefined ? {} : { seq: envelope.seq }),
-          );
-        case VoiceOpcode.ClientsConnect:
-          return Effect.map(
-            decodePayload(VoiceClientsConnectData, envelope.d, envelope.op),
-            (data) => VoiceInboundJsonFrame.ClientsConnect(withOptionalSeq({ data }, envelope.seq)),
-          );
-        case VoiceOpcode.ClientDisconnect:
-          return Effect.map(
-            decodePayload(VoiceClientDisconnectData, envelope.d, envelope.op),
-            (data) =>
-              VoiceInboundJsonFrame.ClientDisconnect(withOptionalSeq({ data }, envelope.seq)),
-          );
-        case VoiceOpcode.DavePrepareTransition:
-          return Effect.map(
-            decodePayload(DavePrepareTransitionData, envelope.d, envelope.op),
-            (data) =>
-              VoiceInboundJsonFrame.DavePrepareTransition(withOptionalSeq({ data }, envelope.seq)),
-          );
-        case VoiceOpcode.DaveExecuteTransition:
-          return Effect.map(
-            decodePayload(DaveExecuteTransitionData, envelope.d, envelope.op),
-            (data) =>
-              VoiceInboundJsonFrame.DaveExecuteTransition(withOptionalSeq({ data }, envelope.seq)),
-          );
-        case VoiceOpcode.DavePrepareEpoch:
-          return Effect.map(decodePayload(DavePrepareEpochData, envelope.d, envelope.op), (data) =>
-            VoiceInboundJsonFrame.DavePrepareEpoch(withOptionalSeq({ data }, envelope.seq)),
-          );
-        default:
-          return Effect.succeed(
-            VoiceInboundJsonFrame.Unknown(withOptionalSeq({ op: envelope.op }, envelope.seq)),
-          );
-      }
-    }),
-  );
+  Effect.gen(function* () {
+    const envelope = yield* decodeEnvelope(raw).pipe(
+      Effect.mapError(
+        (cause) =>
+          new VoiceProtocolError({
+            reason: "Failed to parse Voice Gateway JSON envelope",
+            cause,
+          }),
+      ),
+    );
 
-const encodePayloadToJson = <T, E>(
+    switch (envelope.op) {
+      case VoiceOpcode.Ready: {
+        const data = yield* decodeReadyPayload(envelope.d);
+
+        return VoiceInboundJsonFrame.Ready(withOptionalSeq({ data }, envelope.seq));
+      }
+
+      case VoiceOpcode.SessionDescription: {
+        const data = yield* decodeSessionDescriptionPayload(envelope.d);
+
+        return VoiceInboundJsonFrame.SessionDescription(withOptionalSeq({ data }, envelope.seq));
+      }
+
+      case VoiceOpcode.Speaking: {
+        const data = yield* decodeSpeakingPayload(envelope.d);
+
+        return VoiceInboundJsonFrame.Speaking(withOptionalSeq({ data }, envelope.seq));
+      }
+
+      case VoiceOpcode.HeartbeatAck: {
+        const data = yield* decodeHeartbeatAckPayload(envelope.d);
+
+        return VoiceInboundJsonFrame.HeartbeatAck(withOptionalSeq({ data }, envelope.seq));
+      }
+
+      case VoiceOpcode.Hello: {
+        const data = yield* decodeHelloPayload(envelope.d);
+
+        return VoiceInboundJsonFrame.Hello(withOptionalSeq({ data }, envelope.seq));
+      }
+
+      case VoiceOpcode.Resumed:
+        return VoiceInboundJsonFrame.Resumed(
+          envelope.seq === undefined ? {} : { seq: envelope.seq },
+        );
+
+      case VoiceOpcode.ClientsConnect: {
+        const data = yield* decodeClientsConnectPayload(envelope.d);
+
+        return VoiceInboundJsonFrame.ClientsConnect(withOptionalSeq({ data }, envelope.seq));
+      }
+
+      case VoiceOpcode.ClientDisconnect: {
+        const data = yield* decodeClientDisconnectPayload(envelope.d);
+
+        return VoiceInboundJsonFrame.ClientDisconnect(withOptionalSeq({ data }, envelope.seq));
+      }
+
+      case VoiceOpcode.DavePrepareTransition: {
+        const data = yield* decodeDavePrepareTransitionPayload(envelope.d);
+
+        return VoiceInboundJsonFrame.DavePrepareTransition(withOptionalSeq({ data }, envelope.seq));
+      }
+
+      case VoiceOpcode.DaveExecuteTransition: {
+        const data = yield* decodeDaveExecuteTransitionPayload(envelope.d);
+
+        return VoiceInboundJsonFrame.DaveExecuteTransition(withOptionalSeq({ data }, envelope.seq));
+      }
+
+      case VoiceOpcode.DavePrepareEpoch: {
+        const data = yield* decodeDavePrepareEpochPayload(envelope.d);
+
+        return VoiceInboundJsonFrame.DavePrepareEpoch(withOptionalSeq({ data }, envelope.seq));
+      }
+
+      default:
+        return VoiceInboundJsonFrame.Unknown(withOptionalSeq({ op: envelope.op }, envelope.seq));
+    }
+  });
+
+const makePayloadEncoder = <T, E>(
   schema: Schema.Codec<T, E>,
   opcode: VoiceOpcode,
-  data: T,
-): Effect.Effect<string, VoiceProtocolError> =>
-  Schema.encodeEffect(schema)(data).pipe(
-    Effect.flatMap((encoded) =>
-      Effect.try({
+): ((data: T) => Effect.Effect<string, VoiceProtocolError>) => {
+  const encode = Schema.encodeEffect(schema);
+
+  return (data) =>
+    Effect.gen(function* () {
+      const encoded = yield* encode(data).pipe(
+        Effect.mapError(
+          (cause) =>
+            new VoiceProtocolError({
+              reason: `Failed to encode Voice Gateway payload for opcode ${String(opcode)}`,
+              opcode,
+              cause,
+            }),
+        ),
+      );
+
+      return yield* Effect.try({
         try: () => JSON.stringify({ op: opcode, d: encoded }),
         catch: (cause) =>
           new VoiceProtocolError({
@@ -649,18 +716,30 @@ const encodePayloadToJson = <T, E>(
             opcode,
             cause,
           }),
-      }),
-    ),
-    Effect.mapError((cause) =>
-      cause instanceof VoiceProtocolError
-        ? cause
-        : new VoiceProtocolError({
-            reason: `Failed to encode Voice Gateway payload for opcode ${String(opcode)}`,
-            opcode,
-            cause,
-          }),
-    ),
-  );
+      });
+    });
+};
+
+const encodeIdentifyPayload = makePayloadEncoder(VoiceIdentifyData, VoiceOpcode.Identify);
+
+const encodeSelectProtocolPayload = makePayloadEncoder(
+  VoiceSelectProtocolData,
+  VoiceOpcode.SelectProtocol,
+);
+
+const encodeHeartbeatPayload = makePayloadEncoder(VoiceHeartbeatData, VoiceOpcode.Heartbeat);
+const encodeSpeakingPayload = makePayloadEncoder(VoiceSpeakingData, VoiceOpcode.Speaking);
+const encodeResumePayload = makePayloadEncoder(VoiceResumeData, VoiceOpcode.Resume);
+
+const encodeDaveTransitionReadyPayload = makePayloadEncoder(
+  DaveTransitionReadyData,
+  VoiceOpcode.DaveTransitionReady,
+);
+
+const encodeDaveMlsInvalidCommitWelcomePayload = makePayloadEncoder(
+  DaveMlsInvalidCommitWelcomeData,
+  VoiceOpcode.DaveMlsInvalidCommitWelcome,
+);
 
 /**
  * Encodes a typed {@link VoiceOutboundJsonFrame} into a Voice Gateway v8 JSON string.
@@ -669,20 +748,13 @@ export const encodeVoiceJsonFrame = (
   frame: VoiceOutboundJsonFrame,
 ): Effect.Effect<string, VoiceProtocolError> =>
   VoiceOutboundJsonFrame.$match(frame, {
-    Identify: ({ data }) => encodePayloadToJson(VoiceIdentifyData, VoiceOpcode.Identify, data),
-    SelectProtocol: ({ data }) =>
-      encodePayloadToJson(VoiceSelectProtocolData, VoiceOpcode.SelectProtocol, data),
-    Heartbeat: ({ data }) => encodePayloadToJson(VoiceHeartbeatData, VoiceOpcode.Heartbeat, data),
-    Speaking: ({ data }) => encodePayloadToJson(VoiceSpeakingData, VoiceOpcode.Speaking, data),
-    Resume: ({ data }) => encodePayloadToJson(VoiceResumeData, VoiceOpcode.Resume, data),
-    DaveTransitionReady: ({ data }) =>
-      encodePayloadToJson(DaveTransitionReadyData, VoiceOpcode.DaveTransitionReady, data),
-    DaveMlsInvalidCommitWelcome: ({ data }) =>
-      encodePayloadToJson(
-        DaveMlsInvalidCommitWelcomeData,
-        VoiceOpcode.DaveMlsInvalidCommitWelcome,
-        data,
-      ),
+    Identify: ({ data }) => encodeIdentifyPayload(data),
+    SelectProtocol: ({ data }) => encodeSelectProtocolPayload(data),
+    Heartbeat: ({ data }) => encodeHeartbeatPayload(data),
+    Speaking: ({ data }) => encodeSpeakingPayload(data),
+    Resume: ({ data }) => encodeResumePayload(data),
+    DaveTransitionReady: ({ data }) => encodeDaveTransitionReadyPayload(data),
+    DaveMlsInvalidCommitWelcome: ({ data }) => encodeDaveMlsInvalidCommitWelcomePayload(data),
   });
 
 /**

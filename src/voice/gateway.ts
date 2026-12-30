@@ -19,6 +19,7 @@ import {
   Effect,
   Exit,
   Fiber,
+  HashMap,
   Layer,
   Option,
   Predicate,
@@ -76,49 +77,41 @@ import type { IpDiscoveryResult } from "./ip-discovery";
  * channel.
  */
 export const parseVoiceGatewayUrl = (endpoint: string): Effect.Effect<string, VoiceProtocolError> =>
-  Effect.suspend(() => {
+  Effect.gen(function* () {
     const trimmed = endpoint.trim();
 
     if (trimmed.length === 0) {
-      return Effect.fail(
-        new VoiceProtocolError({
-          reason: "Voice Gateway endpoint must not be empty",
-        }),
-      );
+      return yield* new VoiceProtocolError({
+        reason: "Voice Gateway endpoint must not be empty",
+      });
     }
 
     if (trimmed.includes("://") && !trimmed.startsWith("wss://")) {
-      return Effect.fail(
-        new VoiceProtocolError({
-          reason: `Voice Gateway endpoint must use wss:// (received "${trimmed}")`,
-        }),
-      );
+      return yield* new VoiceProtocolError({
+        reason: `Voice Gateway endpoint must use wss:// (received "${trimmed}")`,
+      });
     }
 
     const normalized = trimmed.startsWith("wss://") ? trimmed : `wss://${trimmed}`;
 
-    return Effect.try({
+    const url = yield* Effect.try({
       try: () => new URL(normalized),
       catch: (cause) =>
         new VoiceProtocolError({
           reason: `Invalid Voice Gateway endpoint "${trimmed}"`,
           cause,
         }),
-    }).pipe(
-      Effect.flatMap((url) => {
-        if (url.protocol !== "wss:" || url.hostname.length === 0) {
-          return Effect.fail(
-            new VoiceProtocolError({
-              reason: `Voice Gateway endpoint must be a valid wss:// URL (received "${trimmed}")`,
-            }),
-          );
-        }
+    });
 
-        url.searchParams.set("v", String(VOICE_GATEWAY_VERSION));
+    if (url.protocol !== "wss:" || url.hostname.length === 0) {
+      return yield* new VoiceProtocolError({
+        reason: `Voice Gateway endpoint must be a valid wss:// URL (received "${trimmed}")`,
+      });
+    }
 
-        return Effect.succeed(url.href);
-      }),
-    );
+    url.searchParams.set("v", String(VOICE_GATEWAY_VERSION));
+
+    return url.href;
   });
 
 /**
@@ -205,6 +198,20 @@ export type VoiceConnectionState = Data.TaggedEnum<{
  * Constructors and matchers for {@link VoiceConnectionState}.
  */
 export const VoiceConnectionState = Data.taggedEnum<VoiceConnectionState>();
+
+type HandshakeMode = Data.TaggedEnum<{
+  Identify: {};
+  Resume: {};
+}>;
+
+const HandshakeMode = Data.taggedEnum<HandshakeMode>();
+
+type HeartbeatState = Data.TaggedEnum<{
+  Idle: {};
+  AwaitingAck: {};
+}>;
+
+const HeartbeatState = Data.taggedEnum<HeartbeatState>();
 
 /**
  * Narrowed `Ready` variant of {@link VoiceConnectionState}.
@@ -345,12 +352,11 @@ export const connectVoiceGatewaySession = (
     const failureDeferred = yield* Deferred.make<never, VoiceSessionFailure>();
     const terminatedDeferred = yield* Deferred.make<void>();
     const udpSocketRef = yield* SubscriptionRef.make<Option.Option<VoiceUdpSocket>>(Option.none());
-    const ssrcToUser = new Map<number, UserId>();
-
+    let ssrcToUser = HashMap.empty<number, UserId>();
     let mediaPhase: SessionMediaPhase = SessionMediaPhase.Unallocated();
     let currentSeq: Option.Option<number> = Option.none();
     let activeWriter: Option.Option<SocketWriter> = Option.none();
-    let shouldResume = false;
+    let handshakeMode: HandshakeMode = HandshakeMode.Identify();
 
     const emitEvent = (event: VoiceGatewayEvent): Effect.Effect<void> =>
       PubSub.publish(eventsPubSub, event).pipe(Effect.asVoid);
@@ -361,9 +367,11 @@ export const connectVoiceGatewaySession = (
       );
 
     const emitDaveStatus = (): Effect.Effect<void> =>
-      dave.status.pipe(
-        Effect.flatMap((status) => emitEvent(VoiceGatewayEvent.DaveStatusChanged({ status }))),
-      );
+      Effect.gen(function* () {
+        const status = yield* dave.status;
+
+        yield* emitEvent(VoiceGatewayEvent.DaveStatusChanged({ status }));
+      });
 
     const closeUdpScope = (): Effect.Effect<void> =>
       Effect.gen(function* () {
@@ -499,7 +507,7 @@ export const connectVoiceGatewaySession = (
                 mediaSessionId: data.mediaSessionId,
               });
 
-        shouldResume = true;
+        handshakeMode = HandshakeMode.Resume();
         yield* setState(readyState);
         yield* Deferred.succeed(readyDeferred, readyState);
       });
@@ -508,9 +516,10 @@ export const connectVoiceGatewaySession = (
       Effect.scoped(
         Effect.gen(function* () {
           yield* setState(
-            shouldResume
-              ? VoiceConnectionState.Resuming({ lastSeq: currentSeq })
-              : VoiceConnectionState.Connecting(),
+            HandshakeMode.$match(handshakeMode, {
+              Resume: () => VoiceConnectionState.Resuming({ lastSeq: currentSeq }),
+              Identify: () => VoiceConnectionState.Connecting(),
+            }),
           );
 
           const url = yield* parseVoiceGatewayUrl(config.endpoint);
@@ -527,18 +536,18 @@ export const connectVoiceGatewaySession = (
           );
 
           const helloDeferred = yield* Deferred.make<number>();
-          let pendingHeartbeatAck = false;
+          let heartbeatState: HeartbeatState = HeartbeatState.Idle();
 
           const sendHeartbeat = (): Effect.Effect<void, VoiceSocketError | VoiceProtocolError> =>
             Effect.gen(function* () {
-              if (pendingHeartbeatAck) {
+              if (HeartbeatState.$is("AwaitingAck")(heartbeatState)) {
                 return yield* new VoiceSocketError({
                   cause: "Voice Gateway heartbeat ACK missed (zombie connection)",
                 });
               }
 
               const now = yield* Clock.currentTimeMillis;
-              pendingHeartbeatAck = true;
+              heartbeatState = HeartbeatState.AwaitingAck();
 
               yield* writeJsonFrame(
                 writer,
@@ -551,77 +560,79 @@ export const connectVoiceGatewaySession = (
             });
 
           const handleJsonFrame = (raw: string): Effect.Effect<void, VoiceSessionFailure> =>
-            decodeVoiceJsonFrame(raw).pipe(
-              Effect.flatMap((frame) => {
-                if ("seq" in frame) {
-                  currentSeq = Option.some(frame.seq);
-                }
+            Effect.gen(function* () {
+              const frame = yield* decodeVoiceJsonFrame(raw);
 
-                return VoiceInboundJsonFrame.$match(frame, {
-                  Hello: ({ data }) =>
-                    Deferred.succeed(helloDeferred, data.heartbeatInterval).pipe(Effect.asVoid),
-                  HeartbeatAck: () =>
-                    Effect.sync(() => {
-                      pendingHeartbeatAck = false;
-                    }),
-                  Ready: ({ data }) => openUdpAndDiscover(writer, data),
-                  SessionDescription: ({ data }) => handleSessionDescription(writer, data),
-                  Resumed: () => Effect.void,
-                  Speaking: ({ data }) =>
-                    Effect.sync(() => {
-                      if (data.userId !== undefined) {
-                        ssrcToUser.set(data.ssrc, data.userId);
-                      }
-                    }).pipe(Effect.andThen(emitEvent(VoiceGatewayEvent.Speaking({ data })))),
-                  ClientsConnect: ({ data }) =>
-                    dave
-                      .onClientsConnect(data.userIds)
-                      .pipe(
-                        Effect.andThen(
-                          emitEvent(VoiceGatewayEvent.ClientsConnect({ userIds: data.userIds })),
-                        ),
-                      ),
-                  ClientDisconnect: ({ data }) =>
-                    Effect.sync(() => {
-                      for (const [ssrc, mappedUserId] of ssrcToUser.entries()) {
-                        if (mappedUserId === data.userId) {
-                          ssrcToUser.delete(ssrc);
-                        }
-                      }
-                    }).pipe(
-                      Effect.andThen(dave.onClientDisconnect(data.userId)),
-                      Effect.andThen(
-                        emitEvent(VoiceGatewayEvent.ClientDisconnect({ userId: data.userId })),
-                      ),
-                    ),
-                  DavePrepareTransition: ({ data }) =>
-                    dave.onPrepareTransition(data).pipe(
-                      Effect.flatMap((actions) => dispatchDaveActions(writer, actions)),
-                      Effect.andThen(emitDaveStatus()),
-                    ),
-                  DaveExecuteTransition: ({ data }) =>
-                    dave.onExecuteTransition(data).pipe(Effect.andThen(emitDaveStatus())),
-                  DavePrepareEpoch: ({ data }) =>
-                    dave.onPrepareEpoch(data).pipe(
-                      Effect.flatMap((actions) => dispatchDaveActions(writer, actions)),
-                      Effect.andThen(emitDaveStatus()),
-                    ),
-                  Unknown: () => Effect.void,
-                });
-              }),
-            );
+              if ("seq" in frame) {
+                currentSeq = Option.some(frame.seq);
+              }
+
+              yield* VoiceInboundJsonFrame.$match(frame, {
+                Hello: ({ data }) =>
+                  Deferred.succeed(helloDeferred, data.heartbeatInterval).pipe(Effect.asVoid),
+                HeartbeatAck: () =>
+                  Effect.sync(() => {
+                    heartbeatState = HeartbeatState.Idle();
+                  }),
+                Ready: ({ data }) => openUdpAndDiscover(writer, data),
+                SessionDescription: ({ data }) => handleSessionDescription(writer, data),
+                Resumed: () => Effect.void,
+                Speaking: ({ data }) =>
+                  Effect.gen(function* () {
+                    if (data.userId !== undefined) {
+                      ssrcToUser = HashMap.set(ssrcToUser, data.ssrc, data.userId);
+                    }
+
+                    yield* emitEvent(VoiceGatewayEvent.Speaking({ data }));
+                  }),
+                ClientsConnect: ({ data }) =>
+                  Effect.gen(function* () {
+                    yield* dave.onClientsConnect(data.userIds);
+                    yield* emitEvent(VoiceGatewayEvent.ClientsConnect({ userIds: data.userIds }));
+                  }),
+                ClientDisconnect: ({ data }) =>
+                  Effect.gen(function* () {
+                    ssrcToUser = HashMap.filter(
+                      ssrcToUser,
+                      (mappedUserId) => mappedUserId !== data.userId,
+                    );
+                    yield* dave.onClientDisconnect(data.userId);
+                    yield* emitEvent(VoiceGatewayEvent.ClientDisconnect({ userId: data.userId }));
+                  }),
+                DavePrepareTransition: ({ data }) =>
+                  Effect.gen(function* () {
+                    const actions = yield* dave.onPrepareTransition(data);
+
+                    yield* dispatchDaveActions(writer, actions);
+                    yield* emitDaveStatus();
+                  }),
+                DaveExecuteTransition: ({ data }) =>
+                  Effect.gen(function* () {
+                    yield* dave.onExecuteTransition(data);
+                    yield* emitDaveStatus();
+                  }),
+                DavePrepareEpoch: ({ data }) =>
+                  Effect.gen(function* () {
+                    const actions = yield* dave.onPrepareEpoch(data);
+
+                    yield* dispatchDaveActions(writer, actions);
+                    yield* emitDaveStatus();
+                  }),
+                Unknown: () => Effect.void,
+              });
+            });
 
           const handleBinaryFrame = (bytes: Uint8Array): Effect.Effect<void, VoiceSessionFailure> =>
-            decodeVoiceBinaryFrame(bytes).pipe(
-              Effect.flatMap((frame) => {
-                currentSeq = Option.some(frame.seq);
+            Effect.gen(function* () {
+              const frame = yield* decodeVoiceBinaryFrame(bytes);
 
-                return dave.onBinaryFrame(frame).pipe(
-                  Effect.flatMap((actions) => dispatchDaveActions(writer, actions)),
-                  Effect.andThen(emitDaveStatus()),
-                );
-              }),
-            );
+              currentSeq = Option.some(frame.seq);
+
+              const actions = yield* dave.onBinaryFrame(frame);
+
+              yield* dispatchDaveActions(writer, actions);
+              yield* emitDaveStatus();
+            });
 
           const readLoop = Effect.gen(function* () {
             while (true) {
@@ -650,39 +661,42 @@ export const connectVoiceGatewaySession = (
               });
             }
 
-            if (shouldResume) {
-              yield* writeJsonFrame(
-                writer,
-                VoiceOutboundJsonFrame.Resume({
-                  data: Option.isSome(currentSeq)
-                    ? {
+            yield* HandshakeMode.$match(handshakeMode, {
+              Resume: () =>
+                writeJsonFrame(
+                  writer,
+                  VoiceOutboundJsonFrame.Resume({
+                    data: Option.isSome(currentSeq)
+                      ? {
+                          serverId: config.serverId,
+                          sessionId: config.sessionId,
+                          token: config.token,
+                          seqAck: currentSeq.value,
+                        }
+                      : {
+                          serverId: config.serverId,
+                          sessionId: config.sessionId,
+                          token: config.token,
+                        },
+                  }),
+                ),
+              Identify: () =>
+                Effect.gen(function* () {
+                  yield* setState(VoiceConnectionState.Identifying());
+                  yield* writeJsonFrame(
+                    writer,
+                    VoiceOutboundJsonFrame.Identify({
+                      data: {
                         serverId: config.serverId,
+                        userId: config.userId,
                         sessionId: config.sessionId,
                         token: config.token,
-                        seqAck: currentSeq.value,
-                      }
-                    : {
-                        serverId: config.serverId,
-                        sessionId: config.sessionId,
-                        token: config.token,
+                        maxDaveProtocolVersion: daveEngine.maxProtocolVersion,
                       },
+                    }),
+                  );
                 }),
-              );
-            } else {
-              yield* setState(VoiceConnectionState.Identifying());
-              yield* writeJsonFrame(
-                writer,
-                VoiceOutboundJsonFrame.Identify({
-                  data: {
-                    serverId: config.serverId,
-                    userId: config.userId,
-                    sessionId: config.sessionId,
-                    token: config.token,
-                    maxDaveProtocolVersion: daveEngine.maxProtocolVersion,
-                  },
-                }),
-              );
-            }
+            });
 
             const intervalMillis = maybeInterval.value;
 
@@ -748,7 +762,7 @@ export const connectVoiceGatewaySession = (
               closeUdpScope().pipe(
                 Effect.andThen(
                   Effect.sync(() => {
-                    shouldResume = false;
+                    handshakeMode = HandshakeMode.Identify();
                     currentSeq = Option.none();
                   }),
                 ),
@@ -820,7 +834,7 @@ export const connectVoiceGatewaySession = (
       udpSocket: SubscriptionRef.get(udpSocketRef),
       udpSocketChanges: SubscriptionRef.changes(udpSocketRef),
       lastSeq: Effect.sync(() => currentSeq),
-      resolveUserId: (ssrc) => Effect.sync(() => Option.fromNullishOr(ssrcToUser.get(ssrc))),
+      resolveUserId: (ssrc) => Effect.sync(() => HashMap.get(ssrcToUser, ssrc)),
       setSpeaking,
       awaitReady: Deferred.await(readyDeferred),
       awaitFailure: Deferred.await(failureDeferred),

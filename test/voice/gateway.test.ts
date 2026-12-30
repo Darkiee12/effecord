@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Effect, Layer, Option, Predicate, Queue, Redacted, Result, Stream } from "effect";
+import { Effect, Layer, Option, Predicate, Queue, Redacted, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { VoiceServerToken } from "#model/gateway/event-payloads";
 import { GuildId } from "#model/guild/id";
@@ -285,7 +285,7 @@ describe("VoiceGatewaySession state machine", () => {
           token: VoiceServerToken.make(Redacted.make("bad-token")),
         });
 
-        return yield* Effect.result(session.awaitFailure);
+        return yield* Effect.flip(session.awaitFailure);
       }),
     ).pipe(
       Effect.provide(
@@ -293,13 +293,9 @@ describe("VoiceGatewaySession state machine", () => {
       ),
     );
 
-    const result = await Effect.runPromise(program);
+    const failure = await Effect.runPromise(program);
 
-    expect(Result.isFailure(result)).toBe(true);
-
-    if (Result.isFailure(result)) {
-      expect(result.failure._tag).toBe("VoiceFatalCloseError");
-    }
+    expect(Predicate.isTagged(failure, "VoiceFatalCloseError")).toBe(true);
   });
 
   test("closes UDP scope immediately on Disconnected close code 4014", async () => {
@@ -375,7 +371,7 @@ describe("VoiceGatewaySession state machine", () => {
 
     const result = await Effect.runPromise(program);
 
-    expect(result.finalState._tag).toBe("Disconnected");
+    expect(VoiceConnectionState.$is("Disconnected")(result.finalState)).toBe(true);
     expect(result.hasUdp).toBe(false);
     expect(result.closedBeforeScopeExit).toBe(true);
   });
@@ -584,7 +580,7 @@ describe("VoiceGatewaySession state machine", () => {
 
         yield* Effect.sleep("15 millis");
 
-        return yield* Effect.result(session.setSpeaking(SpeakingFlag.Microphone, 0));
+        return yield* Effect.flip(session.setSpeaking(SpeakingFlag.Microphone, 0));
       }),
     ).pipe(
       Effect.provide(
@@ -592,13 +588,9 @@ describe("VoiceGatewaySession state machine", () => {
       ),
     );
 
-    const result = await Effect.runPromise(program);
+    const failure = await Effect.runPromise(program);
 
-    expect(Result.isFailure(result)).toBe(true);
-
-    if (Result.isFailure(result)) {
-      expect(result.failure._tag).toBe("VoiceProtocolError");
-    }
+    expect(Predicate.isTagged(failure, "VoiceProtocolError")).toBe(true);
   });
 
   test("eagerly tracks SSRC-to-UserId mappings from Speaking/ClientDisconnect and resolves awaitTerminated level-triggered", async () => {
