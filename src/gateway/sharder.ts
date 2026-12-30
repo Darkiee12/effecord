@@ -9,7 +9,7 @@
  * @see https://discord.com/developers/docs/events/gateway#sharding
  * @module
  */
-import { Context, Effect, Layer, Option, PubSub, Schema, Semaphore, Stream } from "effect";
+import { Context, Effect, Layer, Option, Predicate, PubSub, Schema, Stream } from "effect";
 
 import { DiscordConfig } from "#config";
 import type { ChannelId } from "#model/channel";
@@ -60,23 +60,19 @@ const makeEventBus = Effect.gen(function* () {
     Effect.all([PubSub.shutdown(dispatches), PubSub.shutdown(live)], { discard: true }),
   );
 
-  const publishLock = yield* Semaphore.make(1);
   let index = 0;
 
   const publish = (shardId: number, event: GatewayEvent) =>
-    publishLock.withPermit(
-      Effect.suspend(() => PubSub.publish(dispatches, { index: index++, shardId, event })).pipe(
-        Effect.andThen(PubSub.publish(live, event)),
-        Effect.asVoid,
-        Effect.uninterruptible,
-      ),
-    );
+    Effect.sync(() => {
+      PubSub.publishUnsafe(dispatches, { index: index++, shardId, event });
+      PubSub.publishUnsafe(live, event);
+    });
 
   const dispatchStream = Stream.fromPubSub(dispatches);
   const events = Stream.fromPubSub(live);
 
   const fromEvent = <Tag extends EventTag>(tag: Tag) =>
-    events.pipe(Stream.filter((event): event is EventOf<Tag> => event._tag === tag));
+    events.pipe(Stream.filter((event): event is EventOf<Tag> => Predicate.isTagged(event, tag)));
 
   const handleEvent = <Tag extends EventTag, A, E, R>(
     tag: Tag,

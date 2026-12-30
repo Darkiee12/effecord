@@ -66,7 +66,7 @@ import {
   Result,
   Schema,
   SchemaIssue,
-  Struct,
+  SchemaParser,
 } from "effect";
 
 import type { ChannelId } from "#model/channel";
@@ -220,11 +220,61 @@ const runComponentValidation = <A>(
   return Result.fail(new ComponentValidationError({ reason }));
 };
 
+const makeComponentValidator = <
+  S extends Schema.Top & {
+    readonly makeEffect: (input: S["Type"]) => Effect.Effect<S["Type"], SchemaIssue.Issue>;
+  },
+>(
+  schema: S,
+): ((input: S["Type"]) => Result.Result<S["Type"], ComponentValidationError>) => {
+  const makeSync = SchemaParser.make(schema);
+
+  return (input) => {
+    try {
+      return Result.succeed(makeSync(input));
+    } catch {
+      return runComponentValidation(schema.makeEffect(input));
+    }
+  };
+};
+
 const MessageComponentsSchema = Schema.Array(MessageComponent);
 
 const AccentColorSchema = Schema.NullOr(
   Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 0xffffff })),
 );
+
+const validateMessageComponentSync = makeComponentValidator(MessageComponent);
+const validateModalComponentSync = makeComponentValidator(ModalComponent);
+const validateMessageComponentsSync = makeComponentValidator(MessageComponentsSchema);
+const validateAccentColorSync = makeComponentValidator(AccentColorSchema);
+const validateInteractiveButtonSync = makeComponentValidator(InteractiveButtonComponent);
+const validateLinkButtonSync = makeComponentValidator(LinkButtonComponent);
+
+const validateInteractiveMenuActionItemSync = makeComponentValidator(
+  InteractiveMenuActionItemComponent,
+);
+
+const validateLinkMenuActionItemSync = makeComponentValidator(LinkMenuActionItemComponent);
+const validateOverflowMenuGroupSync = makeComponentValidator(OverflowMenuGroup);
+const validateOverflowMenuSync = makeComponentValidator(OverflowMenuComponent);
+const validateStringSelectSync = makeComponentValidator(StringSelectComponent);
+const validateUserSelectSync = makeComponentValidator(UserSelectComponent);
+const validateRoleSelectSync = makeComponentValidator(RoleSelectComponent);
+const validateMentionableSelectSync = makeComponentValidator(MentionableSelectComponent);
+const validateChannelSelectSync = makeComponentValidator(ChannelSelectComponent);
+const validateActionRowSync = makeComponentValidator(ActionRowComponent);
+const validateTextInputSync = makeComponentValidator(TextInputComponent);
+const validateFileUploadSync = makeComponentValidator(FileUploadComponent);
+const validateRadioGroupSync = makeComponentValidator(RadioGroupComponent);
+const validateCheckboxGroupSync = makeComponentValidator(CheckboxGroupComponent);
+const validateCheckboxSync = makeComponentValidator(CheckboxComponent);
+const validateColorPickerSync = makeComponentValidator(ColorPickerComponent);
+const validateSectionSync = makeComponentValidator(SectionComponent);
+const validateMediaGallerySync = makeComponentValidator(MediaGalleryComponent);
+const validateContainerSync = makeComponentValidator(ContainerComponent);
+const validateCollapsibleItemSync = makeComponentValidator(CollapsibleItem);
+const validateCollapsibleSync = makeComponentValidator(CollapsibleComponent);
 
 /**
  * Non-throwing validator for a single Discord message component tree.
@@ -235,15 +285,14 @@ const AccentColorSchema = Schema.NullOr(
 export const validateMessageComponent = (
   component: MessageComponent,
 ): Result.Result<MessageComponent, ComponentValidationError> =>
-  runComponentValidation(MessageComponent.makeEffect(component));
+  validateMessageComponentSync(component);
 
 /**
  * Validate a modal component (label, text display, or label child).
  */
 export const validateModalComponent = (
   component: ModalComponent,
-): Result.Result<ModalComponent, ComponentValidationError> =>
-  runComponentValidation(ModalComponent.makeEffect(component));
+): Result.Result<ModalComponent, ComponentValidationError> => validateModalComponentSync(component);
 
 /**
  * Non-throwing validator for a top-level message `components` array, enforcing
@@ -255,7 +304,7 @@ export const validateModalComponent = (
 export const validateMessageComponents = (
   components: ReadonlyArray<MessageComponent>,
 ): Result.Result<ReadonlyArray<MessageComponent>, ComponentValidationError> =>
-  runComponentValidation(MessageComponentsSchema.makeEffect(components));
+  validateMessageComponentsSync(components);
 
 /**
  * Accepted emoji input for buttons and select options: a unicode string or a {@link PartialComponentEmoji}.
@@ -270,10 +319,7 @@ const withNormalizedEmoji = <T extends { readonly emoji?: PartialComponentEmojiI
 ): Omit<T, "emoji"> & { readonly emoji?: PartialComponentEmoji } => {
   const { emoji, ...rest } = options;
 
-  return Option.match(Option.fromUndefinedOr(emoji), {
-    onNone: () => rest,
-    onSome: (resolvedEmoji) => ({ ...rest, emoji: normalizeEmoji(resolvedEmoji) }),
-  });
+  return emoji === undefined ? rest : { ...rest, emoji: normalizeEmoji(emoji) };
 };
 
 /**
@@ -358,14 +404,12 @@ const makeInteractiveButton = (
   const { customId, ...rest } = options;
 
   return Result.getOrThrow(
-    runComponentValidation(
-      InteractiveButtonComponent.makeEffect({
-        type: ComponentType.enums.Button,
-        style,
-        customId,
-        ...withNormalizedEmoji(rest),
-      }),
-    ),
+    validateInteractiveButtonSync({
+      type: ComponentType.enums.Button,
+      style,
+      customId,
+      ...withNormalizedEmoji(rest),
+    }),
   );
 };
 
@@ -391,15 +435,12 @@ const makeInteractiveButton = (
  */
 export const button = (options: ButtonConstructorOptions): ButtonComponent =>
   ButtonConstructorOptions.$match(options, {
-    Primary: (opts) =>
-      makeInteractiveButton(ButtonStyle.enums.Primary, Struct.omit(opts, ["_tag"])),
-    Secondary: (opts) =>
-      makeInteractiveButton(ButtonStyle.enums.Secondary, Struct.omit(opts, ["_tag"])),
-    Success: (opts) =>
-      makeInteractiveButton(ButtonStyle.enums.Success, Struct.omit(opts, ["_tag"])),
-    Danger: (opts) => makeInteractiveButton(ButtonStyle.enums.Danger, Struct.omit(opts, ["_tag"])),
-    Link: (opts) => linkButton(Struct.omit(opts, ["_tag"])),
-    Premium: (opts) => premiumButton(Struct.omit(opts, ["_tag"])),
+    Primary: ({ _tag: _t, ...opts }) => makeInteractiveButton(ButtonStyle.enums.Primary, opts),
+    Secondary: ({ _tag: _t, ...opts }) => makeInteractiveButton(ButtonStyle.enums.Secondary, opts),
+    Success: ({ _tag: _t, ...opts }) => makeInteractiveButton(ButtonStyle.enums.Success, opts),
+    Danger: ({ _tag: _t, ...opts }) => makeInteractiveButton(ButtonStyle.enums.Danger, opts),
+    Link: ({ _tag: _t, ...opts }) => linkButton(opts),
+    Premium: ({ _tag: _t, ...opts }) => premiumButton(opts),
   });
 
 /**
@@ -433,14 +474,12 @@ export const linkButton = (options: LinkButtonOptions): LinkButtonComponent => {
   const { url, ...rest } = options;
 
   return Result.getOrThrow(
-    runComponentValidation(
-      LinkButtonComponent.makeEffect({
-        type: ComponentType.enums.Button,
-        style: ButtonStyle.enums.Link,
-        url,
-        ...withNormalizedEmoji(rest),
-      }),
-    ),
+    validateLinkButtonSync({
+      type: ComponentType.enums.Button,
+      style: ButtonStyle.enums.Link,
+      url,
+      ...withNormalizedEmoji(rest),
+    }),
   );
 };
 
@@ -495,14 +534,12 @@ const makeInteractiveMenuActionItemOf = (
 ): Result.Result<InteractiveMenuActionItemComponent, ComponentValidationError> => {
   const { customId, ...rest } = options;
 
-  return runComponentValidation(
-    InteractiveMenuActionItemComponent.makeEffect({
-      type: ComponentType.enums.MenuActionItem,
-      style,
-      customId,
-      ...withNormalizedEmoji(rest),
-    }),
-  );
+  return validateInteractiveMenuActionItemSync({
+    type: ComponentType.enums.MenuActionItem,
+    style,
+    customId,
+    ...withNormalizedEmoji(rest),
+  });
 };
 
 /**
@@ -529,14 +566,12 @@ export const linkMenuActionItemOf = (
 ): Result.Result<LinkMenuActionItemComponent, ComponentValidationError> => {
   const { url, ...rest } = options;
 
-  return runComponentValidation(
-    LinkMenuActionItemComponent.makeEffect({
-      type: ComponentType.enums.MenuActionItem,
-      style: MenuActionItemStyle.enums.Link,
-      url,
-      ...withNormalizedEmoji(rest),
-    }),
-  );
+  return validateLinkMenuActionItemSync({
+    type: ComponentType.enums.MenuActionItem,
+    style: MenuActionItemStyle.enums.Link,
+    url,
+    ...withNormalizedEmoji(rest),
+  });
 };
 
 /**
@@ -546,9 +581,9 @@ export const menuActionItemOf = (
   options: MenuActionItemConstructorOptions,
 ): Result.Result<MenuActionItemComponent, ComponentValidationError> =>
   MenuActionItemConstructorOptions.$match(options, {
-    Default: (item) => defaultMenuActionItemOf(Struct.omit(item, ["_tag"])),
-    Danger: (item) => dangerMenuActionItemOf(Struct.omit(item, ["_tag"])),
-    Link: (item) => linkMenuActionItemOf(Struct.omit(item, ["_tag"])),
+    Default: ({ _tag: _t, ...item }) => defaultMenuActionItemOf(item),
+    Danger: ({ _tag: _t, ...item }) => dangerMenuActionItemOf(item),
+    Link: ({ _tag: _t, ...item }) => linkMenuActionItemOf(item),
   });
 
 /**
@@ -615,7 +650,7 @@ export interface BoundedOverflowMenuGroupOptions<
 export const overflowMenuGroupOf = (
   options: OverflowMenuGroupOptions,
 ): Result.Result<OverflowMenuGroup, ComponentValidationError> =>
-  runComponentValidation(OverflowMenuGroup.makeEffect(options));
+  validateOverflowMenuGroupSync(options);
 
 /**
  * Build an {@link OverflowMenuGroup} with 1 to 8 Menu Action Items (enforced at compile time).
@@ -661,12 +696,10 @@ export interface BoundedOverflowMenuOptions<Groups extends ReadonlyArray<Overflo
 export const overflowMenuOf = (
   options: OverflowMenuOptions,
 ): Result.Result<OverflowMenuComponent, ComponentValidationError> =>
-  runComponentValidation(
-    OverflowMenuComponent.makeEffect({
-      type: ComponentType.enums.OverflowMenu,
-      ...options,
-    }),
-  );
+  validateOverflowMenuSync({
+    type: ComponentType.enums.OverflowMenu,
+    ...options,
+  });
 
 /**
  * Build a Components V2 `OverflowMenu` (`type: 25`) with 1 to 8 groups and at most 8 total
@@ -809,12 +842,10 @@ export interface ChannelSelectOptions extends EntitySelectOptions {
 export const stringSelectOf = (
   options: StringSelectOptions,
 ): Result.Result<StringSelectComponent, ComponentValidationError> =>
-  runComponentValidation(
-    StringSelectComponent.makeEffect({
-      type: ComponentType.enums.StringSelect,
-      ...options,
-    }),
-  );
+  validateStringSelectSync({
+    type: ComponentType.enums.StringSelect,
+    ...options,
+  });
 
 /**
  * Build a String Select menu with 1 to 25 options (enforced at compile time).
@@ -856,12 +887,10 @@ export const stringSelect = <const Options extends ReadonlyArray<SelectOption>>(
  */
 export const userSelect = (options: EntitySelectOptions): UserSelectComponent =>
   Result.getOrThrow(
-    runComponentValidation(
-      UserSelectComponent.makeEffect({
-        type: ComponentType.enums.UserSelect,
-        ...options,
-      }),
-    ),
+    validateUserSelectSync({
+      type: ComponentType.enums.UserSelect,
+      ...options,
+    }),
   );
 
 /**
@@ -871,12 +900,10 @@ export const userSelect = (options: EntitySelectOptions): UserSelectComponent =>
  */
 export const roleSelect = (options: EntitySelectOptions): RoleSelectComponent =>
   Result.getOrThrow(
-    runComponentValidation(
-      RoleSelectComponent.makeEffect({
-        type: ComponentType.enums.RoleSelect,
-        ...options,
-      }),
-    ),
+    validateRoleSelectSync({
+      type: ComponentType.enums.RoleSelect,
+      ...options,
+    }),
   );
 
 /**
@@ -886,12 +913,10 @@ export const roleSelect = (options: EntitySelectOptions): RoleSelectComponent =>
  */
 export const mentionableSelect = (options: EntitySelectOptions): MentionableSelectComponent =>
   Result.getOrThrow(
-    runComponentValidation(
-      MentionableSelectComponent.makeEffect({
-        type: ComponentType.enums.MentionableSelect,
-        ...options,
-      }),
-    ),
+    validateMentionableSelectSync({
+      type: ComponentType.enums.MentionableSelect,
+      ...options,
+    }),
   );
 
 /**
@@ -902,12 +927,10 @@ export const mentionableSelect = (options: EntitySelectOptions): MentionableSele
  */
 export const channelSelect = (options: ChannelSelectOptions): ChannelSelectComponent =>
   Result.getOrThrow(
-    runComponentValidation(
-      ChannelSelectComponent.makeEffect({
-        type: ComponentType.enums.ChannelSelect,
-        ...options,
-      }),
-    ),
+    validateChannelSelectSync({
+      type: ComponentType.enums.ChannelSelect,
+      ...options,
+    }),
   );
 
 /**
@@ -963,7 +986,7 @@ const buildActionRowResult = (
     onSome: (id) => ({ type: ComponentType.enums.ActionRow, components: options.components, id }),
   });
 
-  return runComponentValidation(ActionRowComponent.makeEffect(row));
+  return validateActionRowSync(row);
 };
 
 /**
@@ -1052,13 +1075,11 @@ export const textInput = (options: TextInputOptions): TextInputComponent => {
   const { style, ...rest } = options;
 
   return Result.getOrThrow(
-    runComponentValidation(
-      TextInputComponent.makeEffect({
-        type: ComponentType.enums.TextInput,
-        style: Option.getOrElse(Option.fromUndefinedOr(style), () => TextInputStyle.enums.Short),
-        ...rest,
-      }),
-    ),
+    validateTextInputSync({
+      type: ComponentType.enums.TextInput,
+      style: Option.getOrElse(Option.fromUndefinedOr(style), () => TextInputStyle.enums.Short),
+      ...rest,
+    }),
   );
 };
 
@@ -1107,12 +1128,10 @@ export interface BoundedFileUploadOptions<FileTypes extends ReadonlyArray<string
 export const fileUploadOf = (
   options: FileUploadOptions,
 ): Result.Result<FileUploadComponent, ComponentValidationError> =>
-  runComponentValidation(
-    FileUploadComponent.makeEffect({
-      type: ComponentType.enums.FileUpload,
-      ...options,
-    }),
-  );
+  validateFileUploadSync({
+    type: ComponentType.enums.FileUpload,
+    ...options,
+  });
 
 /**
  * Build a modal File Upload component with 0 to 10 `fileTypes` (enforced at compile time).
@@ -1194,12 +1213,10 @@ export interface BoundedRadioGroupOptions<Options extends ReadonlyArray<RadioGro
 export const radioGroupOf = (
   options: RadioGroupOptions,
 ): Result.Result<RadioGroupComponent, ComponentValidationError> =>
-  runComponentValidation(
-    RadioGroupComponent.makeEffect({
-      type: ComponentType.enums.RadioGroup,
-      ...options,
-    }),
-  );
+  validateRadioGroupSync({
+    type: ComponentType.enums.RadioGroup,
+    ...options,
+  });
 
 /**
  * Build a modal Radio Group component with 2 to 10 options (enforced at compile time).
@@ -1250,12 +1267,10 @@ export interface BoundedCheckboxGroupOptions<Options extends ReadonlyArray<Check
 export const checkboxGroupOf = (
   options: CheckboxGroupOptions,
 ): Result.Result<CheckboxGroupComponent, ComponentValidationError> =>
-  runComponentValidation(
-    CheckboxGroupComponent.makeEffect({
-      type: ComponentType.enums.CheckboxGroup,
-      ...options,
-    }),
-  );
+  validateCheckboxGroupSync({
+    type: ComponentType.enums.CheckboxGroup,
+    ...options,
+  });
 
 /**
  * Build a modal Checkbox Group component with 1 to 10 options (enforced at compile time).
@@ -1292,12 +1307,10 @@ export interface CheckboxOptions {
  */
 export const checkbox = (options: CheckboxOptions): CheckboxComponent =>
   Result.getOrThrow(
-    runComponentValidation(
-      CheckboxComponent.makeEffect({
-        type: ComponentType.enums.Checkbox,
-        ...options,
-      }),
-    ),
+    validateCheckboxSync({
+      type: ComponentType.enums.Checkbox,
+      ...options,
+    }),
   );
 
 /**
@@ -1329,12 +1342,10 @@ export interface BoundedColorPickerOptions<DefaultColor extends number> {
 export const colorPickerOf = (
   options: ColorPickerOptions,
 ): Result.Result<ColorPickerComponent, ComponentValidationError> =>
-  runComponentValidation(
-    ColorPickerComponent.makeEffect({
-      type: ComponentType.enums.ColorPicker,
-      ...options,
-    }),
-  );
+  validateColorPickerSync({
+    type: ComponentType.enums.ColorPicker,
+    ...options,
+  });
 
 /**
  * Build a modal Color Picker component (`ComponentType.ColorPicker`, type `28`) for use inside
@@ -1530,22 +1541,20 @@ const buildSectionResult = (
     Option.fromUndefinedOr(value.id),
   );
 
-  return runComponentValidation(
-    SectionComponent.makeEffect(
-      Option.match(idOpt, {
-        onNone: () => ({
-          type: ComponentType.enums.Section,
-          components: Arr.map(texts, toTextDisplay),
-          accessory,
-        }),
-        onSome: (id) => ({
-          type: ComponentType.enums.Section,
-          components: Arr.map(texts, toTextDisplay),
-          accessory,
-          id,
-        }),
+  return validateSectionSync(
+    Option.match(idOpt, {
+      onNone: () => ({
+        type: ComponentType.enums.Section,
+        components: Arr.map(texts, toTextDisplay),
+        accessory,
       }),
-    ),
+      onSome: (id) => ({
+        type: ComponentType.enums.Section,
+        components: Arr.map(texts, toTextDisplay),
+        accessory,
+        id,
+      }),
+    }),
   );
 };
 
@@ -1653,20 +1662,18 @@ export interface BoundedMediaGalleryOptions<Items extends ReadonlyArray<MediaGal
 const buildMediaGalleryResult = (
   options: MediaGalleryOptions,
 ): Result.Result<MediaGalleryComponent, ComponentValidationError> =>
-  runComponentValidation(
-    MediaGalleryComponent.makeEffect(
-      Option.match(Option.fromUndefinedOr(options.id), {
-        onNone: () => ({
-          type: ComponentType.enums.MediaGallery,
-          items: Arr.map(options.items, toGalleryItem),
-        }),
-        onSome: (id) => ({
-          type: ComponentType.enums.MediaGallery,
-          items: Arr.map(options.items, toGalleryItem),
-          id,
-        }),
+  validateMediaGallerySync(
+    Option.match(Option.fromUndefinedOr(options.id), {
+      onNone: () => ({
+        type: ComponentType.enums.MediaGallery,
+        items: Arr.map(options.items, toGalleryItem),
       }),
-    ),
+      onSome: (id) => ({
+        type: ComponentType.enums.MediaGallery,
+        items: Arr.map(options.items, toGalleryItem),
+        id,
+      }),
+    }),
   );
 
 /**
@@ -1817,12 +1824,10 @@ export interface BoundedContainerObjectOptions<
 const buildContainerResult = (
   options: ContainerObjectOptions,
 ): Result.Result<ContainerComponent, ComponentValidationError> =>
-  runComponentValidation(
-    ContainerComponent.makeEffect({
-      type: ComponentType.enums.Container,
-      ...options,
-    }),
-  );
+  validateContainerSync({
+    type: ComponentType.enums.Container,
+    ...options,
+  });
 
 /**
  * Build a Components V2 `Container` grouping child layout components with an optional
@@ -1894,8 +1899,7 @@ type AssertCollapsibleItemChildrenBrand<
  */
 export const collapsibleItemOf = (
   options: CollapsibleItemOptions,
-): Result.Result<CollapsibleItem, ComponentValidationError> =>
-  runComponentValidation(CollapsibleItem.makeEffect(options));
+): Result.Result<CollapsibleItem, ComponentValidationError> => validateCollapsibleItemSync(options);
 
 /**
  * Build a {@link CollapsibleItem} with a plain-text `label` (1–100 chars), optional
@@ -1933,12 +1937,10 @@ export interface BoundedCollapsibleOptions<Items extends ReadonlyArray<Collapsib
 export const collapsibleOf = (
   options: CollapsibleOptions,
 ): Result.Result<CollapsibleComponent, ComponentValidationError> =>
-  runComponentValidation(
-    CollapsibleComponent.makeEffect({
-      type: ComponentType.enums.Collapsible,
-      ...options,
-    }),
-  );
+  validateCollapsibleSync({
+    type: ComponentType.enums.Collapsible,
+    ...options,
+  });
 
 /**
  * Build a Components V2 `Collapsible` (`type: 24`) with 1 to 10 expandable items (enforced at
@@ -1986,13 +1988,13 @@ export const withSpoiler = (value = true) => setField("spoiler", value);
 /**
  * Pipeable: return a copy of a container with its 24-bit accent color set (`0..0xffffff` or `null`).
  */
-export const withAccentColor =
-  <AccentColor extends number | null>(color: AccentColor & ValidAccentColor<AccentColor>) =>
-  <C extends { readonly accentColor?: number | null }>(component: C): C => {
-    Result.getOrThrow(runComponentValidation(AccentColorSchema.makeEffect(color)));
+export const withAccentColor = <AccentColor extends number | null>(
+  color: AccentColor & ValidAccentColor<AccentColor>,
+) => {
+  Result.getOrThrow(validateAccentColorSync(color));
 
-    return setField<"accentColor", number | null>("accentColor", color)(component);
-  };
+  return setField<"accentColor", number | null>("accentColor", color);
+};
 
 /**
  * Pipeable: return a copy of a separator with `divider` set.
@@ -2056,7 +2058,7 @@ const appendRowComponentsResult = (
 ): Result.Result<ActionRowComponent, ComponentValidationError> => {
   const next = [...row.components, ...children];
 
-  return runComponentValidation(ActionRowComponent.makeEffect({ ...row, components: next }));
+  return validateActionRowSync({ ...row, components: next });
 };
 
 /**
@@ -2095,7 +2097,7 @@ const appendSectionTextsResult = (
 ): Result.Result<SectionComponent, ComponentValidationError> => {
   const next = [...parent.components, ...Arr.map(texts, toTextDisplay)];
 
-  return runComponentValidation(SectionComponent.makeEffect({ ...parent, components: next }));
+  return validateSectionSync({ ...parent, components: next });
 };
 
 /**
@@ -2134,7 +2136,7 @@ const appendMediaItemsResult = (
 ): Result.Result<MediaGalleryComponent, ComponentValidationError> => {
   const next = [...gallery.items, ...Arr.map(items, toGalleryItem)];
 
-  return runComponentValidation(MediaGalleryComponent.makeEffect({ ...gallery, items: next }));
+  return validateMediaGallerySync({ ...gallery, items: next });
 };
 
 /**
@@ -2175,7 +2177,7 @@ const appendSelectOptionsResult = (
 ): Result.Result<StringSelectComponent, ComponentValidationError> => {
   const next = [...select.options, ...options];
 
-  return runComponentValidation(StringSelectComponent.makeEffect({ ...select, options: next }));
+  return validateStringSelectSync({ ...select, options: next });
 };
 
 /**
@@ -2232,7 +2234,7 @@ export const buildModalComponent = (component: ModalComponent): ModalComponent =
  * Narrow helper: the optional description of a thumbnail or gallery item.
  */
 export const descriptionOf = (item: ThumbnailComponent | MediaGalleryItem): Option.Option<string> =>
-  Option.flatMap(Option.fromUndefinedOr(item.description), Option.fromNullishOr);
+  Option.fromNullishOr(item.description);
 
 /**
  * Consolidated namespace grouping all V1 and V2 component constructors, non-throwing `*Of`

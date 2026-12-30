@@ -362,80 +362,78 @@ const makeCache = Effect.gen(function* () {
     }
   };
 
-  const invalidate = (event: GatewayEvent) => {
-    Match.value(event).pipe(
-      Match.tags({
-        Ready: ({ data }) => {
-          guildReads.invalidateAll();
-          channelReads.invalidateAll();
-          roleReads.invalidateAll();
-          memberReads.invalidateAll();
-          userReads.invalidate(data.user.id);
-        },
-        GuildCreate: ({ data }) => {
-          channelReads.invalidateAll();
-          guildReads.invalidate(data.id);
-          roleReads.invalidate(data.id);
-          memberReads.invalidateWhere((key) => key.guild === data.id);
-        },
-        GuildDelete: ({ data }) => {
-          channelReads.invalidateAll();
-          guildReads.invalidate(data.id);
-          roleReads.invalidate(data.id);
-          memberReads.invalidateWhere((key) => key.guild === data.id);
-        },
-        GuildUpdate: ({ data }) => {
-          guildReads.invalidate(data.id);
-          roleReads.invalidate(data.id);
-        },
-        GuildRoleCreate: invalidateGuildRolesByGuildId,
-        GuildRoleUpdate: invalidateGuildRolesByGuildId,
-        GuildRoleDelete: ({ data }) => {
-          guildReads.invalidate(data.guildId);
-          roleReads.invalidate(data.guildId);
-          memberReads.invalidateWhere((key) => key.guild === data.guildId);
-        },
-        ChannelDelete: () => {
-          channelReads.invalidateAll();
-        },
-        ChannelCreate: invalidateChannelById,
-        ChannelUpdate: invalidateChannelById,
-        ThreadCreate: invalidateChannelById,
-        ThreadUpdate: invalidateChannelById,
-        ThreadDelete: invalidateChannelById,
-        PresenceUpdate: invalidateUserByNestedUser,
-        UserUpdate: ({ data }) => {
-          userReads.invalidate(data.id);
-        },
-        GuildMemberAdd: invalidateMemberByNestedUser,
-        GuildMemberUpdate: invalidateMemberByNestedUser,
-        GuildMemberRemove: ({ data }) => {
-          memberReads.invalidate(new MemberKey({ guild: data.guildId, user: data.user.id }));
-        },
-        GuildBanAdd: ({ data }) => {
-          memberReads.invalidate(new MemberKey({ guild: data.guildId, user: data.user.id }));
-        },
-        GuildMembersChunk: ({ data }) => {
-          for (const member of data.members) {
-            const user = Option.fromUndefinedOr(member.user);
+  const invalidate = Match.type<GatewayEvent>().pipe(
+    Match.tags({
+      Ready: ({ data }) => {
+        guildReads.invalidateAll();
+        channelReads.invalidateAll();
+        roleReads.invalidateAll();
+        memberReads.invalidateAll();
+        userReads.invalidate(data.user.id);
+      },
+      GuildCreate: ({ data }) => {
+        channelReads.invalidateAll();
+        guildReads.invalidate(data.id);
+        roleReads.invalidate(data.id);
+        memberReads.invalidateWhere((key) => key.guild === data.id);
+      },
+      GuildDelete: ({ data }) => {
+        channelReads.invalidateAll();
+        guildReads.invalidate(data.id);
+        roleReads.invalidate(data.id);
+        memberReads.invalidateWhere((key) => key.guild === data.id);
+      },
+      GuildUpdate: ({ data }) => {
+        guildReads.invalidate(data.id);
+        roleReads.invalidate(data.id);
+      },
+      GuildRoleCreate: invalidateGuildRolesByGuildId,
+      GuildRoleUpdate: invalidateGuildRolesByGuildId,
+      GuildRoleDelete: ({ data }) => {
+        guildReads.invalidate(data.guildId);
+        roleReads.invalidate(data.guildId);
+        memberReads.invalidateWhere((key) => key.guild === data.guildId);
+      },
+      ChannelDelete: () => {
+        channelReads.invalidateAll();
+      },
+      ChannelCreate: invalidateChannelById,
+      ChannelUpdate: invalidateChannelById,
+      ThreadCreate: invalidateChannelById,
+      ThreadUpdate: invalidateChannelById,
+      ThreadDelete: invalidateChannelById,
+      PresenceUpdate: invalidateUserByNestedUser,
+      UserUpdate: ({ data }) => {
+        userReads.invalidate(data.id);
+      },
+      GuildMemberAdd: invalidateMemberByNestedUser,
+      GuildMemberUpdate: invalidateMemberByNestedUser,
+      GuildMemberRemove: ({ data }) => {
+        memberReads.invalidate(new MemberKey({ guild: data.guildId, user: data.user.id }));
+      },
+      GuildBanAdd: ({ data }) => {
+        memberReads.invalidate(new MemberKey({ guild: data.guildId, user: data.user.id }));
+      },
+      GuildMembersChunk: ({ data }) => {
+        for (const member of data.members) {
+          const user = Option.fromUndefinedOr(member.user);
 
-            if (Option.isSome(user)) {
-              userReads.invalidate(user.value.id);
-              memberReads.invalidate(new MemberKey({ guild: data.guildId, user: user.value.id }));
-            }
+          if (Option.isSome(user)) {
+            userReads.invalidate(user.value.id);
+            memberReads.invalidate(new MemberKey({ guild: data.guildId, user: user.value.id }));
           }
-        },
-        ThreadListSync: ({ data }) => {
-          for (const thread of data.threads) channelReads.invalidate(thread.id);
-        },
-        GuildEmojisUpdate: invalidateGuildByGuildId,
-        GuildStickersUpdate: invalidateGuildByGuildId,
-        MessageCreate: invalidateMessageAuthor,
-        MessageUpdate: invalidateMessageAuthor,
-      }),
-      Match.orElse(() => undefined),
-    );
-  };
+        }
+      },
+      ThreadListSync: ({ data }) => {
+        for (const thread of data.threads) channelReads.invalidate(thread.id);
+      },
+      GuildEmojisUpdate: invalidateGuildByGuildId,
+      GuildStickersUpdate: invalidateGuildByGuildId,
+      MessageCreate: invalidateMessageAuthor,
+      MessageUpdate: invalidateMessageAuthor,
+    }),
+    Match.orElse(() => undefined),
+  );
 
   const resetStaleCache = Effect.sync(() => {
     guildReads.invalidateAll();

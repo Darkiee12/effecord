@@ -9,7 +9,7 @@
  * @see https://discord.com/developers/docs/events/gateway-events
  * @module
  */
-import { Context, Effect, Layer, Match, Option, Schema } from "effect";
+import { Context, Effect, Layer, Match, Option, Predicate, Schema } from "effect";
 import { DiscordGateway } from "#gateway/client";
 import {
   isGuildChannel,
@@ -37,8 +37,8 @@ import { DiscordCacheSettings, type CacheSettings, type GuildCachePolicy } from 
 const decodeGuildId = Schema.decodeUnknownOption(GuildId);
 
 /** Extract the owning `GuildId` from a `GatewayChannel`, returning `Option.none()` for DM channels. */
-export const channelGuild = (channel: GatewayChannel): Option.Option<GuildId> =>
-  Match.value(channel).pipe(
+export const channelGuild: (channel: GatewayChannel) => Option.Option<GuildId> =
+  Match.type<GatewayChannel>().pipe(
     Match.tag("Unknown", (unknown) => decodeGuildId(unknown["guild_id"])),
     Match.tag("Obfuscated", (obfuscated) => Option.fromUndefinedOr(obfuscated.guildId)),
     Match.when(isGuildChannel, (guildChannel) => Option.fromUndefinedOr(guildChannel.guildId)),
@@ -320,280 +320,283 @@ export const makeCacheUpdater = (
 
   const ignoreEvent = () => Effect.void;
 
+  const handleReady = (
+    data: Extract<GatewayEvent, { readonly _tag: "Ready" }>["data"],
+    shardId: number,
+  ) =>
+    Effect.gen(function* () {
+      const { guilds, user } = data;
+      const current = new Set(guilds.map(({ id }) => id));
+      settings.setBotUserId(user.id);
+
+      for (const id of yield* cachedGuildIds) {
+        if (shardForGuild(id, shardCount) === shardId && !current.has(id)) {
+          yield* removeGuild(id);
+        }
+      }
+
+      if (settings.users.enabled) yield* drivers.users.set(user.id, user);
+
+      for (const guild of guilds) yield* markUnavailable(guild.id);
+    });
+
+  const dispatchNonReady = Match.type<Exclude<GatewayEvent, { readonly _tag: "Ready" }>>().pipe(
+    Match.tagsExhaustive({
+      GuildCreate: ({ data }) =>
+        data.unavailable === true ? markUnavailable(data.id) : saveGuild(data),
+      GuildUpdate: ({ data: patch }) => {
+        const { roles, ...guildPatch } = patch;
+
+        return updateCachedGuild(patch.id, (guild) => ({ ...guild, ...guildPatch })).pipe(
+          Effect.andThen(
+            Option.match(Option.fromUndefinedOr(roles), {
+              onNone: () => Effect.void,
+              onSome: (nextRoles) => replaceRoles(patch.id, nextRoles),
+            }),
+          ),
+        );
+      },
+      GuildDelete: ({ data }) =>
+        data.unavailable === true ? markUnavailable(data.id) : removeGuild(data.id),
+      ChannelCreate: upsertChannel,
+      ChannelUpdate: upsertChannel,
+      ThreadCreate: upsertChannel,
+      ThreadUpdate: upsertChannel,
+      ChannelDelete: ({ data }) =>
+        Effect.gen(function* () {
+          const id = data.id;
+          const children = new Set<ChannelId>();
+
+          for (const [childId, { channel }] of yield* drivers.channels.entries) {
+            if (isThreadChannel(channel) && channel.parentId === id) children.add(childId);
+          }
+
+          for (const childId of yield* drivers.messages.parents) {
+            if (children.has(childId)) continue;
+            const messages = yield* drivers.messages.entries(childId);
+
+            if (messages.some(([, message]) => message.threadParentId === id)) {
+              children.add(childId);
+            }
+          }
+
+          for (const childId of children) yield* removeChannel(childId);
+
+          return yield* removeChannel(id);
+        }),
+      ThreadDelete: ({ data }) => removeChannel(data.id),
+      GuildRoleCreate: upsertRole,
+      GuildRoleUpdate: upsertRole,
+      GuildRoleDelete: ({ data }) => deleteRole(data.guildId, data.roleId),
+      GuildMemberAdd: upsertMember,
+      GuildMemberUpdate: upsertMember,
+      GuildMemberRemove: ({ data }) =>
+        drivers.members
+          .delete(data.guildId, data.user.id)
+          .pipe(
+            Effect.andThen(drivers.presences.delete(data.guildId, data.user.id)),
+            Effect.andThen(drivers.voiceStates.delete(data.guildId, data.user.id)),
+          ),
+      MessageCreate: ({ data: message }) =>
+        Effect.gen(function* () {
+          if (settings.users.enabled && Option.isNone(Option.fromUndefinedOr(message.webhookId))) {
+            yield* drivers.users.set(message.author.id, message.author);
+          }
+
+          const channel = yield* drivers.channels.get(message.channelId);
+
+          const existing: Option.Option<CachedMessage> = Option.isSome(channel)
+            ? Option.none()
+            : Option.fromIterable(yield* drivers.messages.entries(message.channelId)).pipe(
+                Option.map(([, cachedMessage]) => cachedMessage),
+              );
+
+          const guildId = Option.firstSomeOf([
+            Option.fromUndefinedOr(message.guildId),
+            Option.flatMap(channel, (entry) => Option.fromUndefinedOr(entry.guildId)),
+            Option.flatMap(existing, (entry) => Option.fromUndefinedOr(entry.guildId)),
+          ]);
+
+          if (!settings.messagePolicy(guildId).enabled) return;
+
+          const threadParentId = Option.match(channel, {
+            onNone: () =>
+              Option.flatMap(existing, (entry) => Option.fromUndefinedOr(entry.threadParentId)),
+            onSome: (entry) =>
+              isThreadChannel(entry.channel)
+                ? Option.fromNullishOr(entry.channel.parentId)
+                : Option.none(),
+          });
+
+          const withGuild: CachedMessage = Option.match(guildId, {
+            onNone: () => message,
+            onSome: (id) => ({ ...message, guildId: id }),
+          });
+
+          const entry: CachedMessage = Option.match(threadParentId, {
+            onNone: () => withGuild,
+            onSome: (parentId) => ({ ...withGuild, threadParentId: parentId }),
+          });
+
+          yield* drivers.messages.set(message.channelId, message.id, entry);
+        }),
+      MessageUpdate: ({ data: patch }) =>
+        Effect.gen(function* () {
+          const previous = yield* drivers.messages.get(patch.channelId, patch.id);
+          const author = Option.fromUndefinedOr(patch.author);
+
+          if (
+            settings.users.enabled &&
+            Option.isSome(author) &&
+            Option.isNone(Option.fromUndefinedOr(patch.webhookId))
+          ) {
+            const isKnownUser = yield* Option.match(previous, {
+              onNone: () => drivers.users.get(author.value.id).pipe(Effect.map(Option.isSome)),
+              onSome: (cached) =>
+                Effect.succeed(Option.isNone(Option.fromUndefinedOr(cached.webhookId))),
+            });
+
+            if (isKnownUser) yield* drivers.users.set(author.value.id, author.value);
+          }
+
+          if (Option.isNone(previous)) return;
+
+          const guildId = Option.firstSomeOf([
+            Option.fromUndefinedOr(patch.guildId),
+            Option.fromUndefinedOr(previous.value.guildId),
+          ]);
+
+          if (settings.messagePolicy(guildId).enabled) {
+            yield* drivers.messages.set(patch.channelId, patch.id, {
+              ...previous.value,
+              ...patch,
+            });
+          }
+        }),
+      MessageDelete: ({ data }) => drivers.messages.delete(data.channelId, data.id),
+      MessageDeleteBulk: ({ data }) =>
+        Effect.gen(function* () {
+          for (const id of data.ids) yield* drivers.messages.delete(data.channelId, id);
+        }),
+      VoiceStateUpdate: ({ data: state }) =>
+        Option.match(Option.fromUndefinedOr(state.guildId), {
+          onNone: () => Effect.void,
+          onSome: (guildId) =>
+            settings.guildPolicy(guildId).voiceStates.enabled
+              ? Option.match(Option.fromNullishOr(state.channelId), {
+                  onNone: () => drivers.voiceStates.delete(guildId, state.userId),
+                  onSome: () => drivers.voiceStates.set(guildId, state.userId, state),
+                })
+              : Effect.void,
+        }),
+      PresenceUpdate: ({ data: presence }) =>
+        Effect.gen(function* () {
+          if (settings.users.enabled) {
+            const current = yield* drivers.users.get(presence.user.id);
+
+            if (Option.isSome(current)) {
+              yield* drivers.users.set(presence.user.id, { ...current.value, ...presence.user });
+            }
+          }
+
+          const guildId = Option.fromUndefinedOr(presence.guildId);
+
+          if (Option.isSome(guildId) && settings.guildPolicy(guildId.value).presences.enabled) {
+            yield* drivers.presences.set(guildId.value, presence.user.id, presence);
+          }
+        }),
+      UserUpdate: ({ data }) =>
+        settings.users.enabled ? drivers.users.set(data.id, data) : Effect.void,
+      GuildMembersChunk: ({ data }) =>
+        Effect.gen(function* () {
+          for (const member of data.members) {
+            const user = Option.fromUndefinedOr(member.user);
+
+            if (Option.isSome(user)) yield* mergeMember(data.guildId, user.value, member);
+          }
+
+          const presences = Option.fromUndefinedOr(data.presences);
+
+          if (settings.guildPolicy(data.guildId).presences.enabled && Option.isSome(presences)) {
+            for (const presence of presences.value) {
+              yield* drivers.presences.set(data.guildId, presence.user.id, presence);
+            }
+          }
+        }),
+      ThreadListSync: ({ data }) =>
+        settings.guildPolicy(data.guildId).channels
+          ? Effect.forEach(
+              data.threads,
+              (thread) => saveChannel(thread, Option.some(data.guildId)),
+              { discard: true },
+            )
+          : Effect.void,
+      GuildEmojisUpdate: ({ data }) =>
+        updateCachedGuild(data.guildId, (guild) => ({ ...guild, emojis: data.emojis })),
+      GuildStickersUpdate: ({ data }) =>
+        updateCachedGuild(data.guildId, (guild) => ({ ...guild, stickers: data.stickers })),
+      Resumed: ignoreEvent,
+      InteractionCreate: ignoreEvent,
+      MessageReactionAdd: ignoreEvent,
+      MessageReactionRemove: ignoreEvent,
+      MessageReactionRemoveAll: ignoreEvent,
+      MessageReactionRemoveEmoji: ignoreEvent,
+      MessagePollVoteAdd: ignoreEvent,
+      MessagePollVoteRemove: ignoreEvent,
+      ThreadMemberUpdate: ignoreEvent,
+      ThreadMembersUpdate: ignoreEvent,
+      ChannelPinsUpdate: ignoreEvent,
+      TypingStart: ignoreEvent,
+      GuildBanAdd: ({ data }) =>
+        drivers.members
+          .delete(data.guildId, data.user.id)
+          .pipe(
+            Effect.andThen(drivers.presences.delete(data.guildId, data.user.id)),
+            Effect.andThen(drivers.voiceStates.delete(data.guildId, data.user.id)),
+          ),
+      GuildBanRemove: ignoreEvent,
+      GuildAuditLogEntryCreate: ignoreEvent,
+      AutoModerationRuleCreate: ignoreEvent,
+      AutoModerationRuleUpdate: ignoreEvent,
+      AutoModerationRuleDelete: ignoreEvent,
+      AutoModerationActionExecution: ignoreEvent,
+      ApplicationCommandPermissionsUpdate: ignoreEvent,
+      GuildIntegrationsUpdate: ignoreEvent,
+      IntegrationCreate: ignoreEvent,
+      IntegrationUpdate: ignoreEvent,
+      IntegrationDelete: ignoreEvent,
+      InviteCreate: ignoreEvent,
+      InviteDelete: ignoreEvent,
+      GuildScheduledEventCreate: ignoreEvent,
+      GuildScheduledEventUpdate: ignoreEvent,
+      GuildScheduledEventDelete: ignoreEvent,
+      GuildScheduledEventUserAdd: ignoreEvent,
+      GuildScheduledEventUserRemove: ignoreEvent,
+      StageInstanceCreate: ignoreEvent,
+      StageInstanceUpdate: ignoreEvent,
+      StageInstanceDelete: ignoreEvent,
+      GuildSoundboardSoundCreate: ignoreEvent,
+      GuildSoundboardSoundUpdate: ignoreEvent,
+      GuildSoundboardSoundDelete: ignoreEvent,
+      GuildSoundboardSoundsUpdate: ignoreEvent,
+      SoundboardSounds: ignoreEvent,
+      VoiceServerUpdate: ignoreEvent,
+      VoiceChannelEffectSend: ignoreEvent,
+      VoiceChannelStatusUpdate: ignoreEvent,
+      VoiceChannelStartTimeUpdate: ignoreEvent,
+      WebhooksUpdate: ignoreEvent,
+      EntitlementCreate: ignoreEvent,
+      EntitlementUpdate: ignoreEvent,
+      EntitlementDelete: ignoreEvent,
+      SubscriptionCreate: ignoreEvent,
+      SubscriptionUpdate: ignoreEvent,
+      SubscriptionDelete: ignoreEvent,
+      UnknownEvent: ignoreEvent,
+    }),
+  );
+
   return (event: GatewayEvent, shardId: number): Effect.Effect<void, CacheDriverError> =>
-    Match.value(event).pipe(
-      Match.tagsExhaustive({
-        Ready: ({ data }) =>
-          Effect.gen(function* () {
-            const { guilds, user } = data;
-            const current = new Set(guilds.map(({ id }) => id));
-            settings.setBotUserId(user.id);
-
-            for (const id of yield* cachedGuildIds) {
-              if (shardForGuild(id, shardCount) === shardId && !current.has(id)) {
-                yield* removeGuild(id);
-              }
-            }
-
-            if (settings.users.enabled) yield* drivers.users.set(user.id, user);
-
-            for (const guild of guilds) yield* markUnavailable(guild.id);
-          }),
-        GuildCreate: ({ data }) =>
-          data.unavailable === true ? markUnavailable(data.id) : saveGuild(data),
-        GuildUpdate: ({ data: patch }) => {
-          const { roles, ...guildPatch } = patch;
-
-          return updateCachedGuild(patch.id, (guild) => ({ ...guild, ...guildPatch })).pipe(
-            Effect.andThen(
-              Option.match(Option.fromUndefinedOr(roles), {
-                onNone: () => Effect.void,
-                onSome: (nextRoles) => replaceRoles(patch.id, nextRoles),
-              }),
-            ),
-          );
-        },
-        GuildDelete: ({ data }) =>
-          data.unavailable === true ? markUnavailable(data.id) : removeGuild(data.id),
-        ChannelCreate: upsertChannel,
-        ChannelUpdate: upsertChannel,
-        ThreadCreate: upsertChannel,
-        ThreadUpdate: upsertChannel,
-        ChannelDelete: ({ data }) =>
-          Effect.gen(function* () {
-            const id = data.id;
-            const children = new Set<ChannelId>();
-
-            for (const [childId, { channel }] of yield* drivers.channels.entries) {
-              if (isThreadChannel(channel) && channel.parentId === id) children.add(childId);
-            }
-
-            for (const childId of yield* drivers.messages.parents) {
-              if (children.has(childId)) continue;
-              const messages = yield* drivers.messages.entries(childId);
-
-              if (messages.some(([, message]) => message.threadParentId === id)) {
-                children.add(childId);
-              }
-            }
-
-            for (const childId of children) yield* removeChannel(childId);
-
-            return yield* removeChannel(id);
-          }),
-        ThreadDelete: ({ data }) => removeChannel(data.id),
-        GuildRoleCreate: upsertRole,
-        GuildRoleUpdate: upsertRole,
-        GuildRoleDelete: ({ data }) => deleteRole(data.guildId, data.roleId),
-        GuildMemberAdd: upsertMember,
-        GuildMemberUpdate: upsertMember,
-        GuildMemberRemove: ({ data }) =>
-          drivers.members
-            .delete(data.guildId, data.user.id)
-            .pipe(
-              Effect.andThen(drivers.presences.delete(data.guildId, data.user.id)),
-              Effect.andThen(drivers.voiceStates.delete(data.guildId, data.user.id)),
-            ),
-        MessageCreate: ({ data: message }) =>
-          Effect.gen(function* () {
-            if (
-              settings.users.enabled &&
-              Option.isNone(Option.fromUndefinedOr(message.webhookId))
-            ) {
-              yield* drivers.users.set(message.author.id, message.author);
-            }
-
-            const channel = yield* drivers.channels.get(message.channelId);
-
-            const existing: Option.Option<CachedMessage> = Option.isSome(channel)
-              ? Option.none()
-              : Option.fromIterable(yield* drivers.messages.entries(message.channelId)).pipe(
-                  Option.map(([, cachedMessage]) => cachedMessage),
-                );
-
-            const guildId = Option.firstSomeOf([
-              Option.fromUndefinedOr(message.guildId),
-              Option.flatMap(channel, (entry) => Option.fromUndefinedOr(entry.guildId)),
-              Option.flatMap(existing, (entry) => Option.fromUndefinedOr(entry.guildId)),
-            ]);
-
-            if (!settings.messagePolicy(guildId).enabled) return;
-
-            const threadParentId = Option.match(channel, {
-              onNone: () =>
-                Option.flatMap(existing, (entry) => Option.fromUndefinedOr(entry.threadParentId)),
-              onSome: (entry) =>
-                isThreadChannel(entry.channel)
-                  ? Option.fromNullishOr(entry.channel.parentId)
-                  : Option.none(),
-            });
-
-            const withGuild: CachedMessage = Option.match(guildId, {
-              onNone: () => message,
-              onSome: (id) => ({ ...message, guildId: id }),
-            });
-
-            const entry: CachedMessage = Option.match(threadParentId, {
-              onNone: () => withGuild,
-              onSome: (parentId) => ({ ...withGuild, threadParentId: parentId }),
-            });
-
-            yield* drivers.messages.set(message.channelId, message.id, entry);
-          }),
-        MessageUpdate: ({ data: patch }) =>
-          Effect.gen(function* () {
-            const previous = yield* drivers.messages.get(patch.channelId, patch.id);
-            const author = Option.fromUndefinedOr(patch.author);
-
-            if (
-              settings.users.enabled &&
-              Option.isSome(author) &&
-              Option.isNone(Option.fromUndefinedOr(patch.webhookId))
-            ) {
-              const isKnownUser = yield* Option.match(previous, {
-                onNone: () => drivers.users.get(author.value.id).pipe(Effect.map(Option.isSome)),
-                onSome: (cached) =>
-                  Effect.succeed(Option.isNone(Option.fromUndefinedOr(cached.webhookId))),
-              });
-
-              if (isKnownUser) yield* drivers.users.set(author.value.id, author.value);
-            }
-
-            if (Option.isNone(previous)) return;
-
-            const guildId = Option.firstSomeOf([
-              Option.fromUndefinedOr(patch.guildId),
-              Option.fromUndefinedOr(previous.value.guildId),
-            ]);
-
-            if (settings.messagePolicy(guildId).enabled) {
-              yield* drivers.messages.set(patch.channelId, patch.id, {
-                ...previous.value,
-                ...patch,
-              });
-            }
-          }),
-        MessageDelete: ({ data }) => drivers.messages.delete(data.channelId, data.id),
-        MessageDeleteBulk: ({ data }) =>
-          Effect.gen(function* () {
-            for (const id of data.ids) yield* drivers.messages.delete(data.channelId, id);
-          }),
-        VoiceStateUpdate: ({ data: state }) =>
-          Option.match(Option.fromUndefinedOr(state.guildId), {
-            onNone: () => Effect.void,
-            onSome: (guildId) =>
-              settings.guildPolicy(guildId).voiceStates.enabled
-                ? Option.match(Option.fromNullishOr(state.channelId), {
-                    onNone: () => drivers.voiceStates.delete(guildId, state.userId),
-                    onSome: () => drivers.voiceStates.set(guildId, state.userId, state),
-                  })
-                : Effect.void,
-          }),
-        PresenceUpdate: ({ data: presence }) =>
-          Effect.gen(function* () {
-            if (settings.users.enabled) {
-              const current = yield* drivers.users.get(presence.user.id);
-
-              if (Option.isSome(current)) {
-                yield* drivers.users.set(presence.user.id, { ...current.value, ...presence.user });
-              }
-            }
-
-            const guildId = Option.fromUndefinedOr(presence.guildId);
-
-            if (Option.isSome(guildId) && settings.guildPolicy(guildId.value).presences.enabled) {
-              yield* drivers.presences.set(guildId.value, presence.user.id, presence);
-            }
-          }),
-        UserUpdate: ({ data }) =>
-          settings.users.enabled ? drivers.users.set(data.id, data) : Effect.void,
-        GuildMembersChunk: ({ data }) =>
-          Effect.gen(function* () {
-            for (const member of data.members) {
-              const user = Option.fromUndefinedOr(member.user);
-
-              if (Option.isSome(user)) yield* mergeMember(data.guildId, user.value, member);
-            }
-
-            const presences = Option.fromUndefinedOr(data.presences);
-
-            if (settings.guildPolicy(data.guildId).presences.enabled && Option.isSome(presences)) {
-              for (const presence of presences.value) {
-                yield* drivers.presences.set(data.guildId, presence.user.id, presence);
-              }
-            }
-          }),
-        ThreadListSync: ({ data }) =>
-          settings.guildPolicy(data.guildId).channels
-            ? Effect.forEach(
-                data.threads,
-                (thread) => saveChannel(thread, Option.some(data.guildId)),
-                { discard: true },
-              )
-            : Effect.void,
-        GuildEmojisUpdate: ({ data }) =>
-          updateCachedGuild(data.guildId, (guild) => ({ ...guild, emojis: data.emojis })),
-        GuildStickersUpdate: ({ data }) =>
-          updateCachedGuild(data.guildId, (guild) => ({ ...guild, stickers: data.stickers })),
-        Resumed: ignoreEvent,
-        InteractionCreate: ignoreEvent,
-        MessageReactionAdd: ignoreEvent,
-        MessageReactionRemove: ignoreEvent,
-        MessageReactionRemoveAll: ignoreEvent,
-        MessageReactionRemoveEmoji: ignoreEvent,
-        MessagePollVoteAdd: ignoreEvent,
-        MessagePollVoteRemove: ignoreEvent,
-        ThreadMemberUpdate: ignoreEvent,
-        ThreadMembersUpdate: ignoreEvent,
-        ChannelPinsUpdate: ignoreEvent,
-        TypingStart: ignoreEvent,
-        GuildBanAdd: ({ data }) =>
-          drivers.members
-            .delete(data.guildId, data.user.id)
-            .pipe(
-              Effect.andThen(drivers.presences.delete(data.guildId, data.user.id)),
-              Effect.andThen(drivers.voiceStates.delete(data.guildId, data.user.id)),
-            ),
-        GuildBanRemove: ignoreEvent,
-        GuildAuditLogEntryCreate: ignoreEvent,
-        AutoModerationRuleCreate: ignoreEvent,
-        AutoModerationRuleUpdate: ignoreEvent,
-        AutoModerationRuleDelete: ignoreEvent,
-        AutoModerationActionExecution: ignoreEvent,
-        ApplicationCommandPermissionsUpdate: ignoreEvent,
-        GuildIntegrationsUpdate: ignoreEvent,
-        IntegrationCreate: ignoreEvent,
-        IntegrationUpdate: ignoreEvent,
-        IntegrationDelete: ignoreEvent,
-        InviteCreate: ignoreEvent,
-        InviteDelete: ignoreEvent,
-        GuildScheduledEventCreate: ignoreEvent,
-        GuildScheduledEventUpdate: ignoreEvent,
-        GuildScheduledEventDelete: ignoreEvent,
-        GuildScheduledEventUserAdd: ignoreEvent,
-        GuildScheduledEventUserRemove: ignoreEvent,
-        StageInstanceCreate: ignoreEvent,
-        StageInstanceUpdate: ignoreEvent,
-        StageInstanceDelete: ignoreEvent,
-        GuildSoundboardSoundCreate: ignoreEvent,
-        GuildSoundboardSoundUpdate: ignoreEvent,
-        GuildSoundboardSoundDelete: ignoreEvent,
-        GuildSoundboardSoundsUpdate: ignoreEvent,
-        SoundboardSounds: ignoreEvent,
-        VoiceServerUpdate: ignoreEvent,
-        VoiceChannelEffectSend: ignoreEvent,
-        VoiceChannelStatusUpdate: ignoreEvent,
-        VoiceChannelStartTimeUpdate: ignoreEvent,
-        WebhooksUpdate: ignoreEvent,
-        EntitlementCreate: ignoreEvent,
-        EntitlementUpdate: ignoreEvent,
-        EntitlementDelete: ignoreEvent,
-        SubscriptionCreate: ignoreEvent,
-        SubscriptionUpdate: ignoreEvent,
-        SubscriptionDelete: ignoreEvent,
-        UnknownEvent: ignoreEvent,
-      }),
-    );
+    Predicate.isTagged(event, "Ready") ? handleReady(event.data, shardId) : dispatchNonReady(event);
 };
 
 /** Effect `Context.Service` exposing the Gateway-to-cache dispatch updater function. */

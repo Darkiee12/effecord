@@ -107,6 +107,8 @@ const assemble = (
   chunks: ReadonlyMap<number, GuildMembersChunk>,
   chunkCount: number,
 ): Option.Option<GuildMembersChunkResult> => {
+  if (chunks.size < chunkCount) return Option.none();
+
   const ordered = Arr.range(0, chunkCount - 1).map((index) =>
     Option.fromUndefinedOr(chunks.get(index)),
   );
@@ -185,7 +187,12 @@ export const makeChunkGuild = (transport: ChunkGuildTransport) =>
       Effect.gen(function* () {
         const sequence = yield* Ref.getAndUpdate(counter, (count) => count + 1);
         const nonce = `effecord-${sequence.toString(36)}`;
-        const timeout = request.timeout ?? DEFAULT_TIMEOUT;
+
+        const timeout = Option.fromUndefinedOr(request.timeout).pipe(
+          Option.flatMap(Duration.fromInput),
+          Option.filter(Duration.isFinite),
+          Option.getOrElse(() => DEFAULT_TIMEOUT),
+        );
 
         return yield* Effect.scoped(
           Effect.gen(function* () {
