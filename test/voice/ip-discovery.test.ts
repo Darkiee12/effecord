@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Effect, Result } from "effect";
+import { Effect, Predicate } from "effect";
 import {
   IP_DISCOVERY_BODY_LENGTH,
   IP_DISCOVERY_PACKET_SIZE,
@@ -63,40 +63,40 @@ describe("Discord UDP IP Discovery", () => {
 
   test("rejects invalid length, type, body length, empty address, or port 0", async () => {
     const shortPacket = await Effect.runPromise(
-      Effect.result(decodeIpDiscoveryResponse(new Uint8Array(73))),
+      Effect.flip(decodeIpDiscoveryResponse(new Uint8Array(73))),
     );
 
-    expect(Result.isFailure(shortPacket)).toBe(true);
+    expect(Predicate.isTagged(shortPacket, "VoiceIpDiscoveryError")).toBe(true);
 
     const requestAsResponse = await Effect.runPromise(
-      Effect.result(decodeIpDiscoveryResponse(encodeIpDiscoveryRequest(1))),
+      Effect.flip(decodeIpDiscoveryResponse(encodeIpDiscoveryRequest(1))),
     );
 
-    expect(Result.isFailure(requestAsResponse)).toBe(true);
+    expect(Predicate.isTagged(requestAsResponse, "VoiceIpDiscoveryError")).toBe(true);
 
     const badLength = makeResponsePacket(1, "198.51.100.1", 5000);
     new DataView(badLength.buffer).setUint16(2, 68, false);
 
     const badLengthResult = await Effect.runPromise(
-      Effect.result(decodeIpDiscoveryResponse(badLength)),
+      Effect.flip(decodeIpDiscoveryResponse(badLength)),
     );
 
-    expect(Result.isFailure(badLengthResult)).toBe(true);
+    expect(Predicate.isTagged(badLengthResult, "VoiceIpDiscoveryError")).toBe(true);
 
     const emptyAddress = makeResponsePacket(1, "", 5000);
 
     const emptyAddressResult = await Effect.runPromise(
-      Effect.result(decodeIpDiscoveryResponse(emptyAddress)),
+      Effect.flip(decodeIpDiscoveryResponse(emptyAddress)),
     );
 
-    expect(Result.isFailure(emptyAddressResult)).toBe(true);
+    expect(Predicate.isTagged(emptyAddressResult, "VoiceIpDiscoveryError")).toBe(true);
 
     const zeroPort = makeResponsePacket(1, "198.51.100.1", 0);
 
     const zeroPortResult = await Effect.runPromise(
-      Effect.result(decodeIpDiscoveryResponse(zeroPort)),
+      Effect.flip(decodeIpDiscoveryResponse(zeroPort)),
     );
 
-    expect(Result.isFailure(zeroPortResult)).toBe(true);
+    expect(Predicate.isTagged(zeroPortResult, "VoiceIpDiscoveryError")).toBe(true);
   });
 });

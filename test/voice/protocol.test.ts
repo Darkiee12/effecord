@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Effect, Option, Predicate, Redacted, Result } from "effect";
+import { Effect, Option, Predicate, Redacted } from "effect";
 import { VoiceServerToken } from "#model/gateway/event-payloads";
 import { GuildId } from "#model/guild/id";
 import { UserId } from "#model/user/user";
@@ -320,26 +320,26 @@ describe("Voice Gateway v8 protocol", () => {
 
   test("rejects truncated or invalid inbound DAVE binary frames", async () => {
     const tooShort = await Effect.runPromise(
-      Effect.result(decodeVoiceBinaryFrame(new Uint8Array([0x00, 0x01]))),
+      Effect.flip(decodeVoiceBinaryFrame(new Uint8Array([0x00, 0x01]))),
     );
 
-    expect(Result.isFailure(tooShort)).toBe(true);
+    expect(Predicate.isTagged(tooShort, "DaveProtocolError")).toBe(true);
 
     const badOpType = await Effect.runPromise(
-      Effect.result(
+      Effect.flip(
         decodeVoiceBinaryFrame(new Uint8Array([0x00, 0x01, VoiceOpcode.DaveMlsProposals, 0x09])),
       ),
     );
 
-    expect(Result.isFailure(badOpType)).toBe(true);
+    expect(Predicate.isTagged(badOpType, "DaveProtocolError")).toBe(true);
 
     const shortWelcome = await Effect.runPromise(
-      Effect.result(
+      Effect.flip(
         decodeVoiceBinaryFrame(new Uint8Array([0x00, 0x01, VoiceOpcode.DaveMlsWelcome, 0x00])),
       ),
     );
 
-    expect(Result.isFailure(shortWelcome)).toBe(true);
+    expect(Predicate.isTagged(shortWelcome, "DaveProtocolError")).toBe(true);
   });
 
   test("encodes outbound DAVE binary frames as [u8 op][payload]", () => {

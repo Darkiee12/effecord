@@ -692,4 +692,151 @@ describe("VoiceGatewaySession state machine", () => {
       terminated: true,
     });
   });
+
+  test("fails with VoiceSocketError on missed HeartbeatAck (zombie connection)", async () => {
+    const wsLayer = makeMockVoiceGatewayTransport((conn) =>
+      conn.push(
+        JSON.stringify({
+          op: VoiceOpcode.Hello,
+          d: { v: 8, heartbeat_interval: 15 },
+        }),
+      ),
+    );
+
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const session = yield* connectVoiceGatewaySession({
+          endpoint: "us-east1.discord.media",
+          serverId: GuildId.fromUnsafe("100"),
+          userId: UserId.fromUnsafe("200"),
+          sessionId: "sess-zombie",
+          token: VoiceServerToken.make(Redacted.make("tok-zombie")),
+        });
+
+        return yield* Effect.flip(session.awaitFailure);
+      }),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(wsLayer, makeMockUdpTransport("203.0.113.7", 54321), DaveEngine.passthrough),
+      ),
+    );
+
+    const failure = await Effect.runPromise(program);
+
+    expect(Predicate.isTagged(failure, "VoiceSocketError")).toBe(true);
+  });
+
+  test("fails with VoiceSocketError when Hello does not arrive before helloTimeoutMillis", async () => {
+    const wsLayer = makeMockVoiceGatewayTransport(() => Effect.void);
+
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const session = yield* connectVoiceGatewaySession({
+          endpoint: "us-east1.discord.media",
+          serverId: GuildId.fromUnsafe("100"),
+          userId: UserId.fromUnsafe("200"),
+          sessionId: "sess-no-hello",
+          token: VoiceServerToken.make(Redacted.make("tok-no-hello")),
+          helloTimeoutMillis: 25,
+        });
+
+        return yield* Effect.flip(session.awaitFailure);
+      }),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(wsLayer, makeMockUdpTransport("203.0.113.7", 54321), DaveEngine.passthrough),
+      ),
+    );
+
+    const failure = await Effect.runPromise(program);
+
+    expect(Predicate.isTagged(failure, "VoiceSocketError")).toBe(true);
+  });
+
+  test("resets HandshakeMode to Identify and clears seq after SessionTimeout close code 4009", async () => {
+    const attempt2Sent: Array<string | Uint8Array> = [];
+
+    const wsLayer = makeMockVoiceGatewayTransport((conn, attempt) =>
+      Effect.gen(function* () {
+        yield* conn.push(
+          JSON.stringify({
+            op: VoiceOpcode.Hello,
+            d: { v: 8, heartbeat_interval: 60_000 },
+          }),
+        );
+
+        if (attempt === 1) {
+          yield* Effect.sleep("10 millis");
+          yield* conn.push(
+            JSON.stringify({
+              op: VoiceOpcode.Ready,
+              seq: 11,
+              d: {
+                ssrc: 1001,
+                ip: "198.51.100.55",
+                port: 50005,
+                modes: ["aead_aes256_gcm_rtpsize"],
+              },
+            }),
+          );
+          yield* Effect.sleep("20 millis");
+          yield* conn.push(
+            JSON.stringify({
+              op: VoiceOpcode.SessionDescription,
+              seq: 12,
+              d: {
+                mode: "aead_aes256_gcm_rtpsize",
+                secret_key: testSecretKey,
+                dave_protocol_version: 0,
+              },
+            }),
+          );
+          yield* Effect.sleep("15 millis");
+          yield* conn.closeWith(VoiceCloseCode.SessionTimeout);
+        } else {
+          yield* Effect.sleep("20 millis");
+          attempt2Sent.push(...conn.sent);
+        }
+      }),
+    );
+
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const session = yield* connectVoiceGatewaySession({
+          endpoint: "us-east1.discord.media",
+          serverId: GuildId.fromUnsafe("100"),
+          userId: UserId.fromUnsafe("200"),
+          sessionId: "sess-timeout",
+          token: VoiceServerToken.make(Redacted.make("tok-timeout")),
+          reconnectDelayMillis: 10,
+        });
+
+        yield* session.awaitReady;
+        yield* Effect.sleep("80 millis");
+
+        return yield* session.lastSeq;
+      }),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(wsLayer, makeMockUdpTransport("203.0.113.7", 54321), DaveEngine.passthrough),
+      ),
+    );
+
+    const lastSeq = await Effect.runPromise(program);
+
+    expect(lastSeq).toEqual(Option.none());
+
+    const secondAttemptFrame = attempt2Sent[0];
+
+    expect(Predicate.isString(secondAttemptFrame) && JSON.parse(secondAttemptFrame)).toEqual({
+      op: VoiceOpcode.Identify,
+      d: {
+        server_id: "100",
+        user_id: "200",
+        session_id: "sess-timeout",
+        token: "tok-timeout",
+        max_dave_protocol_version: 0,
+      },
+    });
+  });
 });

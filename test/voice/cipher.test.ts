@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Effect, Predicate, Result } from "effect";
+import { Effect, Predicate } from "effect";
 import {
   AES_256_GCM_TAG_SIZE,
   RTPSIZE_NONCE_SUFFIX_SIZE,
@@ -119,13 +119,13 @@ describe("aead_aes256_gcm_rtpsize VoiceTransportCipher", () => {
 
     const tamperedHeader = new Uint8Array(encrypted);
     tamperedHeader[3] = (tamperedHeader[3] ?? 0) ^ 0x01;
-    const headerResult = await Effect.runPromise(Effect.result(cipher.decrypt(tamperedHeader)));
-    expect(Result.isFailure(headerResult)).toBe(true);
+    const headerFailure = await Effect.runPromise(Effect.flip(cipher.decrypt(tamperedHeader)));
+    expect(Predicate.isTagged(headerFailure, "VoiceCryptoError")).toBe(true);
 
     const tamperedCiphertext = new Uint8Array(encrypted);
     tamperedCiphertext[14] = (tamperedCiphertext[14] ?? 0) ^ 0xff;
-    const ctResult = await Effect.runPromise(Effect.result(cipher.decrypt(tamperedCiphertext)));
-    expect(Result.isFailure(ctResult)).toBe(true);
+    const ctFailure = await Effect.runPromise(Effect.flip(cipher.decrypt(tamperedCiphertext)));
+    expect(Predicate.isTagged(ctFailure, "VoiceCryptoError")).toBe(true);
   });
 
   test("rejects wrong secret key length", async () => {
@@ -247,16 +247,16 @@ describe("aead_xchacha20_poly1305_rtpsize VoiceTransportCipher", () => {
 
     const tampered = new Uint8Array(encrypted);
     tampered[header.byteLength + 1] = (tampered[header.byteLength + 1] ?? 0) ^ 0x01;
-    const tamperedResult = await Effect.runPromise(Effect.result(cipher.decrypt(tampered)));
-    expect(Result.isFailure(tamperedResult)).toBe(true);
+    const tamperedFailure = await Effect.runPromise(Effect.flip(cipher.decrypt(tampered)));
+    expect(Predicate.isTagged(tamperedFailure, "VoiceCryptoError")).toBe(true);
   });
 
   test("rejects wrong secret key length and provides Layer", async () => {
     const badKey = await Effect.runPromise(
-      Effect.result(makeXChaCha20Poly1305RtpSizeCipher(new Uint8Array(12))),
+      Effect.flip(makeXChaCha20Poly1305RtpSizeCipher(new Uint8Array(12))),
     );
 
-    expect(Result.isFailure(badKey)).toBe(true);
+    expect(Predicate.isTagged(badKey, "VoiceCryptoError")).toBe(true);
 
     const decoded = await Effect.runPromise(
       Effect.gen(function* () {

@@ -590,4 +590,115 @@ describe("VoiceAudioPipeline", () => {
     expect(frames[0]?.userId).toEqual(Option.some(eagerUserId));
     expect(frames[0]?.opus).toEqual(new Uint8Array([0xde, 0xad]));
   });
+
+  test("gates frame 1 when paused before playOpusStream and handles stop/preemption while paused", async () => {
+    const key = makeKey();
+    const cipher = await Effect.runPromise(VoiceTransportCipher.createAes256Gcm(key));
+    const sentPackets: Array<Uint8Array> = [];
+
+    const udpSocket: VoiceUdpSocket = {
+      remote: { address: "198.51.100.1", port: 50000 },
+      send: (packet) =>
+        Effect.sync(() => {
+          sentPackets.push(packet);
+        }),
+      packets: Stream.empty,
+    };
+
+    const session: VoiceGatewaySession = {
+      state: Effect.succeed(
+        VoiceConnectionState.Ready({
+          ssrc: 1001,
+          mode: "aead_aes256_gcm_rtpsize",
+          daveProtocolVersion: 0,
+        }),
+      ),
+      events: Stream.empty,
+      dave: DaveSession.make(passthroughEngine),
+      cipher: Effect.succeedSome(cipher),
+      udpSocket: Effect.succeedSome(udpSocket),
+      udpSocketChanges: Stream.make(Option.some(udpSocket)),
+      lastSeq: Effect.succeedNone,
+      setSpeaking: () => Effect.void,
+      resolveUserId: () => Effect.succeedNone,
+      awaitReady: Effect.die("unused"),
+      awaitFailure: Effect.never,
+      awaitTerminated: Effect.never,
+    };
+
+    const pipeline = VoiceAudioPipeline.make(session);
+
+    const program = Effect.gen(function* () {
+      yield* pipeline.pause;
+
+      const gatedTrack = yield* Effect.forkChild(
+        pipeline.playOpusStream(
+          Stream.fromIterable([new Uint8Array([0x31]), new Uint8Array([0x32])]),
+          { frameDurationMillis: 0, silenceTailFrames: 0 },
+        ),
+      );
+
+      yield* Effect.sleep("15 millis");
+      const sentWhilePrePaused = sentPackets.length;
+      const playingWhilePrePaused = yield* pipeline.isPlaying;
+
+      yield* pipeline.resume;
+      yield* Fiber.join(gatedTrack);
+      const sentAfterResume = sentPackets.length;
+
+      yield* pipeline.pause;
+
+      const stoppedTrack = yield* Effect.forkChild(
+        pipeline.playOpusStream(Stream.fromIterable([new Uint8Array([0x41])]), {
+          frameDurationMillis: 0,
+          silenceTailFrames: 0,
+        }),
+      );
+
+      yield* Effect.sleep("15 millis");
+      yield* pipeline.stop;
+      yield* Fiber.await(stoppedTrack);
+
+      const playingAfterStop = yield* pipeline.isPlaying;
+
+      yield* pipeline.pause;
+
+      const preemptedTrack = yield* Effect.forkChild(
+        pipeline.playOpusStream(Stream.fromIterable([new Uint8Array([0x51])]), {
+          frameDurationMillis: 0,
+          silenceTailFrames: 0,
+        }),
+      );
+
+      yield* Effect.sleep("15 millis");
+
+      yield* pipeline.playOpusStream(Stream.fromIterable([new Uint8Array([0x61])]), {
+        frameDurationMillis: 0,
+        silenceTailFrames: 0,
+      });
+
+      yield* Fiber.await(preemptedTrack);
+      const playingAfterPreempt = yield* pipeline.isPlaying;
+
+      return {
+        sentWhilePrePaused,
+        playingWhilePrePaused,
+        sentAfterResume,
+        playingAfterStop,
+        playingAfterPreempt,
+        finalSentCount: sentPackets.length,
+      };
+    });
+
+    const result = await Effect.runPromise(program);
+
+    expect(result).toEqual({
+      sentWhilePrePaused: 0,
+      playingWhilePrePaused: false,
+      sentAfterResume: 2,
+      playingAfterStop: false,
+      playingAfterPreempt: false,
+      finalSentCount: 3,
+    });
+  });
 });

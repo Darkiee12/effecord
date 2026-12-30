@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Effect, Option, Predicate, Result } from "effect";
+import { Effect, Option, Predicate } from "effect";
 import { UserId } from "#model/user/user";
 import {
   DaveCommitResult,
@@ -257,10 +257,10 @@ describe("DAVE / MLS session lifecycle", () => {
     expect(decrypted).toEqual(new Uint8Array([1, 2, 3]));
 
     const unencryptedReject = await Effect.runPromise(
-      Effect.result(session.decryptOpus(UserId.fromUnsafe("1002"), new Uint8Array([1, 2, 3]))),
+      Effect.flip(session.decryptOpus(UserId.fromUnsafe("1002"), new Uint8Array([1, 2, 3]))),
     );
 
-    expect(Result.isFailure(unencryptedReject)).toBe(true);
+    expect(Predicate.isTagged(unencryptedReject, "DaveProtocolError")).toBe(true);
   });
 
   test("downgrades cleanly to Passthrough on PrepareTransition(0) + ExecuteTransition", async () => {
@@ -338,5 +338,50 @@ describe("DAVE / MLS session lifecycle", () => {
     );
 
     expect(Predicate.isTagged(zeroVersionFailure, "DaveProtocolError")).toBe(true);
+  });
+
+  test("removes disconnected users from recognizedUsers and re-creates group on PrepareEpoch(epoch=1)", async () => {
+    const { engine, calls } = makeStubDaveEngine();
+    const session = makeDaveSession(engine);
+    const selfUser = UserId.fromUnsafe("1001");
+    const peerA = UserId.fromUnsafe("2001");
+    const peerB = UserId.fromUnsafe("2002");
+
+    await Effect.runPromise(
+      session.onSessionDescription({
+        daveProtocolVersion: 1,
+        groupId: 777n,
+        selfUserId: selfUser,
+      }),
+    );
+
+    await Effect.runPromise(session.onClientsConnect([peerA, peerB]));
+    await Effect.runPromise(session.onClientDisconnect(peerA));
+
+    const remainingUsers = await Effect.runPromise(session.recognizedUserIds);
+
+    expect(remainingUsers).toContain(selfUser);
+    expect(remainingUsers).toContain(peerB);
+    expect(remainingUsers).not.toContain(peerA);
+
+    const epoch2Actions = await Effect.runPromise(
+      session.onPrepareEpoch({ protocolVersion: 1, epoch: 2 }),
+    );
+
+    expect(epoch2Actions).toEqual([]);
+
+    const initCallsBefore = calls.filter((c) => c.startsWith("init:")).length;
+
+    const epoch1Actions = await Effect.runPromise(
+      session.onPrepareEpoch({ protocolVersion: 1, epoch: 1 }),
+    );
+
+    const initCallsAfter = calls.filter((c) => c.startsWith("init:")).length;
+
+    expect(initCallsAfter).toBe(initCallsBefore + 1);
+    expect(epoch1Actions).toHaveLength(1);
+    expect(
+      epoch1Actions[0] !== undefined && DaveOutboundAction.$is("SendBinary")(epoch1Actions[0]),
+    ).toBe(true);
   });
 });

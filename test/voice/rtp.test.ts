@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Effect, Result } from "effect";
+import { Effect, Predicate } from "effect";
 import {
   DAVE_MAGIC_MARKER,
   RTP_EXTENSION_ONE_BYTE_PROFILE,
@@ -113,13 +113,13 @@ describe("RTP v2 parser and framing", () => {
 
   test("rejects malformed RTP headers and out-of-bounds extension or padding lengths", async () => {
     const shortPacket = await Effect.runPromise(
-      Effect.result(parseRtpHeader(new Uint8Array([0x80, 0x78]))),
+      Effect.flip(parseRtpHeader(new Uint8Array([0x80, 0x78]))),
     );
 
-    expect(Result.isFailure(shortPacket)).toBe(true);
+    expect(Predicate.isTagged(shortPacket, "VoiceRtpError")).toBe(true);
 
-    const wrongVersion = await Effect.runPromise(Effect.result(parseRtpHeader(new Uint8Array(12))));
-    expect(Result.isFailure(wrongVersion)).toBe(true);
+    const wrongVersion = await Effect.runPromise(Effect.flip(parseRtpHeader(new Uint8Array(12))));
+    expect(Predicate.isTagged(wrongVersion, "VoiceRtpError")).toBe(true);
 
     const extHeader = await Effect.runPromise(
       parseRtpHeader(
@@ -134,10 +134,10 @@ describe("RTP v2 parser and framing", () => {
     );
 
     const badExt = await Effect.runPromise(
-      Effect.result(stripRtpPayload(new Uint8Array(8), extHeader)),
+      Effect.flip(stripRtpPayload(new Uint8Array(8), extHeader)),
     );
 
-    expect(Result.isFailure(badExt)).toBe(true);
+    expect(Predicate.isTagged(badExt, "VoiceRtpError")).toBe(true);
 
     const padHeader = await Effect.runPromise(
       parseRtpHeader(
@@ -151,16 +151,16 @@ describe("RTP v2 parser and framing", () => {
     );
 
     const zeroPad = await Effect.runPromise(
-      Effect.result(stripRtpPayload(new Uint8Array([0xaa, 0x00]), padHeader)),
+      Effect.flip(stripRtpPayload(new Uint8Array([0xaa, 0x00]), padHeader)),
     );
 
-    expect(Result.isFailure(zeroPad)).toBe(true);
+    expect(Predicate.isTagged(zeroPad, "VoiceRtpError")).toBe(true);
 
     const hugePad = await Effect.runPromise(
-      Effect.result(stripRtpPayload(new Uint8Array([0xaa, 0x05]), padHeader)),
+      Effect.flip(stripRtpPayload(new Uint8Array([0xaa, 0x05]), padHeader)),
     );
 
-    expect(Result.isFailure(hugePad)).toBe(true);
+    expect(Predicate.isTagged(hugePad, "VoiceRtpError")).toBe(true);
   });
 
   test("detects RTCP packets, silence frames, DAVE magic marker, and wrapping counters", () => {

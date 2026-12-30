@@ -934,4 +934,116 @@ describe("VoiceManager", () => {
     expect(result).toEqual({ activeInside: true, activeAfter: false });
     expect(sentStateUpdates).toEqual([channelId, null]);
   });
+
+  test("fails join with VoiceProtocolError on handshakeTimeoutMillis expiry and waits past null initial endpoint", async () => {
+    const guildId = GuildId.fromUnsafe("100000000000000098");
+    const channelId = ChannelId.fromUnsafe("200000000000000099");
+    const selfUserId = UserId.fromUnsafe("300000000000000100");
+
+    const timeoutProgram = Effect.scoped(
+      Effect.gen(function* () {
+        const stateQueue = yield* Queue.unbounded<VoiceState>();
+        const serverQueue = yield* Queue.unbounded<VoiceServerUpdate>();
+
+        const signaling: VoiceGatewaySignaling = {
+          selfUserId: Effect.succeed(selfUserId),
+          updateVoiceState: () => Effect.void,
+          voiceStateUpdates: Stream.fromQueue(stateQueue),
+          voiceServerUpdates: Stream.fromQueue(serverQueue),
+        };
+
+        const managerLayer = VoiceManager.layerFromSignaling(signaling).pipe(
+          Layer.provide(makeMockVoiceLayers()),
+        );
+
+        return yield* Effect.gen(function* () {
+          const manager = yield* VoiceManager;
+
+          const failure = yield* Effect.flip(
+            manager.join({ guildId, channelId, handshakeTimeoutMillis: 25 }),
+          );
+
+          const active = yield* manager.get(guildId);
+
+          return {
+            isProtocolError: Predicate.isTagged(failure, "VoiceProtocolError"),
+            hasActive: Option.isSome(active),
+          };
+        }).pipe(Effect.provide(managerLayer));
+      }),
+    );
+
+    const timeoutResult = await Effect.runPromise(timeoutProgram);
+
+    expect(timeoutResult).toEqual({
+      isProtocolError: true,
+      hasActive: false,
+    });
+
+    const nullThenRealProgram = Effect.scoped(
+      Effect.gen(function* () {
+        const stateQueue = yield* Queue.unbounded<VoiceState>();
+        const serverQueue = yield* Queue.unbounded<VoiceServerUpdate>();
+
+        const signaling: VoiceGatewaySignaling = {
+          selfUserId: Effect.succeed(selfUserId),
+          updateVoiceState: (input) =>
+            input.channelId !== null
+              ? Effect.gen(function* () {
+                  yield* Queue.offer(stateQueue, {
+                    guildId: input.guildId,
+                    channelId: input.channelId,
+                    userId: selfUserId,
+                    sessionId: "sess-null-first",
+                    deaf: false,
+                    mute: false,
+                    selfDeaf: false,
+                    selfMute: false,
+                    selfVideo: false,
+                    suppress: false,
+                  });
+
+                  yield* Queue.offer(serverQueue, {
+                    guildId: input.guildId,
+                    endpoint: null,
+                    token: VoiceServerToken.make(Redacted.make("tok-allocating")),
+                  });
+
+                  yield* Effect.forkChild(
+                    Effect.sleep("15 millis").pipe(
+                      Effect.andThen(
+                        Queue.offer(serverQueue, {
+                          guildId: input.guildId,
+                          endpoint: "us-west2.discord.media",
+                          token: VoiceServerToken.make(Redacted.make("tok-ready")),
+                        }),
+                      ),
+                    ),
+                  );
+                })
+              : Effect.void,
+          voiceStateUpdates: Stream.fromQueue(stateQueue),
+          voiceServerUpdates: Stream.fromQueue(serverQueue),
+        };
+
+        const managerLayer = VoiceManager.layerFromSignaling(signaling).pipe(
+          Layer.provide(makeMockVoiceLayers()),
+        );
+
+        return yield* Effect.gen(function* () {
+          const manager = yield* VoiceManager;
+          const connection = yield* manager.join({ guildId, channelId });
+          const state = yield* connection.state;
+
+          yield* connection.leave;
+
+          return VoiceConnectionState.$is("Ready")(state);
+        }).pipe(Effect.provide(managerLayer));
+      }),
+    );
+
+    const readyAfterNull = await Effect.runPromise(nullThenRealProgram);
+
+    expect(readyAfterNull).toBe(true);
+  });
 });
