@@ -1,0 +1,175 @@
+---
+title: Voice Connections & DAVE/E2EE
+description: Connect to Discord Voice Gateway v8, stream paced Opus audio over AEAD UDP, handle live region migrations, and integrate DAVE/MLS end-to-end encryption with effecord/voice.
+---
+
+import { Aside, TabItem, Tabs } from "@astrojs/starlight/components";
+
+`effecord/voice` implements Discord Voice Gateway v8, RTP v2 packet framing, IP Discovery, AEAD UDP transport encryption (`aead_aes256_gcm_rtpsize` and `aead_xchacha20_poly1305_rtpsize`), the DAVE/MLS end-to-end encryption session lifecycle, a 20ms paced Opus audio pipeline, and `VoiceManager` in pure TypeScript with zero native dependencies.
+
+Runtime-specific UDP sockets are isolated under `effecord/voice/node` (`node:dgram`), so importing `effecord/voice` never pulls Node built-ins into Cloudflare Workers or edge bundles.
+
+## Package Subpaths
+
+| Subpath | Runtime | Contents |
+| --- | --- | --- |
+| `effecord/voice` | Node, Bun, Deno, Workers | `VoiceManager`, `VoiceGatewaySession`, `VoiceAudioPipeline`, `DaveEngine`, `DaveSession`, `VoiceTransportCipher`, `VoiceUdpTransport`, RTP & protocol v8 codecs |
+| `effecord/voice/node` | Node.js, Bun | `VoiceUdpTransportNode` (`node:dgram` `udp4`/`udp6` layer), `VoiceManagerNode`, `makeVoiceManagerNode` |
+
+## Quickstart: Join a Voice Channel & Play Opus
+
+On Node.js or Bun, provide `VoiceManagerNode` on top of `DiscordGateway` (it bundles `VoiceGatewayTransport.layerWebSocket`, `VoiceUdpTransportNode`, and `DaveEngine.passthrough`; use `makeVoiceManagerNode({ dave })` to supply a custom `libdave` engine or pre-resolved `selfUserId`). Use `voice.joinScoped` to leave automatically when the Effect scope closes:
+
+```ts
+import { Effect, Layer, Redacted, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { DiscordConfig } from "effecord";
+import { DiscordGateway } from "effecord/gateway";
+import { ChannelId, GatewayIntentBitSet, GuildId } from "effecord/model";
+import { DiscordRest } from "effecord/rest";
+import { VoiceManager } from "effecord/voice";
+import { VoiceManagerNode } from "effecord/voice/node";
+
+const configLayer = DiscordConfig.layer({
+  token: Redacted.make(process.env.DISCORD_TOKEN!),
+  intents: GatewayIntentBitSet.of("Guilds", "GuildVoiceStates"),
+});
+
+const restLayer = DiscordRest.layerConfig.pipe(
+  Layer.provide(Layer.mergeAll(configLayer, FetchHttpClient.layer)),
+);
+
+const gatewayLayer = DiscordGateway.layer.pipe(
+  Layer.provide(Layer.mergeAll(configLayer, restLayer)),
+);
+
+const voiceLive = VoiceManagerNode.pipe(Layer.provideMerge(gatewayLayer), Layer.provideMerge(restLayer));
+
+const program = Effect.scoped(
+  Effect.gen(function* () {
+    const voice = yield* VoiceManager;
+
+    const connection = yield* voice.joinScoped({
+      guildId: GuildId.fromUnsafe("100000000000000001"),
+      channelId: ChannelId.fromUnsafe("200000000000000002"),
+    });
+
+    const opusFrames: Stream.Stream<Uint8Array> = Stream.empty;
+    yield* connection.audio.playOpusStream(opusFrames);
+  }),
+);
+
+await Effect.runPromise(program.pipe(Effect.provide(voiceLive)));
+```
+
+On non-Node runtimes, compose `VoiceManager.layerWithDefaults` with your custom `VoiceUdpTransport` layer (or `VoiceManager.layerConfig({ selfUserId })` if you build the layer after Gateway `Ready` has already fired).
+
+<Aside type="caution" title="Gateway Intents & eventTypes">
+  `VoiceManager` relies on `VOICE_STATE_UPDATE`, `VOICE_SERVER_UPDATE`, and `READY` (to resolve `selfUserId`) from the main Gateway. Always include `GatewayIntentBitSet.of("Guilds", "GuildVoiceStates")` in `intents`, and if you narrow `eventTypes`, include `"Ready"`, `"VoiceStateUpdate"`, and `"VoiceServerUpdate"` (or pass `selfUserId` explicitly to `makeVoiceManagerNode` / `VoiceManager.layerConfig`). Use `Layer.provideMerge` when composing `VoiceManagerNode` so `DiscordGateway` and `DiscordRest` stay accessible to your bot.
+</Aside>
+
+## Audio Pipeline (`VoiceAudioPipeline`)
+
+Every `VoiceConnection` exposes a migration-safe `audio` pipeline (`VoiceAudioPipeline.makeFromRef`) that stays alive across `VOICE_SERVER_UPDATE` reconnects:
+
+- **Drift-compensated 20ms pacing**: `playOpusStream(frames)` sets `Speaking(SpeakingFlag.Microphone)`, schedules each Opus packet against a monotonic `Clock.currentTimeMillis` origin at `OPUS_FRAME_DURATION_MILLIS` (`20` ms), and increments 16-bit RTP sequence numbers and 32-bit timestamps (`+960` samples per 20ms at 48 kHz).
+- **Track playback controls & preemption**: `playOpusStream(frames, options)` automatically interrupts any in-flight track (unless `interrupt: false`), supports custom `speakingFlags`, and exposes `pause`, `resume`, `stop`, and `isPlaying` on `connection.audio`.
+- **Automatic 5-frame silence tail**: On completion or stop, `Effect.ensuring` transmits `SILENCE_TAIL_FRAME_COUNT` (`5`) Opus silence frames (`[0xF8, 0xFF, 0xFE]`) before clearing `Speaking(SpeakingFlag.None)` so Discord's jitter buffer flushes cleanly without audio artifacts.
+- **SSRC-demultiplexed receive stream**: `VoiceGatewaySession` eagerly tracks `Speaking` and `ClientDisconnect` SSRC-to-`UserId` mappings from the start of the session, and `connection.audio.receiveStream` fans out UDP packets cleanly across multiple subscribers, drops RTCP, non-Opus, silence, unmapped DAVE ciphertext, and corrupt packets, and emits `ReceivedAudioFrame` values.
+
+```ts
+import { Effect, Option, Stream } from "effect";
+import type { VoiceConnection } from "effecord/voice";
+
+const listenToSpeakers = (connection: VoiceConnection) =>
+  Stream.runForEach(connection.audio.receiveStream, (frame) =>
+    Effect.sync(() => {
+      const speaker = Option.getOrElse(frame.userId, () => `ssrc:${String(frame.ssrc)}`);
+      console.log(speaker, frame.sequence, frame.opus.byteLength);
+    }),
+  );
+```
+
+## Transport Encryption Modes
+
+Discord Voice Gateway v8 negotiates AEAD transport encryption during `Ready` → `SelectProtocol` → `SessionDescription`. `effecord/voice` implements both required modes natively with zero external dependencies:
+
+| Mode | Preference | Implementation | Nonce Layout |
+| --- | --- | --- | --- |
+| `aead_aes256_gcm_rtpsize` | Preferred | WebCrypto `crypto.subtle` AES-256-GCM (cached `CryptoKey`) | 4-byte BE counter in bytes `0..3` of 12-byte IV, appended as 4-byte wire suffix |
+| `aead_xchacha20_poly1305_rtpsize` | Required fallback | Pure TypeScript HChaCha20 + ChaCha20 + Poly1305 (RFC 8439 / `draft-irtf-cfrg-xchacha-03`) | 4-byte BE counter in bytes `0..3` of 24-byte nonce, appended as 4-byte wire suffix |
+
+Both modes authenticate the unencrypted RTP header (12-byte fixed header + CSRC list + 4-byte `0xBEDE` extension preamble when `X = 1`) as AEAD AAD and strip the encrypted RTP extension body and RFC 3550 padding (`P = 1`) after decryption.
+
+You can also instantiate either cipher directly via `VoiceTransportCipher.create(mode, secretKey)` or provide it as an Effect layer with `VoiceTransportCipherAes256Gcm` / `VoiceTransportCipherXChaCha20Poly1305`.
+
+## Live Region Migrations & Channel Moves
+
+Discord can reallocate a guild's voice server mid-call without disconnecting the bot from the voice channel. `VoiceManager` handles these transitions automatically behind a per-guild `Semaphore` and monotonic generation counter:
+
+1. **`VOICE_SERVER_UPDATE` with `endpoint: null`**: Closes the current Voice WebSocket and UDP scope without sending `channel_id: null` to the main Gateway, setting `connection.currentSession` to `Option.none()` while waiting for reallocation.
+2. **`VOICE_SERVER_UPDATE` with a new `endpoint` or rotated `token`**: Tears down the previous voice session, opens a fresh `VoiceGatewaySession` (`Identify`, not `Resume`) against the new endpoint with the current `sessionId` and `channelId`, and swaps it into `connection.session` and `connection.audio` transparently.
+3. **`VOICE_STATE_UPDATE` for self**: Updates `connection.channelId` and `sessionId` when moved to another channel, or tears down the guild's connection scope when `channelId` becomes `null`.
+
+Observe session swaps via `connection.sessionChanges`, connection state via `connection.state`, and fatal mid-session migration failures via `connection.awaitFailure`:
+
+```ts
+import { Effect, Option, Stream } from "effect";
+import type { VoiceConnection } from "effecord/voice";
+
+const watchMigrations = (connection: VoiceConnection) =>
+  Stream.runForEach(connection.sessionChanges, (sessionOpt) =>
+    Effect.logInfo(
+      Option.isSome(sessionOpt) ? "Voice session active" : "Voice server reallocating",
+    ),
+  );
+```
+
+## DAVE / MLS End-to-End Encryption
+
+Discord's DAVE protocol runs MLS over Voice Gateway v8 JSON opcodes (`21`–`24`, `31`) and big-endian binary frames (`25`–`30`), followed by per-frame AES-128-GCM encryption inside the RTP payload.
+
+`effecord/voice` models DAVE as an injectable `DaveEngine` Effect service so core stays pure TypeScript while allowing native/WASM `libdave` adapters:
+
+<Tabs>
+  <TabItem label="Passthrough (Development / Stage)">
+    ```ts
+    import { DaveEngine } from "effecord/voice";
+
+    // Advertises max_dave_protocol_version: 0 and passes Opus frames unchanged.
+    const daveLayer = DaveEngine.passthrough;
+    ```
+  </TabItem>
+  <TabItem label="Custom libdave Adapter">
+    ```ts
+    import { Layer } from "effect";
+    import { DaveEngine } from "effecord/voice";
+
+    // Wrap a native or WASM libdave MLS implementation as a Context.Service layer.
+    const customDaveLayer = Layer.succeed(DaveEngine, {
+      maxProtocolVersion: 1,
+      init: (params) => /* initialize MLS group */,
+      reset: /* reset MLS state */,
+      setExternalSender: (bytes) => /* op 25 external sender */,
+      getKeyPackage: /* op 26 key package */,
+      processProposals: (params) => /* op 27 -> op 28 commit/welcome */,
+      processCommit: (commit) => /* op 29 commit */,
+      processWelcome: (params) => /* op 30 welcome */,
+      canPassthrough: (userId) => /* check downgrade/passthrough window */,
+      encryptFrame: (opus) => /* encrypt Opus frame */,
+      decryptFrame: (userId, frame) => /* decrypt Opus frame */,
+    });
+    ```
+  </TabItem>
+</Tabs>
+
+<Aside type="caution" title="DAVE Requirement">
+  Discord requires DAVE E2EE for DMs, Group DMs, guild voice channels, and Go Live streams (closing non-supporting clients with Voice close code `4017`). Use `DaveEngine.passthrough` for tests, Stage channels, or local development, and supply a `libdave`-backed `DaveEngine` layer for production DAVE-enforced channels.
+</Aside>
+
+## Related Guides
+
+- [Gateway & Sharding](/effecord/reference/gateway-and-sharding/)
+- [Subpaths & Tree-Shaking](/effecord/architecture/subpaths-and-tree-shaking/)
+- [Effect Error & Layer Model](/effecord/architecture/effect-error-and-layer-model/)
+- [Testing Bots & Commands](/effecord/guides/testing/)

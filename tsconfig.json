@@ -26,7 +26,9 @@
       "effecord/builders": ["./src/builders/index.ts"],
       "effecord/interactions": ["./src/interactions/index.ts"],
       "effecord/interactions/fast": ["./src/interactions/fast-codec.ts"],
-      "effecord/util": ["./src/util/index.ts"]
+      "effecord/util": ["./src/util/index.ts"],
+      "effecord/voice": ["./src/voice/index.ts"],
+      "effecord/voice/node": ["./src/voice/udp-node.ts"]
     },
     // Best practices
     "strict": true,

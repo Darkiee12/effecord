@@ -169,6 +169,7 @@ export default defineConfig({
                     slug: "guides/deferred-followups-and-files",
                   },
                   { label: "Command Sync & Diffing", slug: "guides/command-sync-and-diffing" },
+                  { label: "Voice & DAVE/E2EE", slug: "guides/voice" },
                   { label: "Testing Bots & Commands", slug: "guides/testing" },
                   { label: "Examples Catalog", slug: "guides/examples-catalog" },
                 ],
