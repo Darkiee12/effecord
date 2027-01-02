@@ -64,9 +64,10 @@ const makeTable = <K, V>({
   maxEntries: defaultMaxEntries = Infinity,
   ttlMillis: defaultTtlMillis = Infinity,
   eviction = "fifo",
-  isPinned = () => false,
+  isPinned,
 }: MemoryDriverOptions<K, V>) => {
   const map = new Map<K, MemoryEntry<V>>();
+  const isLru = eviction === "lru";
   let nextExpiry = Infinity;
 
   const prune = (now: number) => {
@@ -75,7 +76,7 @@ const makeTable = <K, V>({
 
     for (const [key, entry] of map) {
       if (entry.expiresAt <= now) map.delete(key);
-      else nextExpiry = Math.min(nextExpiry, entry.expiresAt);
+      else if (entry.expiresAt < nextExpiry) nextExpiry = entry.expiresAt;
     }
   };
 
@@ -85,7 +86,7 @@ const makeTable = <K, V>({
     if (overflow <= 0) return;
 
     for (const [key, entry] of map) {
-      if (isPinned(key, entry.value)) continue;
+      if (isPinned !== undefined && isPinned(key, entry.value)) continue;
       map.delete(key);
       overflow -= 1;
 
@@ -98,45 +99,42 @@ const makeTable = <K, V>({
     evictOverflow,
     nextExpiry: () => nextExpiry,
     get: (key: K, now: number, limit = defaultMaxEntries) => {
-      prune(now);
-      evictOverflow(limit);
+      if (nextExpiry !== Infinity) prune(now);
+      if (map.size > limit) evictOverflow(limit);
 
       const entry = map.get(key);
 
       if (entry === undefined) return Option.none();
 
-      if (eviction === "lru") {
+      if (isLru) {
         map.delete(key);
         map.set(key, entry);
       }
 
       return Option.some(entry.value);
     },
-    set: (
-      key: K,
-      value: V,
-      now: number,
-      override?: { readonly maxEntries?: number; readonly ttlMillis?: number },
-    ) => {
-      prune(now);
-      const limit = override?.maxEntries ?? defaultMaxEntries;
-      const ttl = override?.ttlMillis ?? defaultTtlMillis;
-      const expiresAt = now + ttl;
+    set: (key: K, value: V, now: number, limit = defaultMaxEntries, ttl = defaultTtlMillis) => {
+      if (nextExpiry !== Infinity) prune(now);
+      const expiresAt = ttl === Infinity ? Infinity : now + ttl;
 
-      if (eviction === "lru" && map.has(key)) {
+      if (isLru && map.has(key)) {
         map.delete(key);
       }
 
       map.set(key, { value, expiresAt });
-      nextExpiry = Math.min(nextExpiry, expiresAt);
-      evictOverflow(limit);
+
+      if (expiresAt < nextExpiry) {
+        nextExpiry = expiresAt;
+      }
+
+      if (map.size > limit) evictOverflow(limit);
     },
     delete: (key: K) => {
       map.delete(key);
     },
     entries: (now: number, limit = defaultMaxEntries) => {
-      prune(now);
-      evictOverflow(limit);
+      if (nextExpiry !== Infinity) prune(now);
+      if (map.size > limit) evictOverflow(limit);
 
       return Array.from(map, ([key, entry]) => [key, entry.value] as const);
     },
@@ -154,12 +152,31 @@ export const memoryDriver = <K, V>(
 ): Effect.Effect<CacheDriver<never, K, V>> =>
   Effect.sync(() => {
     const table = makeTable<K, V>(options);
+    const hasTtl = (options.ttlMillis ?? Infinity) !== Infinity;
+
+    if (!hasTtl) {
+      return {
+        get: (key) => Effect.sync(() => table.get(key, 0)),
+        set: (key, value) => Effect.sync(() => table.set(key, value, 0)),
+        delete: (key) => Effect.sync(() => table.delete(key)),
+        entries: Effect.sync(() => table.entries(0)),
+        clear: Effect.sync(table.clear),
+      };
+    }
 
     return {
-      get: (key) => Effect.map(Clock.currentTimeMillis, (now) => table.get(key, now)),
-      set: (key, value) => Effect.map(Clock.currentTimeMillis, (now) => table.set(key, value, now)),
+      get: (key) =>
+        Clock.clockWith((clock) => Effect.succeed(table.get(key, clock.currentTimeMillisUnsafe()))),
+      set: (key, value) =>
+        Clock.clockWith((clock) => {
+          table.set(key, value, clock.currentTimeMillisUnsafe());
+
+          return Effect.void;
+        }),
       delete: (key) => Effect.sync(() => table.delete(key)),
-      entries: Effect.map(Clock.currentTimeMillis, (now) => table.entries(now)),
+      entries: Clock.clockWith((clock) =>
+        Effect.succeed(table.entries(clock.currentTimeMillisUnsafe())),
+      ),
       clear: Effect.sync(table.clear),
     };
   });
@@ -172,7 +189,7 @@ export const memoryTTLDriver = <K, V>(ttlMillis: number) => memoryDriver<K, V>({
 
 interface ParentTableEntry<K, V> {
   readonly table: ReturnType<typeof makeTable<K, V>>;
-  lastValue: Option.Option<V>;
+  lastValue: V | undefined;
 }
 
 /** Create an infallible (`E = never`) in-memory {@link ParentCacheDriver} for guild/channel-scoped stores. */
@@ -181,23 +198,15 @@ export const memoryParentDriver = <P, K, V>(
 ): Effect.Effect<ParentCacheDriver<never, P, K, V>> =>
   Effect.sync(() => {
     const baseOptions: MemoryDriverOptions<K, V> = options;
-    const resolver = Option.fromUndefinedOr(options.resolvePolicy);
-    const hasResolver = Option.isSome(resolver);
+    const baseMaxEntries = options.maxEntries ?? Infinity;
+    const baseTtlMillis = options.ttlMillis ?? Infinity;
+    const resolve = options.resolvePolicy;
     const tables = new Map<P, ParentTableEntry<K, V>>();
     let sweepAt = Infinity;
 
-    const effectivePolicy = (parent: P, value: Option.Option<V>): MemoryDriverOptions<K, V> =>
-      Option.match(resolver, {
-        onNone: () => baseOptions,
-        onSome: (resolve) => ({
-          ...baseOptions,
-          ...resolve(parent, Option.getOrUndefined(value)),
-        }),
-      });
-
     const pruneEmptyParent = (parent: P, entry: ParentTableEntry<K, V>): boolean => {
       if (!entry.table.empty()) return false;
-      entry.lastValue = Option.none();
+      entry.lastValue = undefined;
       tables.delete(parent);
 
       return true;
@@ -211,52 +220,111 @@ export const memoryParentDriver = <P, K, V>(
         entry.table.prune(now);
 
         if (!pruneEmptyParent(parent, entry)) {
-          sweepAt = Math.min(sweepAt, entry.table.nextExpiry());
+          const next = entry.table.nextExpiry();
+          if (next < sweepAt) sweepAt = next;
         }
       }
     };
 
-    const afterSweep = <A>(use: (now: number) => A) =>
-      Effect.map(Clock.currentTimeMillis, (now) => {
-        sweep(now);
+    const getWithNow = (parent: P, key: K, now: number): Option.Option<V> => {
+      const entry = tables.get(parent);
 
-        return use(now);
-      });
+      if (entry === undefined) return Option.none();
+
+      const limit =
+        resolve !== undefined
+          ? (resolve(parent, entry.lastValue).maxEntries ?? baseMaxEntries)
+          : baseMaxEntries;
+
+      const result = entry.table.get(key, now, limit);
+      pruneEmptyParent(parent, entry);
+
+      return result;
+    };
+
+    const setWithNow = (
+      parent: P,
+      key: K,
+      value: V,
+      now: number,
+      resolved: MemoryDriverOptions<K, V> | undefined,
+      limit: number,
+      ttl: number,
+    ): void => {
+      const existing = tables.get(parent);
+
+      const entry: ParentTableEntry<K, V> =
+        existing !== undefined
+          ? existing
+          : {
+              table: makeTable<K, V>(
+                resolved !== undefined ? { ...baseOptions, ...resolved } : baseOptions,
+              ),
+              lastValue: resolve !== undefined ? value : undefined,
+            };
+
+      if (resolve !== undefined) {
+        entry.lastValue = value;
+      }
+
+      entry.table.set(key, value, now, limit, ttl);
+
+      if (!pruneEmptyParent(parent, entry)) {
+        if (existing === undefined) tables.set(parent, entry);
+        const next = entry.table.nextExpiry();
+        if (next < sweepAt) sweepAt = next;
+      }
+    };
+
+    const entriesWithNow = (parent: P, now: number): ReadonlyArray<readonly [K, V]> => {
+      const entry = tables.get(parent);
+
+      if (entry === undefined) return [];
+
+      const limit =
+        resolve !== undefined
+          ? (resolve(parent, entry.lastValue).maxEntries ?? baseMaxEntries)
+          : baseMaxEntries;
+
+      const result = entry.table.entries(now, limit);
+      pruneEmptyParent(parent, entry);
+
+      return result;
+    };
 
     return {
       get: (parent, key) =>
-        afterSweep((now) => {
-          const entry = tables.get(parent);
+        Effect.suspend(() => {
+          if (sweepAt === Infinity) {
+            return Effect.succeed(getWithNow(parent, key, 0));
+          }
 
-          if (entry === undefined) return Option.none();
+          return Clock.clockWith((clock) => {
+            const now = clock.currentTimeMillisUnsafe();
+            sweep(now);
 
-          const policy = effectivePolicy(parent, entry.lastValue);
-          const result = entry.table.get(key, now, policy.maxEntries);
-          pruneEmptyParent(parent, entry);
-
-          return result;
+            return Effect.succeed(getWithNow(parent, key, now));
+          });
         }),
       set: (parent, key, value) =>
-        afterSweep((now) => {
-          const trackedValue = hasResolver ? Option.some(value) : Option.none<V>();
-          const policy = effectivePolicy(parent, trackedValue);
-          const existing = tables.get(parent);
+        Effect.suspend(() => {
+          const resolved = resolve !== undefined ? resolve(parent, value) : undefined;
+          const limit = resolved?.maxEntries ?? baseMaxEntries;
+          const ttl = resolved?.ttlMillis ?? baseTtlMillis;
 
-          const entry: ParentTableEntry<K, V> =
-            existing !== undefined
-              ? existing
-              : {
-                  table: makeTable<K, V>(policy),
-                  lastValue: trackedValue,
-                };
+          if (sweepAt === Infinity && ttl === Infinity) {
+            setWithNow(parent, key, value, 0, resolved, limit, ttl);
 
-          entry.lastValue = trackedValue;
-          entry.table.set(key, value, now, policy);
-
-          if (!pruneEmptyParent(parent, entry)) {
-            if (existing === undefined) tables.set(parent, entry);
-            sweepAt = Math.min(sweepAt, entry.table.nextExpiry());
+            return Effect.void;
           }
+
+          return Clock.clockWith((clock) => {
+            const now = clock.currentTimeMillisUnsafe();
+            sweep(now);
+            setWithNow(parent, key, value, now, resolved, limit, ttl);
+
+            return Effect.void;
+          });
         }),
       delete: (parent, key) =>
         Effect.sync(() => {
@@ -267,31 +335,42 @@ export const memoryParentDriver = <P, K, V>(
           pruneEmptyParent(parent, entry);
         }),
       entries: (parent) =>
-        afterSweep((now) => {
-          const entry = tables.get(parent);
+        Effect.suspend(() => {
+          if (sweepAt === Infinity) {
+            return Effect.succeed(entriesWithNow(parent, 0));
+          }
 
-          if (entry === undefined) return [];
+          return Clock.clockWith((clock) => {
+            const now = clock.currentTimeMillisUnsafe();
+            sweep(now);
 
-          const policy = effectivePolicy(parent, entry.lastValue);
-          const result = entry.table.entries(now, policy.maxEntries);
-          pruneEmptyParent(parent, entry);
-
-          return result;
+            return Effect.succeed(entriesWithNow(parent, now));
+          });
         }),
-      parents: afterSweep(() => Array.from(tables.keys())),
+      parents: Effect.suspend(() => {
+        if (sweepAt === Infinity) {
+          return Effect.succeed(Array.from(tables.keys()));
+        }
+
+        return Clock.clockWith((clock) => {
+          sweep(clock.currentTimeMillisUnsafe());
+
+          return Effect.succeed(Array.from(tables.keys()));
+        });
+      }),
       deleteParent: (parent) =>
         Effect.sync(() => {
           const entry = tables.get(parent);
 
           if (entry !== undefined) {
-            entry.lastValue = Option.none();
+            entry.lastValue = undefined;
           }
 
           tables.delete(parent);
         }),
       clear: Effect.sync(() => {
         for (const entry of tables.values()) {
-          entry.lastValue = Option.none();
+          entry.lastValue = undefined;
         }
 
         tables.clear();
@@ -354,14 +433,29 @@ export interface CacheDrivers {
   readonly presences: ParentCacheDriver<CacheDriverError, GuildId, UserId, GatewayPresenceSnapshot>;
 }
 
-const toDriverOptions = <K, V>(policy: ResolvedStorePolicy): MemoryDriverOptions<K, V> =>
-  Option.match(policy.ttlMillis, {
-    onNone: () => ({ maxEntries: policy.enabled ? policy.maxEntries : 0 }),
-    onSome: (ttlMillis) => ({
-      maxEntries: policy.enabled ? policy.maxEntries : 0,
-      ttlMillis,
-    }),
-  });
+const driverOptionsCache = new WeakMap<
+  ResolvedStorePolicy,
+  Pick<MemoryDriverOptions, "maxEntries" | "ttlMillis">
+>();
+
+const toDriverOptions = <K, V>(policy: ResolvedStorePolicy): MemoryDriverOptions<K, V> => {
+  const cached = driverOptionsCache.get(policy);
+
+  if (cached !== undefined) return cached;
+
+  const built: Pick<MemoryDriverOptions, "maxEntries" | "ttlMillis"> = Option.isSome(
+    policy.ttlMillis,
+  )
+    ? {
+        maxEntries: policy.enabled ? policy.maxEntries : 0,
+        ttlMillis: policy.ttlMillis.value,
+      }
+    : { maxEntries: policy.enabled ? policy.maxEntries : 0 };
+
+  driverOptionsCache.set(policy, built);
+
+  return built;
+};
 
 /** Instantiate a complete set of in-memory {@link CacheDrivers} configured from {@link CacheSettings}. */
 export const makeMemoryCacheDrivers = (settings: CacheSettings) => {
@@ -385,9 +479,7 @@ export const makeMemoryCacheDrivers = (settings: CacheSettings) => {
       resolvePolicy: (_channelId, message) =>
         toDriverOptions<MessageId, CachedMessage>(
           settings.messagePolicy(
-            Option.fromUndefinedOr(message).pipe(
-              Option.flatMap((entry) => Option.fromUndefinedOr(entry.guildId)),
-            ),
+            message?.guildId !== undefined ? Option.some(message.guildId) : Option.none(),
           ),
         ),
     }),

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   Context,
+  Duration,
   Effect,
   Fiber,
   Layer,
@@ -388,6 +389,36 @@ test("DiscordGateway.chunkGuild requests members over the shard socket and assem
         "member-60",
         "member-61",
       ]);
+    }),
+  );
+});
+
+test("falls back to default finite timeout when Duration.infinity is supplied", async () => {
+  await run(
+    Effect.gen(function* () {
+      const bus = yield* PubSub.unbounded<GatewayEvent>();
+
+      const transport: ChunkGuildTransport = {
+        subscribe: PubSub.subscribe(bus),
+        send: () => Effect.void,
+      };
+
+      const chunkGuild = yield* makeChunkGuild(transport);
+
+      const fiber = yield* chunkGuild({ guildId, timeout: Duration.infinity }).pipe(
+        Effect.flip,
+        Effect.forkChild,
+      );
+
+      yield* TestClock.adjust(Duration.seconds(31));
+      const error = yield* Fiber.join(fiber);
+
+      expect(error).toBeInstanceOf(ChunkGuildTimeoutError);
+
+      if (error instanceof ChunkGuildTimeoutError) {
+        expect(Number.isFinite(error.timeoutMillis)).toBe(true);
+        expect(error.timeoutMillis).toBe(30_000);
+      }
     }),
   );
 });

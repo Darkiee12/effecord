@@ -1285,3 +1285,21 @@ test("GUILD_BAN_ADD evicts member, presence, and voice state for the banned user
     }),
   );
 });
+
+test("invalid dynamic resolveGuildPolicy falls back to defaultGuild without crashing", async () => {
+  await run(
+    Effect.gen(function* () {
+      const settings = yield* resolveCacheSettings({
+        defaultGuild: { messages: { enabled: true, maxEntries: 25 } },
+        resolveGuildPolicy: () =>
+          Option.some({
+            messages: { enabled: true, maxEntries: -5 },
+          }),
+      });
+
+      const resolved = settings.guildPolicy(guildId);
+      expect(resolved).toEqual(settings.defaultGuild);
+      expect(resolved.messages.maxEntries).toBe(25);
+    }),
+  );
+});

@@ -91,17 +91,63 @@ export interface RedisParentDriverOptions<P, K, V> {
 }
 
 const DEFAULT_KEY_PREFIX = "effecord:cache";
+const REDIS_BATCH_SIZE = 500;
+const INVALID_PREFIX_PATTERN = /[\s*?[\]]/;
 
-const RedisEnvelope = Schema.fromJsonString(
-  Schema.Struct({
-    v: Schema.String,
-    e: Schema.optionalKey(Schema.Finite),
-  }),
-);
+const sanitizeKeyPrefix = (raw: string): string => {
+  const trimmed = raw.replace(/:+$/, "");
 
-const encodeEnvelope = Schema.encodeSync(RedisEnvelope);
+  if (trimmed.length === 0 || INVALID_PREFIX_PATTERN.test(trimmed)) {
+    return DEFAULT_KEY_PREFIX;
+  }
 
-const decodeEnvelope = Schema.decodeUnknownSync(RedisEnvelope);
+  return trimmed;
+};
+
+const escapeKeySegment = (segment: string): string =>
+  segment.replace(/%/g, "%25").replace(/:/g, "%3A");
+
+interface DecodedEnvelope {
+  readonly payload: string;
+  readonly expiresAt: Option.Option<number>;
+}
+
+const encodeEnvelope = (payload: string, expiresAt: Option.Option<number>): string =>
+  Option.match(expiresAt, {
+    onNone: () => `N:${payload}`,
+    onSome: (exp) => `E${exp}:${payload}`,
+  });
+
+interface EnvelopeHeader {
+  readonly sep: number;
+  readonly expiresAt: Option.Option<number>;
+}
+
+const decodeEnvelopeHeader = (raw: string): EnvelopeHeader => {
+  if (raw.startsWith("N:")) {
+    return { sep: 1, expiresAt: Option.none() };
+  }
+
+  if (raw.startsWith("E")) {
+    const sep = raw.indexOf(":");
+
+    if (sep > 1) {
+      const parsed = Number(raw.slice(1, sep));
+
+      if (Number.isFinite(parsed)) {
+        return { sep, expiresAt: Option.some(parsed) };
+      }
+    }
+  }
+
+  throw new Error("Invalid Redis cache envelope");
+};
+
+const decodeEnvelope = (raw: string): DecodedEnvelope => {
+  const { sep, expiresAt } = decodeEnvelopeHeader(raw);
+
+  return { payload: raw.slice(sep + 1), expiresAt };
+};
 
 const CachedGuildSchema = Schema.Struct({
   id: GuildId,
@@ -174,8 +220,31 @@ const trySync = <A>(operation: () => A): Effect.Effect<A, CacheDriverError> =>
     catch: (cause) => new CacheDriverError({ cause }),
   });
 
-const isExpired = (expiresAt: number | undefined, now: number): boolean =>
-  Predicate.isNumber(expiresAt) && expiresAt <= now;
+const hdelBatched = (
+  client: RedisClientLike,
+  key: string,
+  fields: ReadonlyArray<string>,
+): Effect.Effect<void, CacheDriverError> =>
+  Effect.gen(function* () {
+    for (let offset = 0; offset < fields.length; offset += REDIS_BATCH_SIZE) {
+      const batch = fields.slice(offset, offset + REDIS_BATCH_SIZE);
+      yield* runRedis(() => client.hdel(key, ...batch));
+    }
+  });
+
+const delBatched = (
+  client: RedisClientLike,
+  keys: ReadonlyArray<string>,
+): Effect.Effect<void, CacheDriverError> =>
+  Effect.gen(function* () {
+    for (let offset = 0; offset < keys.length; offset += REDIS_BATCH_SIZE) {
+      const batch = keys.slice(offset, offset + REDIS_BATCH_SIZE);
+      yield* runRedis(() => client.del(...batch));
+    }
+  });
+
+const isExpired = (expiresAt: Option.Option<number>, now: number): boolean =>
+  Option.isSome(expiresAt) && expiresAt.value <= now;
 
 interface MutableRedisStorePolicy {
   enabled: boolean;
@@ -185,7 +254,7 @@ interface MutableRedisStorePolicy {
 
 interface DecodedHashEntry {
   readonly field: string;
-  readonly expiresAt: number | undefined;
+  readonly expiresAt: Option.Option<number>;
 }
 
 const toRedisPolicy = (policy: ResolvedStorePolicy): MutableRedisStorePolicy => {
@@ -205,15 +274,20 @@ const toRedisPolicy = (policy: ResolvedStorePolicy): MutableRedisStorePolicy => 
 const decodeHashEntries = (
   rawMap: Record<string, string>,
 ): Effect.Effect<ReadonlyArray<DecodedHashEntry>, CacheDriverError> =>
-  Effect.forEach(Object.entries(rawMap), ([field, raw]) =>
-    trySync(() => decodeEnvelope(raw)).pipe(
-      Effect.map((envelope) => ({ field, expiresAt: envelope.e })),
-    ),
-  );
+  trySync(() => {
+    const entries: Array<DecodedHashEntry> = [];
+
+    for (const [field, raw] of Object.entries(rawMap)) {
+      const { expiresAt } = decodeEnvelopeHeader(raw);
+      entries.push({ field, expiresAt });
+    }
+
+    return entries;
+  });
 
 const compareExpiresAt = (a: DecodedHashEntry, b: DecodedHashEntry): number => {
-  const aExp = a.expiresAt ?? Number.POSITIVE_INFINITY;
-  const bExp = b.expiresAt ?? Number.POSITIVE_INFINITY;
+  const aExp = Option.getOrElse(a.expiresAt, () => Number.POSITIVE_INFINITY);
+  const bExp = Option.getOrElse(b.expiresAt, () => Number.POSITIVE_INFINITY);
 
   if (aExp === bExp) return 0;
 
@@ -273,7 +347,7 @@ const pruneRedisHash = (
     const toDelete = selectEvictions(entries, now, maxEntries, keepField);
 
     if (toDelete.length > 0) {
-      yield* runRedis(() => client.hdel(hashKey, ...toDelete));
+      yield* hdelBatched(client, hashKey, toDelete);
     }
   });
 
@@ -313,13 +387,13 @@ export const redisDriver = <K, V>(
       const envelope = yield* trySync(() => decodeEnvelope(raw));
       const now = yield* Clock.currentTimeMillis;
 
-      if (isExpired(envelope.e, now)) {
+      if (isExpired(envelope.expiresAt, now)) {
         yield* runRedis(() => client.hdel(options.key, field));
 
         return Option.none();
       }
 
-      const value = yield* trySync(() => options.codec.decode(envelope.v));
+      const value = yield* trySync(() => options.codec.decode(envelope.payload));
 
       return Option.some(value);
     }),
@@ -342,11 +416,9 @@ export const redisDriver = <K, V>(
         Option.fromUndefinedOr(resolved.ttlMillis),
       );
 
-      const envelope = yield* trySync(() =>
-        Option.match(ttlMillis, {
-          onNone: () => encodeEnvelope({ v: encoded }),
-          onSome: (ttl) => encodeEnvelope({ v: encoded, e: now + ttl }),
-        }),
+      const envelope = encodeEnvelope(
+        encoded,
+        Option.map(ttlMillis, (ttl) => now + ttl),
       );
 
       yield* runRedis(() => client.hset(options.key, field, envelope));
@@ -371,18 +443,18 @@ export const redisDriver = <K, V>(
     for (const [field, raw] of Object.entries(rawMap)) {
       const envelope = yield* trySync(() => decodeEnvelope(raw));
 
-      if (isExpired(envelope.e, now)) {
+      if (isExpired(envelope.expiresAt, now)) {
         expiredFields.push(field);
         continue;
       }
 
       const key = yield* trySync(() => options.decodeKey(field));
-      const value = yield* trySync(() => options.codec.decode(envelope.v));
-      results.push([key, value] as const);
+      const value = yield* trySync(() => options.codec.decode(envelope.payload));
+      results.push([key, value]);
     }
 
     if (expiredFields.length > 0) {
-      yield* runRedis(() => client.hdel(options.key, ...expiredFields));
+      yield* hdelBatched(client, options.key, expiredFields);
     }
 
     return results;
@@ -399,8 +471,11 @@ export const redisParentDriver = <P, K, V>(
   client: RedisClientLike,
   options: RedisParentDriverOptions<P, K, V>,
 ): ParentCacheDriver<CacheDriverError, P, K, V> => {
-  const parentsKey = `${options.keyPrefix}:__parents__`;
-  const parentHashKey = (parent: P) => `${options.keyPrefix}:${options.encodeParent(parent)}`;
+  const prefix = sanitizeKeyPrefix(options.keyPrefix);
+  const parentsKey = `${prefix}:__parents__`;
+
+  const parentHashKey = (parent: P) =>
+    `${prefix}:${escapeKeySegment(options.encodeParent(parent))}`;
 
   return {
     get: (parent, key) =>
@@ -416,13 +491,13 @@ export const redisParentDriver = <P, K, V>(
         const envelope = yield* trySync(() => decodeEnvelope(raw));
         const now = yield* Clock.currentTimeMillis;
 
-        if (isExpired(envelope.e, now)) {
+        if (isExpired(envelope.expiresAt, now)) {
           yield* runRedis(() => client.hdel(hashKey, field));
 
           return Option.none();
         }
 
-        const value = yield* trySync(() => options.codec.decode(envelope.v));
+        const value = yield* trySync(() => options.codec.decode(envelope.payload));
 
         return Option.some(value);
       }),
@@ -438,7 +513,7 @@ export const redisParentDriver = <P, K, V>(
         }
 
         const encodedParent = options.encodeParent(parent);
-        const hashKey = `${options.keyPrefix}:${encodedParent}`;
+        const hashKey = `${prefix}:${escapeKeySegment(encodedParent)}`;
         const field = options.encodeKey(key);
         const encoded = yield* trySync(() => options.codec.encode(value));
         const now = yield* Clock.currentTimeMillis;
@@ -447,11 +522,9 @@ export const redisParentDriver = <P, K, V>(
           Option.fromUndefinedOr(resolved.ttlMillis),
         );
 
-        const envelope = yield* trySync(() =>
-          Option.match(ttlMillis, {
-            onNone: () => encodeEnvelope({ v: encoded }),
-            onSome: (ttl) => encodeEnvelope({ v: encoded, e: now + ttl }),
-          }),
+        const envelope = encodeEnvelope(
+          encoded,
+          Option.map(ttlMillis, (ttl) => now + ttl),
         );
 
         yield* runRedis(() => client.hset(hashKey, field, envelope));
@@ -487,18 +560,18 @@ export const redisParentDriver = <P, K, V>(
         for (const [field, raw] of Object.entries(rawMap)) {
           const envelope = yield* trySync(() => decodeEnvelope(raw));
 
-          if (isExpired(envelope.e, now)) {
+          if (isExpired(envelope.expiresAt, now)) {
             expiredFields.push(field);
             continue;
           }
 
           const key = yield* trySync(() => options.decodeKey(field));
-          const value = yield* trySync(() => options.codec.decode(envelope.v));
-          results.push([key, value] as const);
+          const value = yield* trySync(() => options.codec.decode(envelope.payload));
+          results.push([key, value]);
         }
 
         if (expiredFields.length > 0) {
-          yield* runRedis(() => client.hdel(hashKey, ...expiredFields));
+          yield* hdelBatched(client, hashKey, expiredFields);
         }
 
         return results;
@@ -518,7 +591,7 @@ export const redisParentDriver = <P, K, V>(
     deleteParent: (parent) =>
       Effect.gen(function* () {
         const encodedParent = options.encodeParent(parent);
-        yield* runRedis(() => client.del(`${options.keyPrefix}:${encodedParent}`));
+        yield* runRedis(() => client.del(`${prefix}:${escapeKeySegment(encodedParent)}`));
         yield* runRedis(() => client.srem(parentsKey, encodedParent));
       }),
 
@@ -526,8 +599,8 @@ export const redisParentDriver = <P, K, V>(
       const members = yield* runRedis(() => client.smembers(parentsKey));
 
       if (members.length > 0) {
-        const keys = members.map((member) => `${options.keyPrefix}:${member}`);
-        yield* runRedis(() => client.del(...keys));
+        const keys = members.map((member) => `${prefix}:${escapeKeySegment(member)}`);
+        yield* delBatched(client, keys);
       }
 
       yield* runRedis(() => client.del(parentsKey));
@@ -544,7 +617,7 @@ export const makeRedisCacheDrivers = (
   settings: CacheSettings,
   options: RedisCacheOptions = {},
 ): CacheDrivers => {
-  const prefix = options.keyPrefix ?? DEFAULT_KEY_PREFIX;
+  const prefix = sanitizeKeyPrefix(options.keyPrefix ?? DEFAULT_KEY_PREFIX);
   const guildKeys = decodeSnowflakeKey(GuildId);
   const channelKeys = decodeSnowflakeKey(ChannelId);
   const userKeys = decodeSnowflakeKey(UserId);

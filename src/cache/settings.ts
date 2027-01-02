@@ -332,20 +332,43 @@ export const resolveCacheSettings = (
         const dynamicResolver = Option.fromUndefinedOr(options.resolveGuildPolicy);
         let currentBotUserId = Option.none<UserId>();
 
-        const guildPolicy = (guildId: GuildId): GuildCachePolicy =>
-          MutableHashMap.get(overrides, guildId).pipe(
-            Option.orElse(() =>
-              Option.flatMap(dynamicResolver, (resolve) =>
-                Option.map(resolve(guildId), (policyOptions) =>
-                  Result.getOrElse(
-                    resolveGuildPolicyResult(policyOptions, defaultGuild),
-                    () => defaultGuild,
-                  ),
-                ),
-              ),
-            ),
-            Option.getOrElse(() => defaultGuild),
+        const guildPolicy = (guildId: GuildId): GuildCachePolicy => {
+          const override = MutableHashMap.get(overrides, guildId);
+
+          if (Option.isSome(override)) {
+            return override.value;
+          }
+
+          if (Option.isNone(dynamicResolver)) {
+            return defaultGuild;
+          }
+
+          const dynamicOptions = dynamicResolver.value(guildId);
+
+          if (Option.isNone(dynamicOptions)) {
+            return defaultGuild;
+          }
+
+          const resolved = resolveGuildPolicyResult(
+            dynamicOptions.value,
+            defaultGuild,
+            `resolveGuildPolicy.${guildId}`,
           );
+
+          if (Result.isSuccess(resolved)) {
+            return resolved.success;
+          }
+
+          Effect.runSync(
+            Effect.logWarning("Invalid dynamic guild cache policy; falling back to defaultGuild", {
+              guildId: guildId.toString(),
+              field: resolved.failure.field,
+              message: resolved.failure.message,
+            }),
+          );
+
+          return defaultGuild;
+        };
 
         return {
           guilds: options.guilds ?? true,

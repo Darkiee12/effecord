@@ -259,3 +259,43 @@ test.each(kinds)("%s reconnect gets a fresh decompressor bound to its own scope"
     }),
   );
 });
+
+test("zlib-stream rejects buffered fragments exceeding maxPendingBytes and stays failed", async () => {
+  await run(
+    Effect.gen(function* () {
+      const decompressor = yield* makeGatewayDecompressor("zlib-stream", {
+        maxPendingBytes: 16,
+      });
+
+      const first = new Uint8Array(10).fill(0x01);
+      const second = new Uint8Array(10).fill(0x02);
+
+      expect(yield* decompressor.decode(first)).toEqual(Option.none());
+      const failure = yield* decompressor.decode(second).pipe(Effect.flip);
+      expect(failure).toBeInstanceOf(GatewayDecompressionError);
+
+      const next = yield* decompressor
+        .decode(Uint8Array.of(0x00, 0x00, 0xff, 0xff))
+        .pipe(Effect.flip);
+
+      expect(next).toBeInstanceOf(GatewayDecompressionError);
+    }),
+  );
+});
+
+test.each(kinds)("%s rejects decompressed output exceeding maxDecompressedBytes", async (kind) => {
+  await run(
+    Effect.gen(function* () {
+      const compressor = yield* makeCompressor(kind);
+
+      const decompressor = yield* makeGatewayDecompressor(kind, {
+        maxDecompressedBytes: 64,
+      });
+
+      const frame = yield* compressor.encode(messages[0] ?? "");
+
+      const failure = yield* decompressor.decode(frame).pipe(Effect.flip);
+      expect(failure).toBeInstanceOf(GatewayDecompressionError);
+    }),
+  );
+});

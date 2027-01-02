@@ -521,4 +521,67 @@ describe("Redis cache drivers", () => {
 
     expect(zeroRemaining).toEqual([]);
   });
+
+  test("batches del and hdel calls and sanitizes keyPrefix delimiters", async () => {
+    const baseRedis = makeFakeRedis();
+    const delBatchSizes: Array<number> = [];
+    const hdelBatchSizes: Array<number> = [];
+    const writtenKeys: Array<string> = [];
+
+    const spyRedis: RedisClientLike = {
+      ...baseRedis,
+      hset: async (key, field, value) => {
+        writtenKeys.push(key);
+
+        return baseRedis.hset(key, field, value);
+      },
+      del: async (...keys) => {
+        delBatchSizes.push(keys.length);
+
+        return baseRedis.del(...keys);
+      },
+      hdel: async (key, ...fields) => {
+        hdelBatchSizes.push(fields.length);
+
+        return baseRedis.hdel(key, ...fields);
+      },
+    };
+
+    const roleTemplate = decodeRole({
+      id: "600000000000000001",
+      name: "BatchRole",
+      color: 0,
+      colors: { primary_color: 0, secondary_color: null, tertiary_color: null },
+      hoist: false,
+      position: 1,
+      permissions: "0",
+      managed: false,
+      mentionable: false,
+      flags: 0,
+    });
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const settings = yield* resolveCacheSettings({
+          users: { enabled: true, maxEntries: 600 },
+        });
+
+        const drivers = makeRedisCacheDrivers(spyRedis, settings, {
+          keyPrefix: "bad * prefix",
+        });
+
+        for (let i = 1; i <= 510; i++) {
+          const gId = decodeGuildId(String(500_000_000_000_000_000n + BigInt(i)));
+          yield* drivers.roles.set(gId, roleTemplate.id, roleTemplate);
+        }
+
+        yield* drivers.roles.clear;
+      }),
+    );
+
+    expect(writtenKeys[0]?.startsWith("effecord:cache:roles:")).toBe(true);
+    expect(delBatchSizes.length).toBeGreaterThanOrEqual(2);
+    expect(Math.max(...delBatchSizes)).toBeLessThanOrEqual(500);
+    expect(hdelBatchSizes.every((size) => size <= 500)).toBe(true);
+  });
 });

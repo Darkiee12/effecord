@@ -32,6 +32,7 @@
  * @module
  */
 import {
+  Array as Arr,
   Cause,
   Effect,
   Exit,
@@ -43,6 +44,7 @@ import {
   Result,
   Schema,
   SchemaIssue,
+  SchemaParser,
 } from "effect";
 
 import { InteractionCallbackType } from "#model/interaction";
@@ -158,12 +160,26 @@ const emptyState: ModalState = {
 
 const formatSchemaIssue = SchemaIssue.makeFormatterDefault();
 
+const makeModalCallbackSync = SchemaParser.make(InteractionModalCallbackData);
+
 const extractIssueField = (issue: SchemaIssue.Issue): string =>
   Match.value(issue).pipe(
     Match.tags({
-      Pointer: ({ path }) => (path[0] !== undefined ? String(path[0]) : "modal"),
-      Composite: ({ issues }) => extractIssueField(issues[0]),
-      AnyOf: ({ issues }) => (issues[0] !== undefined ? extractIssueField(issues[0]) : "modal"),
+      Pointer: ({ path }) =>
+        Option.match(Arr.head(path), {
+          onNone: () => "modal",
+          onSome: String,
+        }),
+      Composite: ({ issues }) =>
+        Option.match(Arr.head(issues), {
+          onNone: () => "modal",
+          onSome: extractIssueField,
+        }),
+      AnyOf: ({ issues }) =>
+        Option.match(Arr.head(issues), {
+          onNone: () => "modal",
+          onSome: extractIssueField,
+        }),
       Encoding: ({ issue: nested }) => extractIssueField(nested),
       Filter: ({ issue: nested }) => extractIssueField(nested),
     }),
@@ -207,13 +223,17 @@ const buildModalData = (
     );
   }
 
-  return runModalValidation(
-    InteractionModalCallbackData.makeEffect({
-      customId: state.customId.value,
-      title: state.title.value,
-      components: state.components,
-    }),
-  );
+  const input = {
+    customId: state.customId.value,
+    title: state.title.value,
+    components: state.components,
+  };
+
+  try {
+    return Result.succeed(makeModalCallbackSync(input));
+  } catch {
+    return runModalValidation(InteractionModalCallbackData.makeEffect(input));
+  }
 };
 
 const isTextInputComponent = (

@@ -12,7 +12,6 @@
  * @module
  */
 import {
-  Array as Arr,
   Clock,
   Data,
   Deferred,
@@ -210,7 +209,9 @@ const acceptsWireEvent = (eventMask: Option.Option<bigint>, wireName: string): b
 
 const makeWriter = Effect.fnUntraced(function* (id: number, writer: Socket.Writer) {
   const lock = yield* Semaphore.make(1);
-  let sent: ReadonlyArray<number> = [];
+  const ring = new Float64Array(OUTBOUND_LIMIT);
+  let head = 0;
+  let count = 0;
 
   return (command: GatewayOutbound, reserved = 0) =>
     Effect.gen(function* () {
@@ -225,14 +226,19 @@ const makeWriter = Effect.fnUntraced(function* (id: number, writer: Socket.Write
       yield* lock.withPermit(
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
+          const cutoff = now - OUTBOUND_WINDOW;
 
-          sent = Arr.dropWhile(sent, (at) => now >= at + OUTBOUND_WINDOW);
+          while (count > 0 && (ring[head] ?? 0) <= cutoff) {
+            head = (head + 1) % OUTBOUND_LIMIT;
+            count -= 1;
+          }
 
-          if (sent.length >= OUTBOUND_LIMIT - reserved) {
+          if (count >= OUTBOUND_LIMIT - reserved) {
             return yield* new GatewaySendError({ shardId: id, reason: "RateLimited" });
           }
 
-          sent = Arr.append(sent, now);
+          ring[(head + count) % OUTBOUND_LIMIT] = now;
+          count += 1;
           yield* writer.write(text).pipe(
             Effect.mapError(socketError),
             Effect.timeoutOrElse({
