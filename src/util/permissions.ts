@@ -23,8 +23,7 @@ import {
   type PermissionBitSet,
   PermissionFlag,
   type PermissionOverwrite,
-  isMember,
-  isRole,
+  PermissionOverwriteType,
 } from "#model/permission";
 import type { RoleId } from "#model/role";
 import type { UserId } from "#model/user";
@@ -39,19 +38,131 @@ const computeAllPermissionBits = (): bigint => {
   return bits;
 };
 
+const ADMIN_BIT = Permission.flags.Administrator.bits;
+
 /**
  * Permission bitset containing every documented Discord v10 permission flag.
  */
-export const ALL_PERMISSIONS: PermissionBitSet = new Permission({
-  bits: computeAllPermissionBits(),
-});
+export const ALL_PERMISSIONS: PermissionBitSet = new Permission(
+  { bits: computeAllPermissionBits() },
+  { disableChecks: true },
+);
 
 /**
  * Empty permission bitset with no permission flags enabled.
  */
-export const NONE_PERMISSIONS: PermissionBitSet = new Permission({ bits: 0n });
+export const NONE_PERMISSIONS: PermissionBitSet = Permission.empty;
 
-const sameSnowflake = (left: bigint, right: bigint): boolean => left === right;
+const SMALL_ROLE_SCAN_THRESHOLD = 8;
+
+const hasRoleId = (
+  roleId: bigint,
+  memberRoleIds: ReadonlyArray<RoleId>,
+  memberRoleSet: ReadonlySet<bigint> | undefined,
+): boolean => {
+  if (memberRoleSet !== undefined) {
+    return memberRoleSet.has(roleId);
+  }
+
+  for (let i = 0; i < memberRoleIds.length; i += 1) {
+    if (memberRoleIds[i] === roleId) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+const buildRoleSet = (memberRoleIds: ReadonlyArray<RoleId>): ReadonlySet<bigint> | undefined =>
+  memberRoleIds.length > SMALL_ROLE_SCAN_THRESHOLD ? new Set<bigint>(memberRoleIds) : undefined;
+
+const computeBaseBits = (
+  input: BasePermissionsInput,
+  memberRoleSet: ReadonlySet<bigint> | undefined,
+): bigint => {
+  const guildId = input.guildId;
+  const memberRoleIds = input.memberRoleIds;
+  const everyoneId: bigint = guildId;
+  const roles = input.roles;
+  let bits = 0n;
+
+  for (let i = 0; i < roles.length; i += 1) {
+    const role = roles[i];
+
+    if (
+      role !== undefined &&
+      (role.id === everyoneId || hasRoleId(role.id, memberRoleIds, memberRoleSet))
+    ) {
+      bits |= role.permissions.bits;
+    }
+  }
+
+  return bits;
+};
+
+const applyOverwritesBits = (
+  baseBits: bigint,
+  guildId: GuildId,
+  userId: UserId,
+  memberRoleIds: ReadonlyArray<RoleId>,
+  memberRoleSet: ReadonlySet<bigint> | undefined,
+  overwrites: ReadonlyArray<PermissionOverwrite> | undefined,
+): bigint => {
+  if (overwrites === undefined || overwrites.length === 0) {
+    return baseBits;
+  }
+
+  const everyoneId: bigint = guildId;
+  let hasEveryone = false;
+  let everyoneDeny = 0n;
+  let everyoneAllow = 0n;
+  let roleDeny = 0n;
+  let roleAllow = 0n;
+  let hasMember = false;
+  let memberDeny = 0n;
+  let memberAllow = 0n;
+
+  for (let i = 0; i < overwrites.length; i += 1) {
+    const overwrite = overwrites[i];
+
+    if (overwrite === undefined) {
+      continue;
+    }
+
+    if (overwrite.type === PermissionOverwriteType.enums.Role) {
+      if (overwrite.id === everyoneId) {
+        if (!hasEveryone) {
+          hasEveryone = true;
+          everyoneDeny = overwrite.deny.bits;
+          everyoneAllow = overwrite.allow.bits;
+        }
+      } else if (hasRoleId(overwrite.id, memberRoleIds, memberRoleSet)) {
+        roleDeny |= overwrite.deny.bits;
+        roleAllow |= overwrite.allow.bits;
+      }
+    } else if (overwrite.id === userId && !hasMember) {
+      hasMember = true;
+      memberDeny = overwrite.deny.bits;
+      memberAllow = overwrite.allow.bits;
+    }
+  }
+
+  let bits = baseBits;
+
+  if (hasEveryone) {
+    bits = (bits & ~everyoneDeny) | everyoneAllow;
+  }
+
+  if (roleDeny !== 0n || roleAllow !== 0n) {
+    bits = (bits & ~roleDeny) | roleAllow;
+  }
+
+  if (hasMember) {
+    bits = (bits & ~memberDeny) | memberAllow;
+  }
+
+  return bits;
+};
 
 /**
  * Minimal role projection required for Discord base permission calculation.
@@ -104,18 +215,13 @@ export const computeBasePermissions = (input: BasePermissionsInput): PermissionB
     return ALL_PERMISSIONS;
   }
 
-  const memberRoleSet = new Set<bigint>(input.memberRoleIds);
-  let bits = 0n;
+  const bits = computeBaseBits(input, buildRoleSet(input.memberRoleIds));
 
-  for (const role of input.roles) {
-    if (sameSnowflake(role.id, input.guildId) || memberRoleSet.has(role.id)) {
-      bits |= role.permissions.bits;
-    }
+  if ((bits & ADMIN_BIT) === ADMIN_BIT) {
+    return ALL_PERMISSIONS;
   }
 
-  const permissions = new Permission({ bits });
-
-  return permissions.has("Administrator") ? ALL_PERMISSIONS : permissions;
+  return bits === 0n ? NONE_PERMISSIONS : new Permission({ bits }, { disableChecks: true });
 };
 
 /**
@@ -128,48 +234,22 @@ export const computeOverwrites = (
   basePermissions: PermissionBitSet,
   input: ChannelOverwritesInput,
 ): PermissionBitSet => {
-  if (basePermissions.has("Administrator")) {
+  if ((basePermissions.bits & ADMIN_BIT) === ADMIN_BIT) {
     return ALL_PERMISSIONS;
   }
 
-  const overwrites = Option.getOrElse(Option.fromUndefinedOr(input.overwrites), () => []);
-  const memberRoleSet = new Set<bigint>(input.memberRoleIds);
-  let bits = basePermissions.bits;
+  const bits = applyOverwritesBits(
+    basePermissions.bits,
+    input.guildId,
+    input.userId,
+    input.memberRoleIds,
+    buildRoleSet(input.memberRoleIds),
+    input.overwrites,
+  );
 
-  for (const overwrite of overwrites) {
-    if (isRole(overwrite) && sameSnowflake(overwrite.id, input.guildId)) {
-      bits &= ~overwrite.deny.bits;
-      bits |= overwrite.allow.bits;
-      break;
-    }
-  }
-
-  let roleAllow = 0n;
-  let roleDeny = 0n;
-
-  for (const overwrite of overwrites) {
-    if (
-      isRole(overwrite) &&
-      !sameSnowflake(overwrite.id, input.guildId) &&
-      memberRoleSet.has(overwrite.id)
-    ) {
-      roleAllow |= overwrite.allow.bits;
-      roleDeny |= overwrite.deny.bits;
-    }
-  }
-
-  bits &= ~roleDeny;
-  bits |= roleAllow;
-
-  for (const overwrite of overwrites) {
-    if (isMember(overwrite) && overwrite.id === input.userId) {
-      bits &= ~overwrite.deny.bits;
-      bits |= overwrite.allow.bits;
-      break;
-    }
-  }
-
-  return new Permission({ bits });
+  return bits === basePermissions.bits
+    ? basePermissions
+    : new Permission({ bits }, { disableChecks: true });
 };
 
 /**
@@ -189,9 +269,27 @@ export const computeOverwrites = (
  * ```
  */
 export const computeChannelPermissions = (input: ChannelPermissionsInput): PermissionBitSet => {
-  const basePermissions = computeBasePermissions(input);
+  if (input.ownerId === input.userId) {
+    return ALL_PERMISSIONS;
+  }
 
-  return computeOverwrites(basePermissions, input);
+  const memberRoleSet = buildRoleSet(input.memberRoleIds);
+  const baseBits = computeBaseBits(input, memberRoleSet);
+
+  if ((baseBits & ADMIN_BIT) === ADMIN_BIT) {
+    return ALL_PERMISSIONS;
+  }
+
+  const bits = applyOverwritesBits(
+    baseBits,
+    input.guildId,
+    input.userId,
+    input.memberRoleIds,
+    memberRoleSet,
+    input.overwrites,
+  );
+
+  return bits === 0n ? NONE_PERMISSIONS : new Permission({ bits }, { disableChecks: true });
 };
 
 /**
@@ -200,35 +298,40 @@ export const computeChannelPermissions = (input: ChannelPermissionsInput): Permi
 export const hasEffectivePermission = (
   permissions: PermissionBitSet,
   permission: PermissionFlag,
-): boolean => permissions.has("Administrator") || permissions.has(permission);
+): boolean => (permissions.bits & ADMIN_BIT) === ADMIN_BIT || permissions.has(permission);
 
 /**
- * Check whether a permission bitset satisfies every flag in `required`, treating `Administrator` as granting every flag.
+ * Check whether a permission bitset satisfies every flag in `required`, treating `Administrator` as granting all flags.
  */
 export const hasEffectivePermissions = (
   permissions: PermissionBitSet,
   required: ReadonlyArray<PermissionFlag>,
-): boolean => permissions.has("Administrator") || permissions.all(required);
+): boolean => (permissions.bits & ADMIN_BIT) === ADMIN_BIT || permissions.all(required);
 
 /**
- * Check whether the application has `permission` in the interaction's context,
- * honoring `Administrator` and falling back to `isPrivateContext` when `appPermissions` is omitted.
+ * Check whether the application has a single effective permission in an interaction context.
+ * Private contexts (`BotDm`, `PrivateChannel`) treat omitted `appPermissions` as permitted.
  */
 export const appCan = (interaction: Interaction, permission: PermissionFlag): boolean =>
   Option.match(interactionAppPermissions(interaction), {
+    onSome: (permissions) => hasEffectivePermission(permissions, permission),
     onNone: () => isPrivateContext(interaction),
-    onSome: (appPermissions) => hasEffectivePermission(appPermissions, permission),
   });
 
 /**
- * Check whether the application has every flag in `required` in the interaction's context,
- * honoring `Administrator` and falling back to `isPrivateContext` when `appPermissions` is omitted.
+ * Check whether the application has all required effective permissions in an interaction context.
+ * Private contexts (`BotDm`, `PrivateChannel`) treat omitted `appPermissions` as permitted.
  */
 export const appCanAll = (
   interaction: Interaction,
   required: ReadonlyArray<PermissionFlag>,
-): boolean =>
-  Option.match(interactionAppPermissions(interaction), {
-    onNone: () => required.length === 0 || isPrivateContext(interaction),
-    onSome: (appPermissions) => hasEffectivePermissions(appPermissions, required),
+): boolean => {
+  if (required.length === 0) {
+    return true;
+  }
+
+  return Option.match(interactionAppPermissions(interaction), {
+    onSome: (permissions) => hasEffectivePermissions(permissions, required),
+    onNone: () => isPrivateContext(interaction),
   });
+};

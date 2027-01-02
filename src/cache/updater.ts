@@ -26,7 +26,6 @@ import {
   DiscordCacheDrivers,
   type CacheDriverError,
   type CacheDrivers,
-  type CachedChannel,
   type CachedGuild,
   type CachedGuildData,
   type CachedMember,
@@ -88,22 +87,123 @@ export const makeCacheUpdater = (
   settings: CacheSettings,
   shardCount: number,
 ) => {
-  const removeChannel = (id: ChannelId) =>
-    drivers.channels.delete(id).pipe(Effect.andThen(drivers.messages.deleteParent(id)));
+  const guildChannels = new Map<GuildId, Set<ChannelId>>();
+  const channelToGuild = new Map<ChannelId, GuildId>();
+  const guildMessageChannels = new Map<GuildId, Set<ChannelId>>();
+  const messageChannelToGuild = new Map<ChannelId, GuildId>();
+  let indexHydrated = false;
+
+  const trackChannel = (channelId: ChannelId, guildId: GuildId) => {
+    const previous = channelToGuild.get(channelId);
+
+    if (previous === guildId) return;
+
+    if (previous !== undefined) {
+      const prevSet = guildChannels.get(previous);
+      prevSet?.delete(channelId);
+      if (prevSet !== undefined && prevSet.size === 0) guildChannels.delete(previous);
+    }
+
+    channelToGuild.set(channelId, guildId);
+    let set = guildChannels.get(guildId);
+
+    if (set === undefined) {
+      set = new Set();
+      guildChannels.set(guildId, set);
+    }
+
+    set.add(channelId);
+  };
+
+  const trackMessageChannel = (channelId: ChannelId, guildId: GuildId) => {
+    const previous = messageChannelToGuild.get(channelId);
+
+    if (previous === guildId) return;
+
+    if (previous !== undefined) {
+      const prevSet = guildMessageChannels.get(previous);
+      prevSet?.delete(channelId);
+      if (prevSet !== undefined && prevSet.size === 0) guildMessageChannels.delete(previous);
+    }
+
+    messageChannelToGuild.set(channelId, guildId);
+    let set = guildMessageChannels.get(guildId);
+
+    if (set === undefined) {
+      set = new Set();
+      guildMessageChannels.set(guildId, set);
+    }
+
+    set.add(channelId);
+  };
+
+  const untrackChannel = (channelId: ChannelId) => {
+    const guildId = channelToGuild.get(channelId);
+
+    if (guildId !== undefined) {
+      channelToGuild.delete(channelId);
+      const set = guildChannels.get(guildId);
+      set?.delete(channelId);
+      if (set !== undefined && set.size === 0) guildChannels.delete(guildId);
+    }
+
+    const msgGuildId = messageChannelToGuild.get(channelId);
+
+    if (msgGuildId !== undefined) {
+      messageChannelToGuild.delete(channelId);
+      const set = guildMessageChannels.get(msgGuildId);
+      set?.delete(channelId);
+      if (set !== undefined && set.size === 0) guildMessageChannels.delete(msgGuildId);
+    }
+  };
+
+  const ensureIndexHydrated = Effect.fnUntraced(function* () {
+    if (indexHydrated) return;
+
+    for (const [channelId, cached] of yield* drivers.channels.entries) {
+      if (cached.guildId !== undefined) trackChannel(channelId, cached.guildId);
+    }
+
+    for (const channelId of yield* drivers.messages.parents) {
+      const messages = yield* drivers.messages.entries(channelId);
+
+      for (const [, message] of messages) {
+        if (message.guildId !== undefined) {
+          trackMessageChannel(channelId, message.guildId);
+          break;
+        }
+      }
+    }
+
+    indexHydrated = true;
+  });
+
+  const removeChannel = (id: ChannelId) => {
+    untrackChannel(id);
+
+    return drivers.channels.delete(id).pipe(Effect.andThen(drivers.messages.deleteParent(id)));
+  };
 
   const removeGuildChannels = Effect.fnUntraced(function* (
     id: GuildId,
     retain: ReadonlySet<ChannelId>,
   ) {
-    for (const [channelId, cached] of yield* drivers.channels.entries) {
-      if (cached.guildId === id && !retain.has(channelId)) yield* removeChannel(channelId);
+    yield* ensureIndexHydrated();
+
+    const cachedChannels = guildChannels.get(id);
+
+    if (cachedChannels !== undefined) {
+      for (const channelId of Array.from(cachedChannels)) {
+        if (!retain.has(channelId)) yield* removeChannel(channelId);
+      }
     }
 
-    for (const channelId of yield* drivers.messages.parents) {
-      if (retain.has(channelId)) continue;
-      const messages = yield* drivers.messages.entries(channelId);
+    const cachedMessageChannels = guildMessageChannels.get(id);
 
-      if (messages.some(([, message]) => message.guildId === id)) yield* removeChannel(channelId);
+    if (cachedMessageChannels !== undefined) {
+      for (const channelId of Array.from(cachedMessageChannels)) {
+        if (!retain.has(channelId)) yield* removeChannel(channelId);
+      }
     }
   });
 
@@ -211,37 +311,63 @@ export const makeCacheUpdater = (
   const saveChannel = (channel: GatewayChannel, guildId: Option.Option<GuildId>) => {
     if (!settings.channelEnabled(guildId)) return Effect.void;
 
-    const entry: CachedChannel = Option.match(guildId, {
-      onNone: () => ({ channel }),
-      onSome: (id) => ({ channel, guildId: id }),
-    });
+    if (Option.isSome(guildId)) {
+      trackChannel(channel.id, guildId.value);
 
-    return drivers.channels.set(channel.id, entry);
+      return drivers.channels.set(channel.id, { channel, guildId: guildId.value });
+    }
+
+    return drivers.channels.set(channel.id, { channel });
   };
 
   const saveGuild = Effect.fnUntraced(function* (guild: GatewayGuild) {
     const id = guild.id;
     const policy = settings.guildPolicy(id);
-    const channels = [...guild.channels, ...guild.threads];
-    const current = new Set(channels.map((channel) => channel.id));
-    yield* removeGuildChannels(id, policy.channels ? current : new Set());
 
-    if (policy.channels) {
-      for (const channel of channels) yield* saveChannel(channel, Option.some(id));
+    if (!indexHydrated) {
+      yield* ensureIndexHydrated();
     }
 
-    yield* replaceRoles(id, guild.roles);
+    if (guildChannels.has(id) || guildMessageChannels.has(id)) {
+      const retain = new Set<ChannelId>();
+
+      if (policy.channels) {
+        for (const channel of guild.channels) retain.add(channel.id);
+        for (const thread of guild.threads) retain.add(thread.id);
+      }
+
+      yield* removeGuildChannels(id, retain);
+    }
+
+    if (policy.channels) {
+      for (const channel of guild.channels) {
+        trackChannel(channel.id, id);
+        yield* drivers.channels.set(channel.id, { channel, guildId: id });
+      }
+
+      for (const thread of guild.threads) {
+        trackChannel(thread.id, id);
+        yield* drivers.channels.set(thread.id, { channel: thread, guildId: id });
+      }
+    }
+
+    yield* drivers.roles.deleteParent(id);
+
+    if (policy.roles) {
+      for (const role of guild.roles) yield* drivers.roles.set(id, role.id, role);
+    }
 
     if (policy.members.enabled) {
       yield* drivers.members.deleteParent(id);
+      const cacheUsers = settings.users.enabled;
 
       for (const member of guild.members) {
-        const user = Option.fromUndefinedOr(member.user);
+        const user = member.user;
 
-        if (Option.isNone(user)) continue;
-        yield* drivers.members.set(id, user.value.id, member);
+        if (user === undefined) continue;
+        yield* drivers.members.set(id, user.id, member);
 
-        if (settings.users.enabled) yield* drivers.users.set(user.value.id, user.value);
+        if (cacheUsers) yield* drivers.users.set(user.id, user);
       }
     }
 
@@ -249,7 +375,7 @@ export const makeCacheUpdater = (
       yield* drivers.voiceStates.deleteParent(id);
 
       for (const state of guild.voiceStates) {
-        if (Option.isSome(Option.fromNullishOr(state.channelId))) {
+        if (state.channelId !== null && state.channelId !== undefined) {
           yield* drivers.voiceStates.set(id, state.userId, state);
         }
       }
@@ -397,49 +523,61 @@ export const makeCacheUpdater = (
             Effect.andThen(drivers.presences.delete(data.guildId, data.user.id)),
             Effect.andThen(drivers.voiceStates.delete(data.guildId, data.user.id)),
           ),
-      MessageCreate: ({ data: message }) =>
-        Effect.gen(function* () {
-          if (settings.users.enabled && Option.isNone(Option.fromUndefinedOr(message.webhookId))) {
+      MessageCreate: ({ data: message }) => {
+        if (
+          message.guildId !== undefined &&
+          !settings.messagePolicy(Option.some(message.guildId)).enabled
+        ) {
+          return settings.users.enabled && message.webhookId === undefined
+            ? drivers.users.set(message.author.id, message.author)
+            : Effect.void;
+        }
+
+        return Effect.gen(function* () {
+          if (settings.users.enabled && message.webhookId === undefined) {
             yield* drivers.users.set(message.author.id, message.author);
           }
 
           const channel = yield* drivers.channels.get(message.channelId);
 
-          const existing: Option.Option<CachedMessage> = Option.isSome(channel)
-            ? Option.none()
-            : Option.fromIterable(yield* drivers.messages.entries(message.channelId)).pipe(
-                Option.map(([, cachedMessage]) => cachedMessage),
-              );
+          let existing: CachedMessage | undefined;
 
-          const guildId = Option.firstSomeOf([
-            Option.fromUndefinedOr(message.guildId),
-            Option.flatMap(channel, (entry) => Option.fromUndefinedOr(entry.guildId)),
-            Option.flatMap(existing, (entry) => Option.fromUndefinedOr(entry.guildId)),
-          ]);
+          if (Option.isNone(channel)) {
+            const entries = yield* drivers.messages.entries(message.channelId);
+            existing = entries[0]?.[1];
+          }
 
-          if (!settings.messagePolicy(guildId).enabled) return;
+          const resolvedGuildId =
+            message.guildId ??
+            (Option.isSome(channel) ? channel.value.guildId : undefined) ??
+            existing?.guildId;
 
-          const threadParentId = Option.match(channel, {
-            onNone: () =>
-              Option.flatMap(existing, (entry) => Option.fromUndefinedOr(entry.threadParentId)),
-            onSome: (entry) =>
-              isThreadChannel(entry.channel)
-                ? Option.fromNullishOr(entry.channel.parentId)
-                : Option.none(),
-          });
+          const guildIdOption =
+            resolvedGuildId !== undefined ? Option.some(resolvedGuildId) : Option.none();
 
-          const withGuild: CachedMessage = Option.match(guildId, {
-            onNone: () => message,
-            onSome: (id) => ({ ...message, guildId: id }),
-          });
+          if (!settings.messagePolicy(guildIdOption).enabled) return;
 
-          const entry: CachedMessage = Option.match(threadParentId, {
-            onNone: () => withGuild,
-            onSome: (parentId) => ({ ...withGuild, threadParentId: parentId }),
-          });
+          const threadParentId = Option.isSome(channel)
+            ? isThreadChannel(channel.value.channel)
+              ? (channel.value.channel.parentId ?? undefined)
+              : undefined
+            : existing?.threadParentId;
+
+          const withGuild: CachedMessage =
+            resolvedGuildId === undefined || message.guildId === resolvedGuildId
+              ? message
+              : { ...message, guildId: resolvedGuildId };
+
+          const entry: CachedMessage =
+            threadParentId === undefined ? withGuild : { ...withGuild, threadParentId };
+
+          if (resolvedGuildId !== undefined) {
+            trackMessageChannel(message.channelId, resolvedGuildId);
+          }
 
           yield* drivers.messages.set(message.channelId, message.id, entry);
-        }),
+        });
+      },
       MessageUpdate: ({ data: patch }) =>
         Effect.gen(function* () {
           const previous = yield* drivers.messages.get(patch.channelId, patch.id);

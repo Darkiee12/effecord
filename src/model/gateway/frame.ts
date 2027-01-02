@@ -1,12 +1,18 @@
 import { Schema } from "effect";
 import { GatewayOpcode as Op } from "./opcode";
 
-const Dispatch = Schema.Struct({
-  op: Schema.Literal(Op.Dispatch),
-  s: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  t: Schema.String.check(Schema.isMinLength(1)),
-  d: Schema.Json,
-});
+const ParsedJsonValue = Schema.declare((input): input is Schema.Json => input !== undefined);
+
+const makeDispatch = <D extends Schema.Top>(d: D) =>
+  Schema.Struct({
+    op: Schema.Literal(Op.Dispatch),
+    s: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    t: Schema.String.check(Schema.isMinLength(1)),
+    d,
+  });
+
+const Dispatch = makeDispatch(Schema.Json);
+const DispatchFromJson = makeDispatch(ParsedJsonValue);
 
 const Hello = Schema.Struct({
   op: Schema.Literal(Op.Hello),
@@ -25,4 +31,6 @@ export const GatewayFrame = Schema.Union([Dispatch, Hello, InvalidSession, Contr
 
 export type GatewayFrame = typeof GatewayFrame.Type;
 
-export const GatewayFrameJson = Schema.fromJsonString(GatewayFrame);
+const GatewayFrameFromJson = Schema.Union([DispatchFromJson, Hello, InvalidSession, Control]);
+
+export const GatewayFrameJson = Schema.fromJsonString(GatewayFrameFromJson);
